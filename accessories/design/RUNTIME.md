@@ -263,7 +263,7 @@ The steps, in one transaction, under the setup lock:
 2. The database has no `eds_masterkey` row and neither accounts nor Circles: **version 1 is set up at once**, with a salt of its own, if the secret is strong enough (`DATA.md`). The stone is unlocked before anybody has claimed it.
 3. It has none, but accounts or Circles: one ERROR, and the stone stays locked. A lost table or a wrong database must not be hidden by a new key.
 4. The newest version is `RETIRED`: ERROR, locked. No replacement does that.
-5. The secret is stretched with the salt and iterations of the current version and compared with its key check value. If it doesn't match, the next source is tried on the same row; if that matches, the replacement is over and the log says to start with it as the main source. Neither: ERROR, locked.
+5. The secret is stretched with the salt and iterations of the current version and compared with its key check value. If it doesn't match, the next source is tried on the same row; if that matches and fits an older row too, the table was changed: ERROR, locked. If it matches the current row only, the stone takes it, and the log says whether the replacement took over or the two sources were given the other way round. Neither: ERROR, locked.
 6. Further versions are loaded by the rules of 9.2.
 7. With `EDS_RESEAL_ON_START=true` every sealed row is sealed anew, without its seal being checked: the tables in the order of 9.2, 500 rows at a time, each wrong seal named in the log, the settings last.
 8. The settings are locked, read again, their seals checked, and the memory set anew from them. If a seal fails, the stone is locked again and not ready.
@@ -908,9 +908,9 @@ What is sealed under it, and the format, is in `DATA.md`; what a replacement giv
 
 A stone holds several versions at once. A sealed value names its version and is opened with that one.
 
-**The next source.** Each stone is started with `EDS_MASTERKEY_NEXT_URL` beside its current source, or is given `nextSecret` beside `secret` when it is unlocked by request (never with a `url`, never at the first setup). The next secret must be strong, and must match no version which was ever current, checked by stretching it with each row's salt. If it fails at the start the stone runs on without it. The next key is kept only together with the current key it came with; a lock of the stone forgets it.
+**The next source.** Each stone is started with `EDS_MASTERKEY_NEXT_URL` beside its current source, or is given `nextSecret` beside `secret` when it is unlocked by request (never with a `url`, never at the first setup). The next secret must be strong, and must match no version which was ever current, checked by stretching it with each row's salt. If it fails at the start the stone runs on without it; but if it matches the current version and an older row too, the table was changed: the stone stays locked, or refuses the request. The next key is kept only together with the current key it came with; a lock of the stone forgets it.
 
-**The request** `POST /masterKey/rotation`: the Stone Administrator, with the passphrase; who may and the texts are in `BEHAVIOUR.md`. Under the setup lock it adds a row `NEXT` with the highest version + 1 (at most 65,535), its own salt and iterations. After the commit, in this order, the stone loads the new key, tells the others, and starts the job.
+**The request** `POST /masterKey/rotation`: the Stone Administrator, with the passphrase; who may and the texts are in `BEHAVIOUR.md`. Under the setup lock it adds a row `NEXT` with the highest version + 1 (at most 65,535), its own salt and iterations, and a `state_seal` made with both keys (`DATA.md`). After the commit, in this order, the stone loads the new key, tells the others, and starts the job.
 
 **The job**, under its claim:
 
@@ -918,7 +918,7 @@ A stone holds several versions at once. A sealed value names its version and is 
 2. **It waits 90 s.** Each stone looks at the database once a minute; so by then every stone with the source has loaded the new key, and none meets a value it can't open.
 3. **Rounds**, at most 10. In each: `eds_members`, `eds_trustees`, `eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`, `eds_settings`, 100 rows for each transaction, rows held by others skipped (`FOR NO KEY UPDATE SKIP LOCKED`). Each value under the MasterKey and the seal of each row are made with the new version. Then the manifest of the settings, under its lock, only if the names are those its old seal holds.
 4. **What is left** is counted and the first 100 rows are named, without a lock. Nothing: step 5. Else the job waits for the named rows one by one, each in a transaction which holds nothing else, a Member or Trustee row by its queue (8.5). It waits for each lock the larger of 5 minutes and twice the lock timeout, at most a quarter of `eds.stream.transaction.timeout.seconds`. The first which does not come free is named in a WARN, and the next round begins.
-5. **The take-over**, one transaction under the setup lock: counted once more; pending invitations end now; **all Sessions are deleted**; the new row becomes `ACTIVE`; the replaced row gets a seal of its state made with the new version (`state_seal`), only if it is this stone's own current key. The stone switches, forgets the next source, checks every connection of the socket (all end), and tells the others.
+5. **The take-over**, one transaction under the setup lock: counted once more; pending invitations end now; **all Sessions are deleted**; the new row becomes `ACTIVE` and its `state_seal` empty; the replaced row gets one, made with both keys, only if it is this stone's own current key. The stone switches, forgets the next source, checks every connection of the socket (all end), and tells the others.
 6. **It waits 90 s**, and seals anew what a stone which had not switched yet wrote with the old version.
 7. **The old version retires**, one transaction under the setup lock: `RETIRED`, every `state_seal` cleared, Sessions still sealed with it deleted. Every stone lets go of its key.
 
@@ -930,7 +930,10 @@ A stone holds several versions at once. A sealed value names its version and is 
 - Any other failure ends the run; the next minute takes it up.
 - If the row the job seals for is neither `NEXT` nor current, or the table names an older version as next or current than one in use, the job ends with an ERROR and takes nothing over.
 
-**The other stones** look when they are told, after a gap, and each minute: they load `NEXT` if they have its source, switch when it is `ACTIVE`, let go of what is `RETIRED`.
+**The other stones** look when they are told, after a gap, and each minute: they load `NEXT` if they have its source and its seal holds, switch when it is `ACTIVE`, let go of what is `RETIRED`. On the switch they keep the old version only if its `state_seal` holds.
+
+- A stone in use which holds a next key doesn't load a row `NEXT` whose seal doesn't hold; it logs an ERROR at each look, counts an integrity failure and goes on.
+- A newer version which is `ACTIVE` already is loaded with the next source without a seal, as the column is empty by then: so a stone which missed the start of the replacement follows it.
 
 - A stone **without** the next source which meets, in a row of the database, a version which the table has and which is newer than its own, locks itself and says what to do. So it does when it is told of a take-over it can't follow.
 - A stone **with** a next key only fails that one request; it will load the key at its next look, or be locked at the take-over if the key is a wrong one.
@@ -939,10 +942,10 @@ A stone holds several versions at once. A sealed value names its version and is 
 
 **A start or unlock during a replacement:**
 
-- Main source old, next source new, before the take-over: both are loaded.
-- After it: the current version is the new one, which the *next* source opens (4.2, step 5). The old version is loaded beside it, to open only, if its row is `ACTIVE`, its `state_seal` holds under the current version, and the old source was given as the main one. The version named in the seal is compared before the seal is checked. The column `state` alone counts for nothing, as whoever writes the database could set it.
+- Main source old, next source new, before the take-over: both are loaded, if the `state_seal` of the row `NEXT` holds. The half of the current key is checked before the next one is stretched, the other half after (an unlocked stone which is given a `nextSecret` stretches it first). **If it does not hold, the start leaves the stone locked, and an unlock or a `nextSecret` is refused** (405, a text which names both versions and `RUNNING.md`). To go on with the current key would be to go on with a leaked one, if somebody marked a finished replacement as under way. Without a next key, or if it is the *next* source which opens the current version, an unsealed row `NEXT` does not stop the start: it is not loaded, and the stone warns that it lacks the source.
+- After it: the current version is the new one, which the *next* source opens (4.2, step 5). The old version is loaded beside it, to open only, if its row is `ACTIVE`, its `state_seal` holds under both keys, and the old source was given as the main one. The half of the current key is checked before the old one is stretched. The column `state` alone counts for nothing, as whoever writes the database could set it.
 - The old source is tried on older versions only, never on a newer one.
-- Nothing about an older row stops a start: it is not loaded, and the log says why.
+- Nothing about the seal of an older row stops a start: it is not loaded, and the log says why.
 
 ### 9.3 Checking the content
 

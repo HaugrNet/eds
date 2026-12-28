@@ -432,6 +432,7 @@ Texts of `POST /masterKey/rotation`, in the order of the table:
 - While two other sources are read, a request which needs one is 502 in each state, and no wrong secret. An unclaimed stone tells it after the claim code, a locked one before it looks at the name and the credential, an unlocked one after them.
 - A Session is taken as a passphrase, so it is 401.
 - `nextSecret` is kept in memory only. It must be strong and never used before, and if the stone holds one already, or a replacement runs, it must be that one; else 405. If the replacement has finished meanwhile, so that `nextSecret` is the current MasterKey and `secret` the one before, a locked stone unlocks with it.
+- With a `nextSecret`, 405 with a text which says that the table was changed, and the stone stays as it was (`RUNTIME.md` 9.2): if the `secret` fits and the table names a next MasterKey whose start both keys did not seal (a locked stone tells it before it looks at the name and the credential, an unlocked one after them); or, on a locked stone, if the `secret` does not fit, but `nextSecret` fits the current version and an older one too.
 - Success says "MasterKey unlocked.", and has a `recoveryKey` after a claim or a recovery. The settings are read anew, floors included.
 - A `url` which can't be read or doesn't fit is answered after 10 s in all, so the time tells nothing about it; a failure of the source which a locked stone is configured with is answered at once.
 

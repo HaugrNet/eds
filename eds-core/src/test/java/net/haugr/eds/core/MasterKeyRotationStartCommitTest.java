@@ -30,6 +30,7 @@ import net.haugr.eds.api.responses.MasterKeyRotationResponse;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
+import net.haugr.eds.core.model.MasterKeySeal;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.rotation.MasterKeyRotations;
@@ -170,6 +171,7 @@ final class MasterKeyRotationStartCommitTest extends DatabaseSetup {
         row.setKdfSalt(Base64.getEncoder().encodeToString(salt));
         row.setKdfIterations(MasterKey.DEFAULT_ITERATIONS);
         row.setState(MasterKeyState.NEXT);
+        row.setStateSeal(MasterKeySeal.seal(row, material, 1, MasterKey.getInstance().loadedMaterial(1)));
         dao.save(row);
         entityManager.flush();
         entityManager.clear();

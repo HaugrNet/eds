@@ -71,6 +71,8 @@ public final class RowSeal {
     private static final String ALGORITHM = "HmacSHA512";
     private static final byte[] MAGIC = "EDSROW".getBytes(StandardCharsets.US_ASCII);
     private static final int SEAL_BYTES = 32;
+    /** Of a seal of two versions, what each of them makes. */
+    private static final int HALF_BYTES = SEAL_BYTES / 2;
     // A version is two bytes: its digits are at most those of the largest.
     private static final int MAX_VERSION_DIGITS = Integer.toString(ValueSeal.MAX_VERSION).length();
     private static final int RADIX = 10;
@@ -264,6 +266,41 @@ public final class RowSeal {
         final byte[] expected = mac(key, fields.input());
 
         return (material != null) && MessageDigest.isEqual(expected, decode(stored));
+    }
+
+    /**
+     * Seals fields with two versions of the MasterKey, so that who has only one of the keys can't make the seal. It has the form of
+     * the other seals, names the newer version, and holds 16 bytes of each: first those of the older version.
+     *
+     * @param fields       The covered fields
+     * @param older        The keys of the older version
+     * @param newer        The keys of the newer version
+     * @param newerVersion The newer version
+     * @return The seal
+     */
+    public static String signWithBoth(final Fields fields, final MasterKey.Material older, final MasterKey.Material newer, final int newerVersion) {
+        final byte[] both = Arrays.copyOf(mac(older.rowKey(), fields.input()), SEAL_BYTES);
+        System.arraycopy(mac(newer.rowKey(), fields.input()), 0, both, HALF_BYTES, HALF_BYTES);
+
+        return PREFIX + newerVersion + '.' + Base64.getEncoder().encodeToString(both);
+    }
+
+    /**
+     * Whether the part of one of the two versions of such a seal holds, in constant time. It never throws for what is stored,
+     * and never locks the stone.
+     *
+     * @param fields   The covered fields as they are stored
+     * @param stored   The stored seal
+     * @param ofNewer  True for the part of the newer version, false for that of the older one
+     * @param material The keys of that version
+     * @return True if the part is the one which the keys make of these fields
+     */
+    public static boolean holdsPart(final Fields fields, final String stored, final boolean ofNewer, final MasterKey.Material material) {
+        final byte[] both = (versionOf(stored) < 0) ? new byte[0] : decode(stored);
+        final int from = ofNewer ? HALF_BYTES : 0;
+
+        return (both.length == SEAL_BYTES)
+                && MessageDigest.isEqual(Arrays.copyOf(mac(material.rowKey(), fields.input()), HALF_BYTES), Arrays.copyOfRange(both, from, from + HALF_BYTES));
     }
 
     /**

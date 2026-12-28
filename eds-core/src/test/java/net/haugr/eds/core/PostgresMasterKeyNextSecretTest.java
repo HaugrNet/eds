@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -194,8 +195,8 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
     /**
      * A stone which starts waits for the setup. Meanwhile somebody who can write the database unlocks it with a key of
      * his own and gives it a next one, then puts the genuine row back, and leaves a row of his next one: the start
-     * loads the genuine key, and neither it nor a look at the database meanwhile loads his, whether the stone has a
-     * next source of its own or not.
+     * loads the genuine key, and neither it nor a look at the database meanwhile loads his. A stone which has a next source of
+     * its own does not start with that row, as nobody with the genuine key sealed it.
      */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
@@ -223,12 +224,12 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
             one.getTransaction().commit();
             holder.getTransaction().rollback();
 
-            assertTrue(start.get(WAIT_SECONDS, TimeUnit.SECONDS), "the stone is unlocked by its source");
+            assertEquals(!withNext, start.get(WAIT_SECONDS, TimeUnit.SECONDS), "the stone is unlocked by its source alone");
             look(database.factory());
             final String genuine = deriveTestKey(bytes(CURRENT)).kcv();
-            assertEquals(genuine, MasterKey.getInstance().getKcv());
-            assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
-            assertArrayEquals(withNext ? bytes(FIRST) : null, MasterKey.getInstance().getNextSecret(genuine));
+            assertEquals(withNext ? List.of() : List.of(1), MasterKey.getInstance().loadedVersions());
+            assertEquals(!withNext, MasterKey.getInstance().isUnlocked() && genuine.equals(MasterKey.getInstance().getKcv()));
+            assertNull(MasterKey.getInstance().getNextSecret(genuine));
         });
     }
 

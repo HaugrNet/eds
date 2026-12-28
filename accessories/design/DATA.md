@@ -233,7 +233,7 @@ What a replacement does to each value under the MasterKey:
 | `eds_sessions` | Deleted when the new version takes over. A row which a login wrote afterwards with the old version goes when that is retired. |
 | `salt` of a pending invitation | Can't be made anew without the token: the invitation expires when the new version takes over |
 | `eds_masterkey.kcv` | Each version has its own |
-| `eds_masterkey.state_seal` | Made when the new version takes over, emptied when the old one is retired |
+| `eds_masterkey.state_seal` | Of the new version: made at the start, emptied when it takes over. Of the old one: made at the take-over, emptied when it is retired |
 | Download tokens, messages between stones | Not stored; the tokens end with their Sessions |
 
 ### The sealed value
@@ -250,15 +250,23 @@ The value is `header (3) | salt (16) | ciphertext | tag (16)`, so 35 bytes more 
 
 Messages between stones have the same form with the peers key and the label `eds/mk/peers`; their AAD is in `RUNTIME.md`.
 
-### The state of a replaced version
+### The state of a version in a replacement
 
-The rows of `eds_masterkey` are not sealed, as they are read before a key is there. One case needs a seal: a stone started with the new source alone, while values of the old version are left, may load the old one only if the new version vouches for it. `state_seal` of the old row is a seal in the form of "The seal of a row":
+The rows of `eds_masterkey` are not sealed, as they are read before a key is there. But a second version is loaded beside the current one only if **both** keys of the pair sealed the state of its row, so neither a changed `state` nor a leaked old key alone can bring an old version back. `state_seal` says:
 
-- made with the row key of the newer version, and naming that version;
-- table label `eds_masterkey/state`, and no internal id;
-- fields: `version` (number), `kcv` (text), `kdf_salt` (text, the Base64), `kdf_iterations` (number), `state` (text, `ACTIVE`), and the version which replaced it (number).
+| Row | It says |
+|---|---|
+| `NEXT` | this version replaces the current one |
+| `ACTIVE`, lower than the current version | this version was replaced by the current one and is still in use |
+| all others | empty; a value is ignored |
 
-It counts only if the row is `ACTIVE`, its version is lower than the current, and the seal names the current version, which is compared before the MAC. All else is treated as no seal: the old version is then not loaded, the failure is counted and logged, and nothing is locked. In every other row the column is empty, and a value there is ignored.
+The input is that of "The seal of a row", with the table label `eds_masterkey/state` and no internal id. The fields are those of the row itself: `version` (number), `kcv` (text), `kdf_salt` (text, the Base64), `kdf_iterations` (number), `state` (text); then the version of the **other** row of the pair (number).
+
+The value is `1.<newer version>.<Base64 of 32 bytes>`: the first 16 bytes of the HMAC under the row key of the **older** version, then the first 16 bytes of the HMAC under the row key of the **newer** one, both of the same input.
+
+One exception: a running stone which finds a newer version `ACTIVE` already loads it with its next source without a seal, as the column is empty by then, and switches to it.
+
+The seal holds only if the row has the state of the table above, the seal names the newer version of the pair, which is compared first, and both halves are right. What a stone does without it is in `RUNTIME.md` (9.2).
 
 ## Members
 
@@ -484,7 +492,7 @@ Not covered:
 | `settings`, `external_vault`, `recovery_issued`, `invited_by`, `invited_at`, `failed_logins`, `first_failed_at`, `locked_until`, `next_position`, `changed`, `altered`, `added` | They grant nothing |
 | `eds_status_keys` | A writer can add a key, which reads the status and nothing else |
 | `eds_circle_storage`, `eds_datatypes`, `eds_versions` | They grant nothing; for the data types see below |
-| `eds_masterkey` but for `state_seal` | It is read before a key is there. A changed row keeps the stone locked, or lets a writer unlock it with a key of their own, which opens nothing that exists |
+| `eds_masterkey` but for what `state_seal` covers | It is read before a key is there. A changed row keeps the stone locked, or lets a writer unlock it with a key of their own, which opens nothing that exists |
 
 ### The settings and their manifest
 
@@ -780,7 +788,8 @@ All with version 1, but the state. The fields are in the order of the table abov
 | `eds_metadata`, id 9 | the object, 1, 8, 4 | `1.1.ZT17hcXqe5ER/h+XL3ub9pnyOdykmSssXeDzZMSpc+c=` |
 | `eds_entries`, id 2 | 9, the object, 1, 1, `message`, 1, -, the `owner_tag` above, the `author` above, 0 | `1.1.MzWM+zluhJX/3RK5bgTLNmTNYsuhuNW3Z5DDxQgrMwk=` |
 | Manifest | `eds.stone.name`, `eds.system.locale` | `1.1.E5sAwwvXEpWQsm5SpaPHZ58Vutw8/IY9/knu4Q1Un5M=` |
-| `state_seal` of version 1, replaced by 2 | 1, its `kcv`, its `kdf_salt`, 1000, `ACTIVE`, 2 | `1.2.c6JNbzKnb2LlegPoeERgckkhEUjc0jTS5C1R/+BP4Pg=` |
+| `state_seal` of version 2, which replaces 1 | 2, its `kcv`, its `kdf_salt`, 1000, `NEXT`, 1 | `1.2.qNvYM293ITvNuRBrmdIkhdvqloyN9d28OSAUYCFZaYU=` |
+| `state_seal` of version 1, replaced by 2 | 1, its `kcv`, its `kdf_salt`, 1000, `ACTIVE`, 2 | `1.2.NujDChKVKgY8xAEXdd9ei3OiTW8yp29i5XoD6HhEYHI=` |
 
 The input of the seal of `eds_keys`, in hex:
 

@@ -147,7 +147,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#readConfiguredSource
 3	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#readNextSource
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#readSecretWhileLocked
-1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#refreshVersions
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#refusalToReadConfiguredSource
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#refused
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#rowOf

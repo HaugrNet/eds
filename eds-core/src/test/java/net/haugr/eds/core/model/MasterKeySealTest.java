@@ -18,12 +18,22 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import net.haugr.eds.core.enums.MasterKeyState;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -68,34 +78,91 @@ final class MasterKeySealTest extends DatabaseSetup {
         assertEquals(FIRST_FIELDS + "01" + "00000004" + "4e455854" + OTHER, input(MasterKeyState.NEXT));
     }
 
-    /** Computed apart from the stone, from the MasterKey of the tests. */
+    /** The first part is the one of the older version, computed apart from the stone from the MasterKey of the tests; the second of the newer. */
     @Test
     void testTheSealIsFixed() {
-        assertEquals("1.1.nV+buu2t/QdggF4HMXbDYBBvrBckWhS3JW1b9CH2R6c=", MasterKeySeal.seal(row(MasterKeyState.ACTIVE), 2));
+        final String first = "nV+buu2t/QdggF4HMXbDYA==";
+        final byte[] parts = Base64.getDecoder().decode(sealed(MasterKeyState.ACTIVE, 2).getStateSeal().substring("1.2.".length()));
+
+        assertEquals(32, parts.length);
+        assertEquals(first, Base64.getEncoder().encodeToString(Arrays.copyOf(parts, 16)));
+        assertNotEquals(first, Base64.getEncoder().encodeToString(Arrays.copyOfRange(parts, 16, 32)));
+        assertTrue(sealed(MasterKeyState.ACTIVE, 2).getStateSeal().startsWith("1.2."));
+    }
+
+    private static MasterKey.Material ownKeys() {
+        return deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static MasterKey.Material otherKeys() {
+        return deriveTestKey("a secret of the other version".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static MasterKeyEntity sealed(final MasterKeyState state, final int other) {
+        final MasterKeyEntity row = row(state);
+        row.setStateSeal(MasterKeySeal.seal(row, ownKeys(), other, otherKeys()));
+
+        return row;
+    }
+
+    private static boolean holds(final MasterKeyEntity row, final int other) {
+        return MasterKeySeal.holds(row, other, 1, ownKeys()) && MasterKeySeal.holds(row, other, other, otherKeys());
+    }
+
+    /** The row of the version 1 beside a newer version 2, in use; and beside an older version 0, the next one. */
+    @Test
+    void testEachPartHoldsForItsKeyAlone() {
+        final Map<MasterKeyEntity, Integer> rows = Map.of(sealed(MasterKeyState.ACTIVE, 2), 2, sealed(MasterKeyState.NEXT, 0), 0);
+
+        rows.forEach((row, other) -> {
+            assertTrue(holds(row, other));
+            assertFalse(MasterKeySeal.holds(row, other, 1, otherKeys()));
+            assertFalse(MasterKeySeal.holds(row, other, other, ownKeys()));
+            assertFalse(MasterKeySeal.holds(row, other, 1, null));
+        });
     }
 
     @Test
-    void testOnlyAnOlderActiveRowIsVouchedForAndNothingLocksTheStone() {
-        final MasterKey masterKey = MasterKey.getInstance();
-        final MasterKeyEntity old = row(MasterKeyState.ACTIVE);
-        masterKey.install(deriveTestKey("a secret of the version two".getBytes(java.nio.charset.StandardCharsets.UTF_8)), 2);
-        masterKey.setKnownVersions(List.of(1, 2, 3));
-        old.setStateSeal(MasterKeySeal.seal(old, 2));
-        assertTrue(MasterKeySeal.vouches(old, 2));
-
-        for (final MasterKeyState state : List.of(MasterKeyState.NEXT, MasterKeyState.RETIRED)) {
-            final MasterKeyEntity other = row(state);
-            other.setStateSeal(MasterKeySeal.seal(other, 2));
-            assertFalse(MasterKeySeal.vouches(other, 2), state.name());
+    void testEachFieldIsCoveredByBothParts() {
+        final List<Consumer<MasterKeyEntity>> changes = List.of(row -> row.setKcv("vck"), row -> row.setKdfSalt("tlas"), row -> row.setKdfIterations(1001));
+        for (final Consumer<MasterKeyEntity> change : changes) {
+            final MasterKeyEntity row = sealed(MasterKeyState.ACTIVE, 2);
+            change.accept(row);
+            assertFalse(MasterKeySeal.holds(row, 2, 1, ownKeys()));
+            assertFalse(MasterKeySeal.holds(row, 2, 2, otherKeys()));
         }
-        final MasterKeyEntity current = row(MasterKeyState.ACTIVE);
-        current.setVersion(2);
-        current.setStateSeal(MasterKeySeal.seal(current, 2));
-        assertFalse(MasterKeySeal.vouches(current, 2));
-        for (final String text : new String[] { null, "", "x", "1.2.", "1.2.x", "1.3.AAAA", "1.99999999999.AAAA", "2.2.AAAA" }) {
+        assertFalse(holds(sealed(MasterKeyState.ACTIVE, 2), 3), "another pair");
+    }
+
+    @Test
+    void testNoSealIsMadeWithoutBothKeys() {
+        final MasterKeyEntity row = row(MasterKeyState.ACTIVE);
+        final MasterKey.Material keys = ownKeys();
+
+        assertThrows(CryptoException.class, () -> MasterKeySeal.seal(row, keys, 2, null));
+        assertThrows(CryptoException.class, () -> MasterKeySeal.seal(row, null, 2, keys));
+    }
+
+    @Test
+    void testOnlyAnOlderActiveRowOrANewerNextOneIsSealedAndNothingLocksTheStone() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        masterKey.setKnownVersions(List.of(1, 2, 3));
+        for (final MasterKeyState state : List.of(MasterKeyState.NEXT, MasterKeyState.RETIRED)) {
+            assertFalse(holds(sealed(state, 2), 2), state.name());
+        }
+        for (final MasterKeyState state : List.of(MasterKeyState.ACTIVE, MasterKeyState.RETIRED)) {
+            assertFalse(holds(sealed(state, 0), 0), state.name());
+        }
+        assertFalse(holds(sealed(MasterKeyState.ACTIVE, 1), 1), "no pair");
+        final MasterKeyEntity old = row(MasterKeyState.ACTIVE);
+        for (final String text : new String[] { null, "", "x", "1.2.", "1.2.x", "1.2.AAAA", "1.3.AAAA", "1.99999999999.AAAA", "2.2.AAAA" }) {
             old.setStateSeal(text);
-            assertFalse(MasterKeySeal.vouches(old, 2), String.valueOf(text));
+            assertFalse(MasterKeySeal.holds(old, 2, 1, ownKeys()), String.valueOf(text));
+            assertFalse(MasterKeySeal.holds(old, 2, 2, otherKeys()), String.valueOf(text));
+            assertFalse(RowSeal.holdsPart(MasterKeySeal.fieldsOf(old, 2), text, true, otherKeys()), String.valueOf(text));
         }
         assertTrue(masterKey.isUnlocked());
+        masterKey.lock();
+        assertNull(masterKey.loadedMaterial(1));
     }
 }

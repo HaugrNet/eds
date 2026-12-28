@@ -42,7 +42,9 @@ import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.MasterKeySeal;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
@@ -132,14 +134,15 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         final MasterKeyRotationJob stopping = stoppingAfterTheTakeOver();
         assertThrows(IllegalStateException.class, stopping::run);
 
-        assertEquals(3, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
+        // The current version with each of the two, the older one with the new key (which must be none that was used), and with its own.
+        assertEquals(4, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
         assertEquals(1, stretches(NEXT, null, false));
         assertEquals(1, stretches(WRONG, null, false));
         assertEquals(2, stretches(WRONG, WEAK, false));
 
         entityManager.createNativeQuery("UPDATE eds_masterkey SET state_seal = '' WHERE version = 1").executeUpdate();
         entityManager.clear();
-        assertEquals(2, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
+        assertEquals(3, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
     }
 
     /** The job of the replacement, which ends between the take-over and the retirement. */
@@ -233,10 +236,13 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
 
     /** The row of a next key, whose stretch runs an action first: what happens while the stone stretches it. */
     private static List<MasterKeyEntity> withTheNextRow(final List<MasterKeyEntity> stored, final Runnable during) {
+        final boolean[] ready = new boolean[1];
         final MasterKeyEntity row = new MasterKeyEntity() {
             @Override
             public String getKdfSalt() {
-                during.run();
+                if (ready[0]) {
+                    during.run();
+                }
                 return super.getKdfSalt();
             }
         };
@@ -245,6 +251,8 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         row.setKdfSalt(Base64.getEncoder().encodeToString(testKdfSalt()));
         row.setKdfIterations(TEST_KDF_ITERATIONS);
         row.setState(MasterKeyState.NEXT);
+        row.setStateSeal(MasterKeySeal.seal(row, deriveTestKey(bytes(NEXT)), 1, deriveTestKey(bytes(TEST_MASTERKEY_SECRET))));
+        ready[0] = true;
 
         return List.of(row, stored.getFirst());
     }
@@ -285,6 +293,127 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
 
         assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
         assertFalse(MasterKey.getInstance().hasNextSecret());
+    }
+
+    private static void installOtherIf(final int current) {
+        final MasterKey masterKey = MasterKey.getInstance();
+        if (masterKey.isUnlocked() && (masterKey.getVersion() == current)) {
+            installOther();
+        }
+    }
+
+    /** The start of a stone with both sources, whose manager reads the rows as they are given. */
+    private void startWithBoth(final Function<List<MasterKeyEntity>, List<MasterKeyEntity>> rows) throws IOException {
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, write(TEST_MASTERKEY_SECRET));
+        System.setProperty(MasterKeyManager.NEXT_URL_PROPERTY, write(NEXT));
+        MasterKey.getInstance().lock();
+        try {
+            new MasterKeyManager(settings, new CommonDao(entityManager) {
+                @Override
+                public List<MasterKeyEntity> findAllMasterKeys() {
+                    return rows.apply(super.findAllMasterKeys());
+                }
+            }).loadAtStartup();
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+    }
+
+    /** A request gives the stone another key before its start has read the row of the next version: that is no unsealed start, and nothing is loaded. */
+    @Test
+    void testAStartWhichFindsAnotherKeyJudgesNoSealWithIt() throws IOException {
+        final long failures = RowSealAlarm.failures();
+
+        startWithBoth(stored -> {
+            installOtherIf(1);
+            return withTheNextRow(stored, () -> { });
+        });
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
+    /** The stone is locked meanwhile: it stays so, and nothing is judged without a key. */
+    @Test
+    void testAStartWhichIsLockedMeanwhileLoadsNothing() throws IOException {
+        final long failures = RowSealAlarm.failures();
+
+        startWithBoth(stored -> {
+            MasterKey.getInstance().lock();
+            return withTheNextRow(stored, () -> { });
+        });
+
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
+    /** The next version takes over while the stone starts: that is left to the next look, which switches to it. */
+    @Test
+    void testAVersionWhichTakesOverDuringTheStartIsLeftToTheNextLook() throws IOException {
+        startWithBoth(stored -> {
+            final List<MasterKeyEntity> rows = withTheNextRow(stored, () -> { });
+            rows.getFirst().setState(MasterKeyState.ACTIVE);
+            rows.getFirst().setStateSeal("");
+            return rows;
+        });
+
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** The same while the start stretches the old key, after the take-over: the old version is not loaded beside the other key. */
+    @Test
+    void testAStartWhichStretchesTheOldKeyLoadsNothingBesideAnotherKey() throws IOException {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        assertTrue(prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        final MasterKeyRotationJob stopping = stoppingAfterTheTakeOver();
+        assertThrows(IllegalStateException.class, stopping::run);
+
+        startWithBoth(stored -> List.of(stored.getFirst(), disturbed(stored.getLast(), () -> installOtherIf(2))));
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** A copy of a row, which runs an action first when its salt is read. */
+    private static MasterKeyEntity disturbed(final MasterKeyEntity stored, final Runnable during) {
+        final MasterKeyEntity row = new MasterKeyEntity() {
+            @Override
+            public String getKdfSalt() {
+                during.run();
+                return super.getKdfSalt();
+            }
+        };
+        row.setVersion(stored.getVersion());
+        row.setKcv(stored.getKcv());
+        row.setKdfSalt(stored.getKdfSalt());
+        row.setKdfIterations(stored.getKdfIterations());
+        row.setState(stored.getState());
+        row.setStateSeal(stored.getStateSeal());
+
+        return row;
+    }
+
+    /** A replacement which commits and is loaded while a look at the database has read the rows already: its version is not missing in the table. */
+    @Test
+    void testALookWhichReadTheRowsBeforeTheStartDoesNotCallTheVersionMissing() {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        final long failures = RowSealAlarm.failures();
+        final MasterKeyManager looking = new MasterKeyManager(settings, new CommonDao(entityManager) {
+            @Override
+            public List<MasterKeyEntity> findAllMasterKeys() {
+                final List<MasterKeyEntity> rows = super.findAllMasterKeys();
+                assertTrue(prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+                return rows;
+            }
+        });
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertFalse(looking.refreshVersions());
+            assertEquals(List.of(), log.errors());
+        }
+
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(failures, RowSealAlarm.failures());
     }
 
     private static String write(final String secret) throws IOException {

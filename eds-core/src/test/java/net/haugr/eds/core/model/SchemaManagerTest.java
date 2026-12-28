@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +40,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
@@ -255,6 +257,52 @@ final class SchemaManagerTest {
 
         assertEquals(Outcome.READY, new SchemaManager(watched.dataSource()).prepare());
         assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+    }
+
+    /** A PostgreSQL before 16 is refused with its full version, whatever it calls itself, and nothing is asked or made in it. */
+    @Test
+    void testAnOldPostgreSqlIsRefusedBeforeAnythingIsMade() throws SQLException {
+        for (final String version : List.of("15.12 (Debian 15.12-1.pgdg12+1)", "0 of a fork")) {
+            final DataSource dataSource = newDatabase();
+            final int major = Integer.parseInt(version.split("\\D")[0]);
+
+            try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+                assertEquals(Outcome.FAILED, new SchemaManager(calling(dataSource, "PostgreSQL", version, major)).prepare());
+                assertEquals(1, log.errors().size(), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains("The database is PostgreSQL " + version + ", and EDS needs PostgreSQL 16 or later"), log.errors().toString());
+            }
+            assertEquals(0, count(dataSource, Sql.COUNT_TABLES));
+        }
+    }
+
+    /** PostgreSQL 16 is asked for its schema, and the version of H2 is not looked at. */
+    @Test
+    void testTheOldestPostgreSqlAndH2AreNotRefusedForTheirVersion() {
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            // H2 underneath doesn't know the lock of PostgreSQL, so it fails, but there.
+            assertEquals(Outcome.FAILED, new SchemaManager(calling(newDatabase(), "PostgreSQL", "16.0", 16)).prepare());
+            assertEquals(List.of("Cannot prepare the EDS database."), log.errors());
+            assertEquals(Outcome.READY, new SchemaManager(calling(newDatabase(), "H2", "2.5.252", 2)).prepare());
+        }
+    }
+
+    /** The database, which gives itself another product name and version. */
+    private static DataSource calling(final DataSource dataSource, final String product, final String version, final int major) {
+        final Map<String, Object> answers = Map.of("getDatabaseProductName", product, "getDatabaseProductVersion", version, "getDatabaseMajorVersion", major);
+        return changed(DataSource.class, dataSource, (method, result) -> !(result instanceof Connection connection) ? result
+                : changed(Connection.class, connection, (called, value) -> !(value instanceof DatabaseMetaData metaData) ? value
+                        : changed(DatabaseMetaData.class, metaData, (asked, answer) -> answers.getOrDefault(asked, answer))));
+    }
+
+    /** The object, whose results are changed by the function of the method's name and the result. */
+    private static <T> T changed(final Class<T> type, final T target, final BiFunction<String, Object, Object> change) {
+        return type.cast(Proxy.newProxyInstance(SchemaManagerTest.class.getClassLoader(), new Class<?>[]{type}, (proxy, method, arguments) -> {
+            try {
+                return change.apply(method.getName(), method.invoke(target, arguments));
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
     }
 
     /**

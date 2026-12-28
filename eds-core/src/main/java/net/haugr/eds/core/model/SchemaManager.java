@@ -54,6 +54,8 @@ import org.slf4j.LoggerFactory;
  * in the log. What the database has besides is left alone. Not compared are the
  * columns, and whether a part which is there is in force.</p>
  *
+ * <p>A PostgreSQL older than EDS supports is refused before all of this.</p>
+ *
  * <p>The database, user and password are a prerequisite, as creating them
  * requires administrative rights, which EDS should not have.</p>
  *
@@ -77,6 +79,7 @@ public class SchemaManager {
     private static final String SCHEMA_SCRIPT = "META-INF/eds-schema.sql";
     private static final String VERSION_TABLE = "eds_versions";
     private static final String POSTGRESQL = "PostgreSQL";
+    private static final int OLDEST_POSTGRESQL = 16;
     // The PostgreSQL advisory lock which serializes the schema creation
     // between EDS instances; its key is arbitrary, but fixed ("EDSSCHMA").
     private static final String SCHEMA_LOCK = "SELECT pg_advisory_xact_lock(" + 0x4544535343484D41L + ')';
@@ -160,11 +163,26 @@ public class SchemaManager {
             // H2 is persistent when it is file based, and not when it is
             // in-memory; everything else is PostgreSQL, which persists.
             persistent = persistentDatabase(connection);
-            return usable(connection) ? Outcome.READY : Outcome.FAILED;
+            return (supported(metaData) && usable(connection)) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
         }
+    }
+
+    /**
+     * Whether EDS supports the version of the database, asked before anything is made or changed.
+     *
+     * @return False for a PostgreSQL which is too old, which the log tells
+     */
+    private static boolean supported(final DatabaseMetaData metaData) throws SQLException {
+        final boolean tooOld = POSTGRESQL.equalsIgnoreCase(metaData.getDatabaseProductName()) && (metaData.getDatabaseMajorVersion() < OLDEST_POSTGRESQL);
+        if (tooOld) {
+            LOGGER.error("The database is {} {}, and EDS needs {} {} or later. Nothing was changed. Upgrade the database server and start EDS again, "
+                    + "see \"PostgreSQL Database Setup\" in RUNNING.md.", POSTGRESQL, metaData.getDatabaseProductVersion(), POSTGRESQL, OLDEST_POSTGRESQL);
+        }
+
+        return !tooOld;
     }
 
     /** Creates or upgrades the schema, and checks it. What is wrong is in the log. */

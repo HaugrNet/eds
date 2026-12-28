@@ -216,6 +216,10 @@ PostgreSQL is only needed for production use; for tests and demos, a test
 stone (`EDS_TEST_STONE=true`) runs on the in-memory H2 database, without any
 database configuration.
 
+**PostgreSQL 16 or later.** An older one is refused at the start, before anything is made or changed in
+it: the stone doesn't become ready, and its log names the version. Upgrade the server with its own tools
+(`pg_upgrade`, or a dump and a restore as in *Restore*).
+
 The PostgreSQL database, user and password are a prerequisite, provided by
 whoever runs the database server. EDS does not need, and should not have,
 the rights to create them. For example:
@@ -2809,6 +2813,8 @@ PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
 `accessories/test/postgres.sh`) and remove it when the run ends. If a run is
 killed, the next one removes what it left; by hand, `accessories/test/postgres.sh stop`.
 The port is changed with `-Deds.it.pg.port=...`, the image with `EDS_IT_PG_IMAGE`.
+Before a release, and after a change of the schema or of SQL written by hand, run the PostgreSQL tests also
+on the oldest version which is supported: `EDS_IT_PG_IMAGE=docker.io/library/postgres:16 ./mvnw -Pit verify`.
 One test damages a file of the server, so it starts a container of its own (`eds-damaged-page-pg`) on the port after that one, and removes it.
 The PostgreSQL variants of the tests in `eds-core` (`StoreTestDatabases`) are
 skipped in the other builds.

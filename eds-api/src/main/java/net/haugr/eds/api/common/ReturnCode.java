@@ -358,9 +358,9 @@ public enum ReturnCode {
      * <b>HTTP Status Code 400 - Bad Request</b>.<br>
      * <i>The server cannot or will not process the request due to an apparent
      * client error (e.g., malformed request syntax, size too large, invalid
-     * request message framing, or deceptive request routing).</i> The code is
-     * part of the contract but is never raised: every problem has a more
-     * specific code.
+     * request message framing, or deceptive request routing).</i> It is raised
+     * for an answer of the HTTP layer with a 4xx status which has no code of
+     * its own (405, 406 and 415).
      */
     WARNING(Classification.CLASS_WARNING, 0, "General Warning occurred while handling the request."),
 

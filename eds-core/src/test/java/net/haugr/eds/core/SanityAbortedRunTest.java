@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 final class SanityAbortedRunTest extends DatabaseSetup {
 
     private static final String CHECKSUM_QUERY = "data.findChecksum";
-    private static final String MARK_QUERY = "data.updateSanityStatusIfChecksum";
+    private static final String MARK_QUERY = "SELECT id FROM eds_data WHERE id = ? AND checksum";
     private static final String COUNT_QUERY = "data.countWithStatus";
     private static final int ONE_BATCH = 100;
 
@@ -87,7 +87,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         // The count fails once only: the next run ends. It checks nothing, as only objects which are OK are picked.
         bean.sanitize();
         assertEquals(2, SanityReport.current().failedTotal());
-        assertEquals(0, SanityReport.current().checked());
+        assertEquals(0, SanityReport.current().run().checked());
     }
 
     /** Whether the content is sound isn't known after a run which was broken off, and a count doesn't say it either. */
@@ -189,7 +189,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         prepareBean(entityManager, ONE_BATCH).sanitize();
 
         assertEquals(2, SanityReport.current().failedTotal());
-        assertEquals(2, SanityReport.current().flawed());
+        assertEquals(2, SanityReport.current().run().flawed());
     }
 
     @Test
@@ -215,7 +215,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         }), ONE_BATCH).sanitize();
 
         assertEquals(1, SanityReport.current().failedTotal());
-        assertEquals(0, SanityReport.current().flawed());
+        assertEquals(0, SanityReport.current().run().flawed());
     }
 
     /** Both objects are in one batch, so a mark which is counted only at the end of its batch is noticed. */
@@ -245,16 +245,20 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         final List<Long> totals = new ArrayList<>();
         final AtomicBoolean failed = new AtomicBoolean(false);
 
-        prepareBean(watching(name -> {
-            if (MARK_QUERY.equals(name) && !failed.getAndSet(true)) {
-                transaction.failingNextCommit(new IllegalStateException("The commit failed."));
-            } else if (COUNT_QUERY.equals(name)) {
-                totals.add(SanityReport.current().failedTotal());
-            }
-        }), 1).sanitize();
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            prepareBean(watching(name -> {
+                if (name.startsWith(MARK_QUERY) && !failed.getAndSet(true)) {
+                    transaction.failingNextCommit(new IllegalStateException("The commit failed."));
+                } else if (COUNT_QUERY.equals(name)) {
+                    totals.add(SanityReport.current().failedTotal());
+                }
+            }), 1).sanitize();
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("could not be completed")).count());
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("failed the sanity check")).count(), "only the one whose mark has committed is called damaged");
+        }
 
         assertEquals(List.of(1L), totals);
-        assertEquals(1, SanityReport.current().flawed());
+        assertEquals(1, SanityReport.current().run().flawed());
         assertEquals(2, countFailed());
         assertEquals(2, SanityReport.current().failedTotal());
     }
@@ -270,10 +274,10 @@ final class SanityAbortedRunTest extends DatabaseSetup {
 
     private static void assertLastRunIsStill(final SanityReport.Snapshot expected) {
         final SanityReport.Snapshot report = SanityReport.current();
-        assertEquals(expected.lastRun(), report.lastRun());
-        assertEquals(expected.enabled(), report.enabled());
-        assertEquals(expected.checked(), report.checked());
-        assertEquals(expected.flawed(), report.flawed());
+        assertEquals(expected.run().ended(), report.run().ended());
+        assertEquals(expected.run().enabled(), report.run().enabled());
+        assertEquals(expected.run().checked(), report.run().checked());
+        assertEquals(expected.run().flawed(), report.run().flawed());
     }
 
     private SanitizerBean prepareBean(final EntityManager manager, final int batchSize) {
@@ -286,10 +290,10 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         }), ONE_BATCH);
     }
 
-    /** An entity manager which tells the name of each named query before it is created. */
+    /** An entity manager which tells the name of each named query, and the text of each native one, before it is created. */
     private EntityManager watching(final Consumer<String> watcher) {
         return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
-            if ("createNamedQuery".equals(method.getName())) {
+            if ("createNamedQuery".equals(method.getName()) || "createNativeQuery".equals(method.getName())) {
                 watcher.accept((String) args[0]);
             }
             try {

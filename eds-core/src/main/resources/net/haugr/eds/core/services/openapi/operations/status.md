@@ -38,6 +38,7 @@ cheap also every second; a request for the status gathers nothing.
 | `databaseMillis` | How long a trivial query to the database took, measured at most every 10 seconds. EDS can't read the load of the database; this rises with it. |
 | `accounts` | Accounts with an authenticated request since the last sample. |
 | `connections` | Open WebSocket connections. |
+| `claimsOverdue` | Claims of work which one stone does at a time (rotations, the sanity job) which a session of the database has held back from this stone for more than two hours; 0 where only one stone uses the database. |
 | `processShare` | The share of all processors which the stone's own process used since the last sample, 0 to 1. Left out where the platform doesn't tell. |
 | `systemLoad`, `processors` | The load average of the host, and its processors. Two stones on one host tell the same; `processShare` tells them apart. |
 | `memoryUsed`, `memoryMax` | Memory of the Java runtime, in bytes. |
@@ -46,12 +47,13 @@ cheap also every second; a request for the status gathers nothing.
 **`day`**: the load of the last 24 hours in steps of five minutes, the step still being
 filled as the last. Counts are summed over the step; `requestMillis`, `databaseMillis`,
 `processShare` and `systemLoad` are averages, with the peak as `<name>Max`; `accounts`,
-`connections`, `memoryUsed` and `threads` are the highest of the step; `samples` is the
+`connections`, `claimsOverdue`, `memoryUsed` and `threads` are the highest of the step; `samples` is the
 number of samples in it.
 
 **`inventory`**: what the stone holds. Each number is a query, so a sample is taken
-every `interval` seconds only (the setting `eds.status.inventory.interval.minutes`,
-default 60), and the last 720 are kept.
+only every `interval` seconds (the series tells it in seconds; the setting
+`eds.status.inventory.interval.minutes` is in minutes, default 60, so `interval` is 3600),
+and the last 720 are kept.
 
 | Value | Meaning |
 |---|---|

@@ -64,7 +64,9 @@ import org.slf4j.LoggerFactory;
  * reads and downloads go on). The streams are counted when a write comes,
  * not the other way: a pile-up of writes plus streams which arrive after
  * it can for a short time hold more connections than the pool has (see
- * SECURITY.md); each wave ends within the lock timeout.</p>
+ * SECURITY.md); each wave ends within the lock timeout, but for up to four
+ * writes of the Stone Administrator, who may wait up to 45 seconds for a Member
+ * ({@link LockTimeout#turnMillis()}).</p>
  *
  * <p>The count of the streams is read inside the guard of this class; the
  * streams never call it, so the order of the two locks is one way only.</p>

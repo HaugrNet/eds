@@ -126,7 +126,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureFolder.java#isSwitchedOff
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#about
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#addEntry
-1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#authorHasLeft
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#freeName
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#name
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#pruneExpired
@@ -162,7 +161,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#retire
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#rewrapUnchecked
 3	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#seal
-4	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#stale
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MediaManager.java#decode
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MediaManager.java#openDownloadToken
 1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessDataManager.java#lockSourceContent
@@ -184,7 +182,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#removeLeft
 1	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#resealEntries
 2	eds-core/src/main/java/net/haugr/eds/core/managers/SanityManager.java#digest
-3	eds-core/src/main/java/net/haugr/eds/core/managers/SanityManager.java#verdict
 1	eds-core/src/main/java/net/haugr/eds/core/managers/SettingManager.java#changes
 1	eds-core/src/main/java/net/haugr/eds/core/managers/SettingManager.java#checkStandardSetting
 1	eds-core/src/main/java/net/haugr/eds/core/managers/StatusManager.java#checksum
@@ -328,7 +325,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#open
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#pageCharacters
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#read
-2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#sendText
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#show
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#shownElsewhere
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#shownRemotely

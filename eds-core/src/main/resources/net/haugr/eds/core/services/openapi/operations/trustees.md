@@ -95,7 +95,7 @@ instead.
 
 ## POST /trustees/fetchTrustees
 permission: FETCH_TRUSTEE
-- IDENTIFICATION_WARNING: No Trustees match: the Circle has none or doesn't exist, the Member isn't a Trustee of the Circle, or a non-administrator asks about another Member.
+- IDENTIFICATION_WARNING: No Trustees match: the Circle doesn't exist, the Member isn't a Trustee of the Circle, or a non-administrator asks about another Member.
 
 **Fields:**
 

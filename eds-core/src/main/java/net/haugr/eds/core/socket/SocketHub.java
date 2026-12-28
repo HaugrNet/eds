@@ -631,13 +631,13 @@ public class SocketHub {
         }
     }
 
-    private void announce(final String circleId, final String json, final Client except) {
-        announce(circleId, json, except, null);
+    void tellJoined(final String circleId, final String json, final Client except) {
+        tellJoined(circleId, json, except, null);
     }
 
     /** Tells the connections of this stone which joined the Circle, and the other stones, which tell theirs. */
     private void tell(final String circleId, final String json) {
-        announce(circleId, json, null);
+        tellJoined(circleId, json, null);
         say(ANNOUNCE, circleId + '\n' + json);
     }
 
@@ -648,15 +648,16 @@ public class SocketHub {
      * its frames: what it is told then waits behind the check, and so does
      * what comes after, until all of it is sent.
      */
-    private void announce(final String circleId, final String json, final Client except, final String memberId) {
+    private void tellJoined(final String circleId, final String json, final Client except, final String memberId) {
+        final long cost = cost(json);
         for (final Client client : clients.values()) {
             if (!client.equals(except) && client.circles.contains(circleId) && ((memberId == null) || isOf(client, memberId))) {
                 if (expired(client)) {
                     drop(client, ReturnCode.AUTHENTICATION_WARNING, SESSION_EXPIRED);
                 } else if ((client.held.get() > 0) || stale(client, circleId)) {
-                    sendChecked(client, circleId, json);
+                    sendChecked(client, circleId, json, cost);
                 } else {
-                    client.sendText(json);
+                    client.sendText(json, cost, false);
                 }
             }
         }
@@ -667,7 +668,7 @@ public class SocketHub {
      * frames. If the check fails (the database can't be read), what was to
      * be sent is dropped, and the next announcement checks again.
      */
-    private void sendChecked(final Client client, final String circleId, final String json) {
+    private void sendChecked(final Client client, final String circleId, final String json, final long cost) {
         client.held.incrementAndGet();
         client.run(() -> {
             try {
@@ -677,7 +678,7 @@ public class SocketHub {
                 // Not if the check failed, so it is still stale: nothing is
                 // sent which wasn't checked.
                 if (client.circles.contains(circleId) && !stale(client, circleId)) {
-                    client.sendText(json);
+                    client.sendText(json, cost, false);
                 }
             } finally {
                 client.held.decrementAndGet();
@@ -694,8 +695,8 @@ public class SocketHub {
         if (peers == null) {
             return;
         }
-        peers.on(ANNOUNCE, message -> PeerBodies.withFields(message, 2, parts -> announce(parts[0], parts[1], null)));
-        peers.on(SIGNALLED, message -> PeerBodies.withFields(message, 3, parts -> announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
+        peers.on(ANNOUNCE, message -> PeerBodies.withFields(message, 2, parts -> tellJoined(parts[0], parts[1], null)));
+        peers.on(SIGNALLED, message -> PeerBodies.withFields(message, 3, parts -> tellJoined(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
         peers.on(ACCESS, message -> PeerBodies.withFields(message, 2, parts -> applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])))));
         peers.on(PRESENCE, message -> {
             final Seat seat = presenceOf(message.body());
@@ -875,7 +876,7 @@ public class SocketHub {
             final String[] seat = entry.getKey().split("\n", 2);
             final boolean is = shownLocally(seat[1], seat[0]) || shownRemotely(seat[1], seat[0]);
             if (is != entry.getValue().booleanValue()) {
-                announce(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
+                tellJoined(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
             }
         }
     }
@@ -1188,7 +1189,10 @@ public class SocketHub {
 
     private void get(final Client client, final SocketFrame frame) {
         final String circleId = joined(client, frame);
-        done(client, frame, circleId, features.entry(client.token(), circleId, feature(frame), checkId(frame.getEntryId(), Constants.FIELD_ENTRY_ID)));
+        try (FramePlace place = place(client)) {
+            final EntryResponse found = features.entry(client.token(), circleId, feature(frame), checkId(frame.getEntryId(), Constants.FIELD_ENTRY_ID), place);
+            answer(client, done(frame, circleId, found), place);
+        }
     }
 
     private void list(final Client client, final SocketFrame frame) {
@@ -1197,11 +1201,29 @@ public class SocketHub {
         final EntryQuery query = EntryQuery.all().kind(frame.getKind()).about(about).namePrefix(frame.getName())
                 .after(frame.getAfter()).before(frame.getBefore()).oldestFirst(frame.getOldestFirst())
                 .limit(frame.getLimit()).content(!Boolean.TRUE.equals(frame.getBare()));
+        try (FramePlace place = place(client)) {
+            answer(client, page(frame, circleId, checked(features.entries(client.token(), circleId, feature(frame), query, place))), place);
+        }
+    }
+
+    private FramePlace place(final Client client) {
+        return new FramePlace(client.connection.source(), features.inlineLimit());
+    }
+
+    /** Queues an answer with entries, whose place is given back behind this: from here on it counts as unsent. */
+    private static void answer(final Client client, final SocketFrame answer, final FramePlace place) {
+        if (place.isTaken()) {
+            client.sendPage(answer);
+        } else {
+            client.send(answer);
+        }
+    }
+
+    private SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
         // The listing refuses a page whose content is more than a page may hold, before it reads any of it
         // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
         // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
         // the same code.
-        final EntryResponse found = checked(features.entries(client.token(), circleId, feature(frame), query));
         if (pageCharacters(found.getEntries()) > unsent.connectionLimit()) {
             throw new EDSException(ReturnCode.CONTENT_TOO_LARGE,
                     "The page is too large; ask for fewer entries, or without the content.");
@@ -1211,7 +1233,17 @@ public class SocketHub {
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());
         page.setEntries(found.getEntries());
-        client.send(page);
+        return page;
+    }
+
+    /** What a text costs in memory: Java keeps one byte for each character, but two for each if one of them is outside Latin-1. */
+    static long cost(final String text) {
+        boolean narrow = true;
+        for (int i = 0; narrow && (i < text.length()); i++) {
+            narrow = text.charAt(i) <= 0xFF;
+        }
+
+        return narrow ? text.length() : (2L * text.length());
     }
 
     /** About how many characters the frame of a page takes: the content and the name of each entry, and a fixed share. */
@@ -1268,7 +1300,7 @@ public class SocketHub {
             passed.setSignal(signal);
             passed.setTo(to);
             final String json = SocketCodec.write(passed);
-            announce(circleId, json, client, to);
+            tellJoined(circleId, json, client, to);
             say(SIGNALLED, circleId + '\n' + orEmpty(to) + '\n' + json);
         }
     }
@@ -1324,7 +1356,7 @@ public class SocketHub {
                 // the connections here are, if no other stone has the Member shown.
                 say(PRESENCE, seat(circleId, identity.memberId(), identity.accountName(), shown).toString());
                 if (!shownRemotely(identity.memberId(), circleId)) {
-                    announce(circleId, SocketCodec.write(presence(shown, circleId, identity.memberId(), identity.accountName())), client);
+                    tellJoined(circleId, SocketCodec.write(presence(shown, circleId, identity.memberId(), identity.accountName())), client);
                 }
             }
         }
@@ -1376,13 +1408,17 @@ public class SocketHub {
 
     /** The answer to a request about entries; the others are told by the event of the change. */
     private static void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
+        client.send(done(frame, circleId, response));
+    }
+
+    private static SocketFrame done(final SocketFrame frame, final String circleId, final EntryResponse response) {
         checked(response);
         final SocketFrame done = reply(SocketFrameType.DONE, frame);
         done.setCircleId(circleId);
         done.setFeature(frame.getFeature());
         done.setEntries(response.getEntries());
         done.setReturnMessage(response.getReturnMessage());
-        client.send(done);
+        return done;
     }
 
     // =========================================================================
@@ -1896,6 +1932,8 @@ public class SocketHub {
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         /** A whole message of the connection has arrived: the stone owes it an answer. */
         private volatile boolean framed;
+        /** An answer in parts was left without its end: nothing can be sent behind it. */
+        private volatile boolean cut;
         private final Budget signals;
         private final Budget signalFrames;
         private final Budget entries;
@@ -1960,43 +1998,54 @@ public class SocketHub {
         }
 
         private void send(final SocketFrame frame) {
-            sendText(SocketCodec.write(frame), false);
+            final String text = SocketCodec.write(frame);
+            sendText(text, cost(text), false);
+        }
+
+        /**
+         * Queues an answer with large content as its entries, whose texts are there already: its JSON is only made as it is sent, in
+         * parts. The contents cost one byte for each character, so they count once, whatever is in the names.
+         */
+        private void sendPage(final SocketFrame frame) {
+            enqueue(pageCharacters(frame.getEntries()), false, () -> transmitPage(frame));
         }
 
         /** Sends a frame whatever the budget says: what tells a connection why it is closed. */
         private void sendForced(final SocketFrame frame) {
-            sendText(SocketCodec.write(frame), true);
+            final String text = SocketCodec.write(frame);
+            sendText(text, cost(text), true);
         }
 
-        private void sendText(final String text) {
-            sendText(text, false);
+        private void sendText(final String text, final long cost, final boolean forced) {
+            enqueue(cost, forced, () -> transmit(text));
         }
 
         /**
          * Queues a frame. The frame of an authenticated connection is counted against its Member and the stone
          * before it is queued, and given back once, by the {@link Counted} which carries it.
          */
-        private void sendText(final String text, final boolean forced) {
-            final int length = text.length();
-            if (!sent.add(length, hub.unsent.connectionLimit())) {
-                overflow();
-                return;
-            }
+        private void enqueue(final long length, final boolean forced, final Runnable task) {
             final FeatureManager.Identity who = identity();
             final String memberId = (who == null) ? null : who.memberId();
-            if (memberId != null) {
-                if (forced) {
-                    hub.unsent.force(memberId, length);
-                } else if (!hub.charge(this, memberId, length)) {
-                    sent.remove(length);
-                    overflow();
-                    return;
+            if (!sent.add(length, hub.unsent.connectionLimit())) {
+                overflow();
+            } else if (!charge(memberId, length, forced)) {
+                sent.remove(length);
+                overflow();
+            } else {
+                final Counted frame = new Counted(length, memberId, task);
+                if (!execute(sender, frame)) {
+                    frame.discard();
                 }
             }
-            final Counted frame = new Counted(length, memberId, () -> transmit(text));
-            if (!execute(sender, frame)) {
-                frame.discard();
+        }
+
+        /** Counts a frame against the Member and the stone; before AUTH there is no Member, and nothing to count. */
+        private boolean charge(final String memberId, final long length, final boolean forced) {
+            if (forced && (memberId != null)) {
+                hub.unsent.force(memberId, length);
             }
+            return forced || (memberId == null) || hub.charge(this, memberId, length);
         }
 
         /** What this connection holds unsent: queued, or in the hands of the library. */
@@ -2020,11 +2069,11 @@ public class SocketHub {
         /** A frame which waits to be sent, counted in the backlog of its connection, and, if it has one, its Member. */
         private final class Counted implements Runnable {
 
-            private final int length;
+            private final long length;
             private final String memberId;
             private final Runnable task;
 
-            private Counted(final int length, final String memberId, final Runnable task) {
+            private Counted(final long length, final String memberId, final Runnable task) {
                 this.length = length;
                 this.memberId = memberId;
                 this.task = task;
@@ -2054,13 +2103,47 @@ public class SocketHub {
         private void transmit(final String text) {
             try {
                 // Nothing is sent behind the Close frame: a frame which the sender took as the connection was closed is dropped.
-                if (!closed.get() && !sender.isShutdown()) {
+                if (!isEnding()) {
                     connection.send(text);
                 }
             } catch (IOException | RuntimeException e) {
                 // The client is gone, or going.
                 LOGGER.atDebug().setCause(e).log("Sending to the socket connection {} failed.", connection.id());
             }
+        }
+
+        /**
+         * Sends an answer in parts, as one task: a text of another task between two parts would be refused by the library. If the
+         * connection is closed meanwhile the rest is left out, and the Close frame, which may still wait in the transport, reaches
+         * the client. After any other failure the message can't be ended and nothing can be sent behind it, so the transport is shut.
+         */
+        private void transmitPage(final SocketFrame frame) {
+            boolean whole = false;
+            // The end of the message is written by finish() only, never by the close.
+            try (PartWriter parts = new PartWriter(this::sendPart)) {
+                SocketCodec.write(frame, parts);
+                parts.finish();
+                whole = true;
+            } catch (IOException | RuntimeException e) {
+                LOGGER.atDebug().setCause(e).log("Sending an answer in parts to the socket connection {} failed.", connection.id());
+            } finally {
+                if (!whole && !isEnding()) {
+                    // First: the transport is shut on another thread, and the next frame may have its turn before.
+                    cut = true;
+                    abort();
+                }
+            }
+        }
+
+        private void sendPart(final String part, final boolean last) throws IOException {
+            if (isEnding()) {
+                throw new IOException("The connection is closed.");
+            }
+            connection.send(part, last);
+        }
+
+        private boolean isEnding() {
+            return cut || closed.get() || sender.isShutdown();
         }
 
         private boolean execute(final Executor executor, final Runnable task) {
@@ -2157,7 +2240,7 @@ public class SocketHub {
         private final AtomicLong characters = new AtomicLong(0);
 
         /** Adds a frame, unless the frames or the characters would pass their limit. */
-        private boolean add(final int length, final long maxCharacters) {
+        private boolean add(final long length, final long maxCharacters) {
             if (frames.incrementAndGet() > MAX_PENDING_FRAMES) {
                 frames.decrementAndGet();
                 return false;
@@ -2169,7 +2252,7 @@ public class SocketHub {
             return true;
         }
 
-        private void remove(final int length) {
+        private void remove(final long length) {
             frames.decrementAndGet();
             characters.addAndGet(-length);
         }

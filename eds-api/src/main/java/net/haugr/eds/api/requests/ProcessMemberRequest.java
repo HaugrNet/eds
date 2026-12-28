@@ -130,7 +130,8 @@ import java.util.Map;
         Constants.FIELD_SECRET,
         Constants.FIELD_RECOVERY,
         Constants.FIELD_CIRCLE_ID,
-        Constants.FIELD_TRUSTLEVEL })
+        Constants.FIELD_TRUSTLEVEL,
+        Constants.FIELD_LEAVE_CIRCLES })
 @Schema(description = "Request to create, invite, update, alter, invalidate or delete a Member, or to log in and out. Which fields are used depends on the endpoint.")
 public final class ProcessMemberRequest extends Authentication implements ActionRequest {
 
@@ -240,6 +241,12 @@ public final class ProcessMemberRequest extends Authentication implements Action
     @JsonbProperty(value = Constants.FIELD_TRUSTLEVEL)
     @JsonbNillable
     private TrustLevel trustLevel = null;
+
+    @Schema(description = "When the Stone Administrator deletes another account: true deletes it although it is the last Administrator of a Circle, "
+            + "or the last Trustee, whose Circle nobody can read again. Without it such an account is refused.")
+    @JsonbProperty(value = Constants.FIELD_LEAVE_CIRCLES)
+    @JsonbNillable
+    private Boolean leaveCircles = null;
 
     // =========================================================================
     // Standard Methods (Constructor, Setters & Getters)
@@ -394,6 +401,24 @@ public final class ProcessMemberRequest extends Authentication implements Action
         return trustLevel;
     }
 
+    /**
+     * Sets whether another account is deleted although Circles are left without an Administrator, or without a Member.
+     *
+     * @param leaveCircles True to delete it all the same, false or null to refuse it
+     */
+    public void setLeaveCircles(final Boolean leaveCircles) {
+        this.leaveCircles = leaveCircles;
+    }
+
+    /**
+     * Whether another account is deleted although Circles are left without an Administrator, or without a Member.
+     *
+     * @return True to delete it all the same, false or null to refuse it
+     */
+    public Boolean getLeaveCircles() {
+        return leaveCircles;
+    }
+
     // =========================================================================
     // Standard Methods
     // =========================================================================
@@ -435,7 +460,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     validateUpdate(errors);
                     break;
                 case DELETE:
-                    checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
+                    validateDelete(errors);
                     break;
                 case LOGIN, LOGOUT, INVALIDATE, RECOVER, REKEY:
                     break;
@@ -452,6 +477,13 @@ public final class ProcessMemberRequest extends Authentication implements Action
         }
 
         return errors;
+    }
+
+    private void validateDelete(final Map<String, String> errors) {
+        checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
+        if (Boolean.TRUE.equals(leaveCircles) && (memberId == null)) {
+            errors.put(Constants.FIELD_LEAVE_CIRCLES, "Circles may only be left behind when another account is deleted, so it needs a memberId.");
+        }
     }
 
     private void validateUpdate(final Map<String, String> errors) {

@@ -21,13 +21,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.NoResultException;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
 import net.haugr.eds.core.SanitizerBean;
+import net.haugr.eds.core.model.DueObject;
 import net.haugr.eds.core.model.Settings;
 import org.eclipse.microprofile.health.HealthCheckResponse;
 import org.eclipse.microprofile.health.HealthCheckResponse.Status;
@@ -49,6 +54,9 @@ final class SanityHealthCheckTest {
 
     private static final String COUNT = "data.countWithStatus";
     private static final String BATCH = "data.findIdsForSanityCheck";
+
+    private static final long DUE = 12;
+    private static final LocalDateTime OLDEST = LocalDateTime.of(2020, 1, 2, 3, 4);
 
     private final SanityHealthCheck check = new SanityHealthCheck();
 
@@ -93,6 +101,39 @@ final class SanityHealthCheckTest {
         assertHealth(Status.UP, 0, true, false);
     }
 
+    /** The data of the group after a run which left some for the next one; what is left is no reason for DOWN. */
+    @Test
+    void testWhatIsLeftIsToldAndIsNoAlarm() {
+        final Map<String, Object> data = check.call().getData().orElseThrow();
+        assertEquals(0L, data.get("unresolvedLastRun"));
+        assertEquals(DUE, data.get("dueObjects"));
+        assertEquals("2020-01-02T03:04", data.get("oldestCheck"));
+    }
+
+    @Test
+    void testDownWhileADataObjectCanNotBeChecked() {
+        final SanitizerBean failing = bean(0, "data.findChecksum", List.of(new DueObject(7L, OLDEST)));
+
+        failing.sanitize();
+        assertHealth(Status.UP, 0, true, false);
+        failing.sanitize();
+
+        assertHealth(Status.DOWN, 0, true, false);
+        final Map<String, Object> data = check.call().getData().orElseThrow();
+        assertEquals(1L, data.get("uncheckableObjects"));
+        assertEquals(Boolean.FALSE, data.get("moreUncheckable"));
+        assertEquals(1L, data.get("unresolvedLastRun"));
+    }
+
+    @Test
+    void testDownAtOnceWhileMoreCanNotBeCheckedThanAreRemembered() {
+        // Every fifth one is gone, so there are never enough failures in a row to stop the run: 1002 of them fail.
+        bean(0, "data.findChecksum", LongStream.rangeClosed(1, 1252).mapToObj(id -> new DueObject(id, OLDEST)).toList()).sanitize();
+
+        assertHealth(Status.DOWN, 0, true, false);
+        assertEquals(Boolean.TRUE, check.call().getData().orElseThrow().get("moreUncheckable"));
+    }
+
     private void assertHealth(final Status status, final long failed, final boolean known, final boolean checkFailed) {
         final HealthCheckResponse response = check.call();
         final Map<String, Object> data = response.getData().orElseThrow();
@@ -102,22 +143,41 @@ final class SanityHealthCheckTest {
         assertEquals(status, response.getStatus());
     }
 
-    /** A bean of a database without content, which counts the given number of marked Data Objects, and fails at the query of the name. */
+    /** A bean of a database without content, which counts the given number of marked Data Objects, and fails at the query of the name; every fifth time it finds nothing there instead. */
     private static SanitizerBean bean(final long failed, final String failing) {
+        return bean(failed, failing, List.of());
+    }
+
+    /** The first batch holds what is due; there is no second one. */
+    private static SanitizerBean bean(final long failed, final String failing, final List<DueObject> due) {
+        final AtomicInteger failures = new AtomicInteger();
         final EntityManager entityManager = proxy(EntityManager.class, (proxy, method, args) -> {
             if (failing.equals(args[0])) {
+                if ((failures.incrementAndGet() % 5) == 0) {
+                    throw new NoResultException("It is gone.");
+                }
                 throw new PersistenceException("The database failed.");
             }
-            return query(failed);
+            return switch (String.valueOf(args[0])) {
+                case BATCH -> query(null, due);
+                case "data.countDueForSanityCheck" -> query(DUE, List.of());
+                case "data.findOldestSanityCheck" -> query(OLDEST, List.of());
+                default -> query(failed, List.of());
+            };
         });
 
         return new SanitizerBean(entityManager, Settings.independent());
     }
 
-    private static Query query(final long failed) {
+    private static Query query(final Object single, final List<DueObject> list) {
+        final Object[] after = new Object[1];
         return proxy(Query.class, (proxy, method, args) -> switch (method.getName()) {
-            case "getSingleResult" -> failed;
-            case "getResultList" -> List.of();
+            case "getSingleResult" -> single;
+            case "getResultList" -> Long.valueOf(0).equals(after[0]) ? list : List.of();
+            case "setParameter" -> {
+                after[0] = "lastId".equals(args[0]) ? args[1] : after[0];
+                yield proxy;
+            }
             case "executeUpdate" -> 0;
             default -> proxy;
         });

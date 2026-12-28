@@ -47,7 +47,7 @@ public final class ConflictFailures {
     /** The message of a request which conflicted, the same for every cause, so nothing of the database is told. */
     public static final String MESSAGE = "The request conflicted with another change of the same data and was not carried out; try again shortly.";
 
-    // The text of Agroal 3.2.1 (ConnectionPool and Poolless) when the acquisition timeout passes; a pin test turns red if an upgrade changes it.
+    // The text of Agroal 3.3 (ConnectionPool and Poolless) when the acquisition timeout passes; a pin test turns red if an upgrade changes it.
     private static final String ACQUISITION_TIMEOUT = "Sorry, acquisition timeout";
 
     private static final String NO_FREE_CONNECTION = "no free connection";
@@ -105,7 +105,7 @@ public final class ConflictFailures {
     /**
      * Whether the failure, or one of its causes, is the pool of the database
      * having no free connection within its acquisition timeout (5 s by default).
-     * The pool, Agroal 3.2.1, throws an {@code SQLException} without an SQL
+     * The pool, Agroal 3.3, throws an {@code SQLException} without an SQL
      * state and with the text {@link #ACQUISITION_TIMEOUT}; it has no type of
      * its own for it. Any other failure without a state, also the interruption
      * of a request which lost its place, is not taken for it. A failure of

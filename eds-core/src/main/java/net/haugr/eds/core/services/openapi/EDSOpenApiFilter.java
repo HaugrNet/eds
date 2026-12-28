@@ -65,7 +65,6 @@ public final class EDSOpenApiFilter implements OASFilter {
     static final String BAD_REQUEST = "BadRequest";
     static final String METHOD_NOT_ALLOWED = "MethodNotAllowed";
     static final String UNSUPPORTED_MEDIA_TYPE = "UnsupportedMediaType";
-    static final String CONSTRAINT_VIOLATION_SCHEMA = "ConstraintViolationReport";
 
     private static final String OVERVIEW = "overview.md";
     private static final String PROJECT_URL = "https://github.com/HaugrNet/eds";
@@ -291,18 +290,14 @@ public final class EDSOpenApiFilter implements OASFilter {
     // =========================================================================
 
     private static void documentFrameworkErrors(final OpenAPI openAPI, final Components components) {
-        components.addSchema(CONSTRAINT_VIOLATION_SCHEMA, constraintViolationSchema());
-        components.addResponse(BAD_REQUEST, OASFactory.createAPIResponse()
-                .description("The request was rejected before it reached EDS: the body is not valid JSON, a field has " +
-                        "an invalid value (e.g. an unknown enum value or invalid Base64), or the body is missing. " +
-                        "A missing body is reported as a constraint violation (JSON body); the other cases have " +
-                        "an empty body.")
-                .content(OASFactory.createContent().addMediaType(JSON, OASFactory.createMediaType()
-                        .schema(OASFactory.createSchema().ref(SCHEMAS_PREFIX + CONSTRAINT_VIOLATION_SCHEMA)))));
-        components.addResponse(METHOD_NOT_ALLOWED, OASFactory.createAPIResponse()
-                .description("The HTTP method is not supported for this path; EDS operations use POST. Empty body."));
-        components.addResponse(UNSUPPORTED_MEDIA_TYPE, OASFactory.createAPIResponse()
-                .description("The request content type is not application/json. Empty body."));
+        components.addResponse(BAD_REQUEST, frameworkResponse("The request was rejected before it reached an operation: " +
+                "the body is not valid JSON, a field has a value which does not fit (an unknown enumeration value, a wrong " +
+                "type, invalid Base64), or the body is missing. The body is the answer of EDS: `returnCode` 406 " +
+                "(`VERIFICATION_WARNING`) and a fixed text which names neither the field nor the value."));
+        components.addResponse(METHOD_NOT_ALLOWED, frameworkResponse("The HTTP method is not supported for this path. " +
+                "The body is the answer of EDS: `returnCode` 400 (`WARNING`) and a fixed text."));
+        components.addResponse(UNSUPPORTED_MEDIA_TYPE, frameworkResponse("The content type of the request is not one which the operation takes. " +
+                "The body is the answer of EDS: `returnCode` 400 (`WARNING`) and a fixed text."));
 
         if (openAPI.getPaths() != null) {
             for (final PathItem pathItem : openAPI.getPaths().getPathItems().values()) {
@@ -311,6 +306,13 @@ public final class EDSOpenApiFilter implements OASFilter {
                 }
             }
         }
+    }
+
+    private static APIResponse frameworkResponse(final String description) {
+        return OASFactory.createAPIResponse()
+                .description(description)
+                .content(OASFactory.createContent().addMediaType(JSON, OASFactory.createMediaType()
+                        .schema(OASFactory.createSchema().ref(SCHEMAS_PREFIX + RESPONSE_SCHEMA))));
     }
 
     private static void addFrameworkErrors(final Operation operation) {
@@ -330,32 +332,6 @@ public final class EDSOpenApiFilter implements OASFilter {
             final APIResponse reference = OASFactory.createAPIResponse().ref(RESPONSES_PREFIX + response);
             operation.getResponses().addAPIResponse(status, reference);
         }
-    }
-
-    private static Schema constraintViolationSchema() {
-        final Schema violation = OASFactory.createSchema()
-                .addType(Schema.SchemaType.OBJECT)
-                .description("One violated constraint.")
-                .addProperty("field", OASFactory.createSchema().addType(Schema.SchemaType.STRING)
-                        .description("The violating element, e.g. 'authenticated.arg0' for a missing request body.")
-                        .examples(List.of("authenticated.arg0")))
-                .addProperty("message", OASFactory.createSchema().addType(Schema.SchemaType.STRING)
-                        .description("Why the value is invalid.")
-                        .examples(List.of("must not be null")));
-
-        return OASFactory.createSchema()
-                .addType(Schema.SchemaType.OBJECT)
-                .description("Report for requests rejected by Bean Validation before they reach EDS, e.g. a missing " +
-                        "request body.")
-                .addProperty("title", OASFactory.createSchema().addType(Schema.SchemaType.STRING)
-                        .description("Always 'Constraint Violation'.")
-                        .examples(List.of("Constraint Violation")))
-                .addProperty("status", OASFactory.createSchema().addType(Schema.SchemaType.INTEGER).format("int32")
-                        .description("The HTTP status, 400.")
-                        .examples(List.of(400)))
-                .addProperty("violations", OASFactory.createSchema().addType(Schema.SchemaType.ARRAY)
-                        .description("The violated constraints.")
-                        .items(violation));
     }
 
     private static Components components(final OpenAPI openAPI) {

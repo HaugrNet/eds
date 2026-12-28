@@ -52,12 +52,9 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>The sanity run of a real stone, on PostgreSQL, whose reads of the stored content fail: the table of the parts is locked
  * by the test, and the stone, which has a {@code lock_timeout} of one second in its database URL, gives up each read after that.
- * PostgreSQL then holds the transaction aborted, which Hibernate does not mark as rollback-only in a JTA transaction. The test
- * pins what the sanity run does with that: the check of the object answers "could not be resolved" (the line of the check
- * itself, once per object), the commit of the aborted transaction does not fail, so the catch around the transaction of an
- * object (its own line "its transaction failed") is not what ends the run; no verdict is stored; and the run which
- * follows the start, on a stone which is ready, completes. If a later driver throws at the commit of an aborted transaction, the line of the catch appears and
- * this test says so. It is a pin of how the driver and the pool behave; it also passes without the catch around the transaction.
+ * PostgreSQL then holds the transaction aborted. The test pins what the sanity run does with that: the check of the object
+ * could not be completed (one line for each object, and none of Hibernate), its transaction is rolled back, and no verdict is
+ * stored; the run which follows the start, on a stone which is ready, stops after five of them in a row, and ends in order.
  * It needs PostgreSQL: {@code mvn -Pit verify} gives it ({@code EDS_DB_URL}); without, the test is skipped. The stone uses a
  * database of its own, made for the test on the same server and dropped after it.</p>
  *
@@ -75,7 +72,9 @@ final class SanityFailedReadIT {
     private static final String ACCOUNT_NAME = "accountName";
     private static final String CREDENTIAL = "credential";
     private static final String CIRCLE_ID = "circleId";
-    private static final int OBJECTS = 3;
+    private static final int OBJECTS = 6;
+    /** As many failures in a row stop the run. */
+    private static final int TRIED = 5;
     private static final int OBJECT_BYTES = 200_000;
     private static final String TOO_OLD = "SELECT count(*) FROM eds_data WHERE sanity_checked < now() - interval '1 year'";
     private static final String AGE = "UPDATE eds_data SET sanity_checked = now() - interval '10 years'";
@@ -134,11 +133,14 @@ final class SanityFailedReadIT {
     private void check(final TestStone stone) {
         awaitTheEndOfTheRun(stone);
         final List<String> lines = lines(stone);
-        assertEquals(OBJECTS, lines.stream().filter(line -> line.contains("The sanity check of the Data Object") && line.contains(" failed: ")).count(),
-                "the check of each object says that it failed, once");
-        assertEquals(0, lines.stream().filter(line -> line.contains("its transaction failed")).count(), "the catch around the transaction was not needed");
-        assertEquals(1, lines.stream().filter(line -> line.contains("Completed Sanity check") && line.contains(OBJECTS + " could not be resolved")).count(),
-                "the run completed with all objects unresolved");
+        assertEquals(TRIED, lines.stream().filter(line -> line.contains("The sanity check of the Data Object") && line.contains("could not be completed")).count(),
+                "the check of each object which was tried says that it failed, once");
+        assertEquals(1, lines.stream().filter(line -> line.contains("A part of the sanity check stopped after " + TRIED)).count(), "the failures in a row stop the run");
+        // From the first failure on, as another job which meets the locked table before that has a line of Hibernate.
+        assertEquals(0, lines.stream().dropWhile(line -> !line.contains("could not be completed")).filter(line -> line.contains("ErrorCode")).count(),
+                "Hibernate adds no lines of its own");
+        assertEquals(1, lines.stream().filter(line -> line.contains("Completed Sanity check") && line.contains(TRIED + " could not be resolved")).count(),
+                "the run completed with those objects unresolved");
     }
 
     /** The Members, the Circle and the Data Objects, made through the interface of the stone. */

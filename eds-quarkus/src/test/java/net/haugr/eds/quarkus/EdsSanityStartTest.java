@@ -32,6 +32,7 @@ import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
@@ -89,7 +90,7 @@ final class EdsSanityStartTest {
 
         MasterKey.getInstance().lock();
         try {
-            new SanitizerSchedule(sanitizerBean, databaseStartup, Settings.getInstance(), System::nanoTime).runSanitizing();
+            new SanitizerSchedule(sanitizerBean, databaseStartup, Settings.getInstance(), Utilities::newDate).runSanitizing();
 
             assertFalse(MasterKey.getInstance().isUnlocked(), "the stone was locked all the time");
             assertEquals("FAILED", statusOf(dataId));

@@ -258,7 +258,8 @@ or an account recovery code in web storage: they are shown once.
 - **Busy stone**: when the stone answers SERVICE_BUSY (503 with its own return code; it has done
   nothing), Rune sends the request again, twice at most, for the requests of `busy.json` only: every
   read, the delete of a Data Object, the replacement of a thumbnail (once), a download token and the
-  JSON read of the trustees. The pause before the first repeat is 0.5 to 1.5 seconds, before the second
+  JSON read of the trustees. On the socket the same holds for `LIST` and `GET` (`repeatingFrame`), and for
+  no other frame. The pause before the first repeat is 0.5 to 1.5 seconds, before the second
   1 to 3 seconds (a random unit, so refused requests do not come back together): 4.5 seconds at the
   worst. A pause which the caller cancels (a paused download) ends with the reason of the cancel. Not
   repeated: every write which is not safe to send twice (add, rename, move, copy, create, invite,
@@ -458,9 +459,9 @@ and decide every text, time and date of Rune.
   administrator.
 - **Access**: nobody changes their own access, and the only administrator of a room keeps theirs: these rows show
   the access as text, with the reason as a hint. With two administrators each can change the other's. The
-  question about the last administrator is asked when the Stone Administrator removes them. The rule is the
-  clients' (Tolk has no command for it); the stone still accepts such a change, and the only administrator can
-  still leave, after the warning.
+  question about the last administrator is asked when the Stone Administrator removes them. The stone has
+  the rule for the last administrator too: it refuses to lower, remove or let go the only one (`SECURITY.md`, "A Circle keeps
+  an Administrator").
 - **The lists follow the stone**: the stone does not tell a member that they were added to a room, or that a room
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is

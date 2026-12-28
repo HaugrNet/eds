@@ -30,7 +30,16 @@ in the registry, the notes, the sources or the class files. "Assumed" is said wh
 | PostgreSQL driver | 42.7.14 | 42.7.15 | three High, R20-LIB-4 | no | our own pin, a habit |
 | Hibernate ORM | 7.4.17 | 7.4.18 (8.0.0 has only candidates) | no advisory | no | the Quarkus extension is built on its inner classes, see below |
 | H2 | 2.5.252 | 2.6.260 | no advisory; a wait for a lock which never ended | **yes** (tried): it refuses to delete a Circle with content, see A2 | that fault; must equal `quarkus.datasource.h2.db-version`, a fact; must equal the BOM, a habit |
-| Agroal | 3.2.1 | 3.3 | not looked at | not looked at | the BOM; `ConflictFailures` reads a text of 3.2.1. Leave it to Quarkus |
+| Agroal | 3.3 (the BOM has 3.2.1) | 3.3 | no advisory names Agroal (2026-12-28, below); 3.2.1 has a loop without a limit while the database does not answer | no | ahead of the BOM for that fault; `ConflictFailures` reads a text of it, which a test pins; look at the note on Agroal below when the PostgreSQL driver or H2 is updated |
+
+**Agroal and the drivers.** Since 3.3 the pool calls `beginRequest` when it hands a connection out and `endRequest` when it takes one back.
+The PostgreSQL driver (42.7.15) and H2 (2.5.252) do nothing then. If one of them gets these methods, `AgroalPoolRecoveryTest` turns red
+(`testTheDriversDoNothingWhereARequestBeginsAndEnds`), and three things must be looked at before the update: whether `endRequest` can fail with
+an SQLState outside class 08 (Agroal 3.3 then skips the reset of the connection and keeps it, also a closed one), whether it ends or changes
+anything of the session (the `LISTEN` of the channel between the stones, the advisory locks of the claims), and what `beginRequest` does on a
+connection which the database has ended (its failure then comes from the hand-out, not from the first statement).
+For the update the changes of the sources from 3.2.1 to 3.3 (`agroal-api`, `agroal-pool`, `agroal-narayana`) were read. Searched for on 2026-12-28 in OSV,
+the advisories of GitHub and the NVD: no published advisory names Agroal, so there is no version which mends one.
 
 ### Build and test only
 
@@ -293,4 +302,4 @@ Steps 2 and 3 are apart on purpose: first the new library with the old order, th
 - [S10] Release notes of Surefire 3.7.0, Logback 1.6.0, OpenAPI Generator 7.27 to 7.29, H2 2.6.260 (searched for certain words, not read whole)
 - [S11] central.sonatype.org, "OSSRH Sunset"
 
-**Not read:** the notes of the smaller Maven plugins; the notes of Agroal 3.3, FitNesse and the Go modules; how Quarkus 4 orders the fields of an answer.
+**Not read:** the notes of the smaller Maven plugins; the notes of FitNesse and the Go modules; how Quarkus 4 orders the fields of an answer.

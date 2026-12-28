@@ -8,6 +8,7 @@
 #
 #   postgres.sh start    removes an earlier container of the same name, starts a
 #                        new one and waits until it accepts connections
+#   postgres.sh restart  restarts the server in the container, with its data
 #   postgres.sh stop     removes the container and its anonymous data volume (rm -fv)
 #   postgres.sh status   says whether it runs
 #
@@ -32,6 +33,8 @@ port="${EDS_IT_PG_PORT:-55432}"
 name="${EDS_IT_PG_NAME:-eds-it-pg}"
 image="${EDS_IT_PG_IMAGE:-docker.io/library/postgres:18}"
 user="eds_it"
+# The test classes run in eight processes at once, each with a pool of its own of up to 60 connections: the 100 of the image are too few.
+connections=500
 
 if [[ "${EDS_IT_PG_SKIP:-false}" == true ]]; then
     echo "postgres.sh: EDS_IT_PG_SKIP=true, using the PostgreSQL on port ${port} as it is"
@@ -56,19 +59,7 @@ if [[ "${engine}" == podman ]]; then
     source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../podman/container-store.sh"
 fi
 
-start() {
-    "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
-    # The container which was removed just before (the build starts one for each module) may still hold the
-    # port for a moment: its network helper lets go of it after the container is gone.
-    local waited=0
-    while ((waited < 30)) && (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; do
-        sleep 1
-        ((waited++)) || true
-    done
-    "${engine}" run -d --name "${name}" \
-        -p "127.0.0.1:${port}:5432" \
-        -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \
-        "${image}" >/dev/null
+await_answers() {
     # The image starts a server for its set-up first, then restarts it, so
     # pg_isready alone answers too early: ask for a real answer, twice in a row
     local tries=0 ok=0
@@ -91,8 +82,30 @@ start() {
     echo "postgres.sh: ${name} is ready, jdbc:postgresql://127.0.0.1:${port}/${user}"
 }
 
+start() {
+    "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
+    # The container which was removed just before (the build starts one for each module) may still hold the
+    # port for a moment: its network helper lets go of it after the container is gone.
+    local waited=0
+    while ((waited < 30)) && (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; do
+        sleep 1
+        ((waited++)) || true
+    done
+    "${engine}" run -d --name "${name}" \
+        -p "127.0.0.1:${port}:5432" \
+        -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \
+        "${image}" -c max_connections="${connections}" >/dev/null
+    await_answers
+}
+
+restart() {
+    "${engine}" restart "${name}" >/dev/null
+    await_answers
+}
+
 case "${1:-}" in
     start) start ;;
+    restart) restart ;;
     stop)
         "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
         echo "postgres.sh: ${name} removed"
@@ -106,7 +119,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        echo "usage: postgres.sh start | stop | status" >&2
+        echo "usage: postgres.sh start | restart | stop | status" >&2
         exit 2
         ;;
 esac

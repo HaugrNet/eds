@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Assertions;
 import java.io.ByteArrayInputStream;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.DueObject;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +55,8 @@ import org.junit.jupiter.api.Test;
  * @since EDS 1.0
  */
 final class SanitizerBeanTest extends DatabaseSetup {
+
+    private static final String STORES_THE_VERDICT = "SELECT id FROM eds_data WHERE id = ? AND checksum";
 
     @Test
     void testEmptyConstructor() {
@@ -78,7 +81,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareStartupBean("true", new SanitizerBean(acting("data.findChecksum", false, () -> read.set(true)), settings));
 
         assertFalse(read.get());
-        assertEquals(6, prepareSanityManager().findNextBatch(100, 0L).size());
+        assertEquals(6, prepareSanityManager().findNextBatch(prepareSanityManager().findDueDate(), 100, DueObject.FRONT).size());
     }
 
     /** What was marked before the start is known when it has ended, and without a check: that is switched off here. */
@@ -140,21 +143,21 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
 
         // Check that there is nothing to scan/check at first
-        final List<Long> idsBefore = manager.findNextBatch(100, 0L);
+        final List<DueObject> idsBefore = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT);
         assertEquals(6, idsBefore.size());
 
         // Run the actual sanitizing
         bean.sanitize();
 
         // Finally, verify that all records have been sanitized.
-        final List<Long> idsAfter = manager.findNextBatch(100, 0L);
+        final List<DueObject> idsAfter = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT);
         assertTrue(idsAfter.isEmpty());
     }
 
     @Test
     void testSanitizeBeanWithDatabaseProblem() {
         final SanityManager manager = prepareSanityManager();
-        final SanityStatus status = manager.processEntity(123L);
+        final SanityStatus status = manager.processEntity(123L).status();
 
         assertEquals(SanityStatus.BLOCKED, status);
     }
@@ -188,10 +191,10 @@ final class SanitizerBeanTest extends DatabaseSetup {
         entityManager.clear();
         assertEquals(SanityStatus.FAILED, entityManager.find(DataEntity.class, id).getSanityStatus());
         final SanityReport.Snapshot report = SanityReport.current();
-        assertTrue(report.enabled());
-        assertTrue(report.flawed() >= 1);
+        assertTrue(report.run().enabled());
+        assertTrue(report.run().flawed() >= 1);
         assertTrue(report.failedTotal() >= 1);
-        assertNotNull(report.lastRun());
+        assertNotNull(report.run().ended());
     }
 
     /**
@@ -216,12 +219,12 @@ final class SanitizerBeanTest extends DatabaseSetup {
                 .setParameter("id", id)
                 .executeUpdate();
 
-        assertEquals(SanityStatus.OK, new SanityManager(settings, entityManager).processEntity(id));
+        assertEquals(SanityStatus.OK, new SanityManager(settings, entityManager).processEntity(id).status());
     }
 
-    /** A check which the database failed marks its transaction rollback-only and answers BLOCKED; the run goes on with the next object. */
+    /** A check which the database failed is rolled back; the run goes on with the next object. */
     @Test
-    void testASanityCheckBlockedByAMarkedTransactionDoesNotEndTheRun() {
+    void testACheckWhichTheDatabaseFailedDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.findChecksum", false, () -> {
@@ -232,7 +235,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         bean.sanitize();
 
         // The one which could not be resolved is not counted as checked; the other five are.
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(1, transaction.rollbacks());
         assertTrue(transaction.commits() > 5);
     }
@@ -242,12 +245,12 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testAVerdictWhoseTransactionIsMarkedRollbackOnlyAfterwardsDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(1, transaction.rollbacks());
     }
 
@@ -259,12 +262,12 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testATransactionTheReaperRolledBackAfterAGoodVerdictDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(0, transaction.rollbacks());
     }
 
@@ -273,12 +276,12 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings,
-                acting("data.updateSanityStatusIfChecksum", false, () -> transaction.failingNextCommit(new IllegalStateException("No transaction.")))),
+                acting(STORES_THE_VERDICT, false, () -> transaction.failingNextCommit(new IllegalStateException("No transaction.")))),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
     }
 
     /** One line at ERROR names the object and says what failed, without the stack, which is kept for DEBUG. */
@@ -286,14 +289,15 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testAnObjectWhoseTransactionFailedIsLoggedOnceWithoutStackAtError() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         try (var capture = LogCapture.ofDebug(SanitizerBean.class)) {
             bean.sanitize();
 
-            final List<String> errors = capture.errors();
-            assertEquals(1, errors.size());
+            // The others are three damaged ones, each with a line of its own.
+            final List<String> errors = capture.errors().stream().filter(line -> !line.contains("failed the sanity check")).toList();
+            assertEquals(1, errors.size(), errors.toString());
             assertTrue(errors.get(0).contains("internal Id"));
             assertTrue(errors.get(0).contains("not confirmed stored"));
             assertEquals(1, capture.debugs().stream().filter(line -> line.contains("RollbackException")).count());
@@ -306,7 +310,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings,
-                acting("data.updateSanityStatusIfChecksum", false, () -> transaction.failingNextCommit(new NullPointerException("a bug")))),
+                acting(STORES_THE_VERDICT, false, () -> transaction.failingNextCommit(new NullPointerException("a bug")))),
                 settings, transaction);
 
         assertThrows(NullPointerException.class, bean::sanitize);
@@ -316,20 +320,21 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testSanitizeCanBeSwitchedOffAndLimited() {
         final SanityManager manager = prepareSanityManager();
         prepareInvalidData();
-        final int due = manager.findNextBatch(100, 0L).size();
+        final int due = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size();
         assertTrue(due > 2);
 
         final Settings off = newSettings();
         off.set(StandardSetting.SANITY_INTERVAL.getKey(), "0");
         new SanitizerBean(entityManager, off).sanitize();
-        assertEquals(due, manager.findNextBatch(100, 0L).size());
-        assertFalse(SanityReport.current().enabled());
+        assertEquals(due, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
+        assertFalse(SanityReport.current().run().enabled());
 
         final Settings limited = newSettings();
-        limited.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "2");
+        limited.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), "100");
+        limited.set(StandardSetting.SANITY_MAX_PERCENT.getKey(), "1");
         new SanitizerBean(entityManager, limited).sanitize();
-        assertEquals(2, SanityReport.current().checked());
-        assertEquals(due - 2, manager.findNextBatch(100, 0L).size());
+        assertEquals(1, SanityReport.current().run().checked());
+        assertEquals(due - 1, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
     }
 
     // =========================================================================

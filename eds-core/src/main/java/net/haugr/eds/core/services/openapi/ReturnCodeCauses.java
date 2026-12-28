@@ -35,7 +35,9 @@ final class ReturnCodeCauses {
 
     static {
         CAUSES.put(ReturnCode.SUCCESS, "The request was completed.");
-        CAUSES.put(ReturnCode.WARNING, "Never raised; the code is kept in the contract, and every problem has a more specific code.");
+        CAUSES.put(ReturnCode.WARNING, "An answer of the HTTP layer with a 4xx status which has no code of its own: the wrong HTTP method (405), " +
+                "an Accept header which names no JSON (406) or the wrong content type (415). The HTTP status is that of the HTTP layer; " +
+                "no operation raises it.");
         CAUSES.put(ReturnCode.AUTHORIZATION_WARNING, "The Member is known, but lacks the required role (an administrator; the Stone Administrator for the settings, " +
                 "the features, the Data Types, the status keys, the role of an account, the deletion of another account and the replacement of the MasterKey) or trust " +
                 "level in the Circle for the operation, e.g. a Member who invites without being an administrator. Authenticating again does not help.");
@@ -43,7 +45,7 @@ final class ReturnCodeCauses {
                 "is unknown or has expired, or an invitation is invalid. Authenticating again may help.");
         CAUSES.put(ReturnCode.IDENTIFICATION_WARNING, "A referenced Member, Circle, Trustee, Data Object, Folder or Data " +
                 "Type does not exist or is not visible to the Member, or a name is already in use (new Member, Circle " +
-                "or Data Object).");
+                "or Data Object), or a path which no endpoint has, or a number in a query which is none.");
         CAUSES.put(ReturnCode.ILLEGAL_ACTION, "The operation is not allowed in this situation, e.g. copying or " +
                 "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, " +
                 "giving a room a shared value, or changing the kind of a Circle (room or chamber), " +
@@ -53,7 +55,8 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
                 "are too long or IDs are invalid, or the content, thumbnail or entry written into a chamber does not begin " +
                 "with the convention's header or is shorter than 70 bytes. returnMessage lists the fields. Or a name given to " +
-                "fetch data matches more than one Data Object; returnMessage then says so and lists no field.");
+                "fetch data matches more than one Data Object; returnMessage then says so and lists no field. Or a body which is not " +
+                "JSON, does not fit the request or is missing.");
         CAUSES.put(ReturnCode.INTEGRITY_WARNING, "The operation would break the data structure, e.g. deleting a folder " +
                 "that is not empty, or using an unknown Data Type or folder.");
         CAUSES.put(ReturnCode.SETTING_WARNING, "The setting can't be added, changed or deleted, or its value is invalid.");
@@ -77,6 +80,7 @@ final class ReturnCodeCauses {
                 + "the same moment, and the database refused one of them (nothing was changed); or a write finds that the writes and the downloads under way "
                 + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way; "
                 + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size); "
+                + "or (for a read with an answer over 48 KiB, or with over 256 KiB of content) the stone or the Member has as many of them under way as are allowed; "
                 + "or a copy or a move of content was cut off, as the stone stops (nothing was changed). "
                 + "The request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content, or the objects (the amount the stone counts for each), would exceed "

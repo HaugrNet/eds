@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.function.Function;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.MasterKeyRequest;
@@ -42,6 +43,7 @@ import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +122,52 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         assertEquals(without + 1, stretches(WRONG, NEXT, true));
         assertEquals(without + 1, stretches(WRONG, WEAK, true));
         assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    /** The old key and the new one between the take-over and the retirement: one stretch more, only if the older version is to be loaded. */
+    @Test
+    void testTheOlderVersionCostsAStretchOnlyIfTheCurrentOneSealedItsState() {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        assertTrue(prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        final MasterKeyRotationJob stopping = stoppingAfterTheTakeOver();
+        assertThrows(IllegalStateException.class, stopping::run);
+
+        assertEquals(3, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
+        assertEquals(1, stretches(NEXT, null, false));
+        assertEquals(1, stretches(WRONG, null, false));
+        assertEquals(2, stretches(WRONG, WEAK, false));
+
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state_seal = '' WHERE version = 1").executeUpdate();
+        entityManager.clear();
+        assertEquals(2, stretches(TEST_MASTERKEY_SECRET, NEXT, false));
+    }
+
+    /** The job of the replacement, which ends between the take-over and the retirement. */
+    private MasterKeyRotationJob stoppingAfterTheTakeOver() {
+        final MasterKeyRotationJob.Steps here = new MasterKeyRotationJob.Steps() {
+            @Override
+            public <T> T run(final Function<MasterKeyRotationManager, T> work) {
+                final T result = work.apply(new MasterKeyRotationManager(settings, entityManager));
+                entityManager.flush();
+                entityManager.clear();
+                return result;
+            }
+        };
+        final MasterKeyRotationJob.Events events = new MasterKeyRotationJob.Events() {
+            @Override
+            public void flipped(final int version) {
+                MasterKey.getInstance().switchTo(version);
+            }
+
+            @Override
+            public void retired(final List<Integer> versions) {
+                throw new AssertionError("The job stops before the retirement.");
+            }
+        };
+
+        return new MasterKeyRotationJob(here, events, batches -> { }, 0, 1, millis -> {
+            throw new IllegalStateException("The stone stops here.");
+        });
     }
 
     /** A stone whose first account is not made yet, and which is locked. */

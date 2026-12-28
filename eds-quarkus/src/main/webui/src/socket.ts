@@ -1,5 +1,6 @@
 import { suspect } from './backend';
 import { SocketFrameType, type CircleFeature, type Entry, type SocketFrame } from './api';
+import { repeatingFrame, StoneBusy } from './busy';
 import { friendly } from './messages';
 import { BASE_PATH, session, sessionEnded } from './session';
 import { t } from './i18n';
@@ -14,7 +15,8 @@ import { forgetPresence, memberCame, memberWent, setPresent, showMe } from './pr
  *
  * Events, each with the frame as detail: `added`, `changed` and `removed`
  * (an entry of a feature of a joined room, whoever changed it, also this
- * connection), `feature` (a feature of a room was switched or removed), `signal`
+ * connection), `feature` (a feature of a room was switched or removed, or many
+ * of its entries were removed at once: they are listed again), `signal`
  * (a signal of another connection), `files` (the files of a joined room
  * changed), `left` (access to a room ended), `joined` (a room was joined, or
  * joined again; its features are known anew), and `state` (connected or
@@ -205,6 +207,10 @@ export class SocketClient extends EventTarget {
   }
 
   private request(frame: SocketFrame): Promise<SocketFrame> {
+    return repeatingFrame(frame.type, () => this.send(frame));
+  }
+
+  private send(frame: SocketFrame): Promise<SocketFrame> {
     const ref = String(++this.counter);
     return new Promise<SocketFrame>((resolve, reject) => {
       if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
@@ -221,7 +227,8 @@ export class SocketClient extends EventTarget {
     if (waiting) {
       this.pending.delete(frame.ref as string);
       if (frame.type === SocketFrameType.Error) {
-        waiting.reject(new Error(friendly(frame.returnMessage, t('The stone refused the request.'))));
+        const text = friendly(frame.returnMessage, t('The stone refused the request.'));
+        waiting.reject(frame.returnCode === 503 ? new StoneBusy(text) : new Error(text));
       } else {
         waiting.resolve(frame);
       }

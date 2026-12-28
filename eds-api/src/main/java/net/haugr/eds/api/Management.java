@@ -172,11 +172,13 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.sanity.check.interval.days</b> - default value: '180'<br>
-     *     Allowed Values: Any integer<br>
+     *     Allowed Values: An integer from 0 to 3650<br>
      *     <i>Please see the comment for the 'eds.sanity.check.startup', for the
-     *     motivation and reason for the sanity check. This setting sets the
-     *     interval at which the sanity checks should be made. By default, it
-     *     is set to 180 days, but it can be altered if needed.</i>
+     *     motivation and reason for the sanity check. This setting is the age
+     *     in days at which data is checked again: a run takes what was not
+     *     checked for longer. 0 switches the check off. How often a run is
+     *     made is the setting 'eds.sanity.check.frequency', and how much one
+     *     run may check 'eds.sanity.check.max.percent'.</i>
      *   </li>
      *   <li>
      *     <b>eds.session.timeout.minutes</b> - default value: '480'<br>

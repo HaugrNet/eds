@@ -20,6 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -75,5 +78,15 @@ final class OperationDocsTest {
     void testFileName() {
         assertEquals("data-types.md", OperationDocs.fileName("Data Types"));
         assertEquals("members.md", OperationDocs.fileName("Members"));
+    }
+
+    @Test
+    void testTheStatusTextNamesClaimsOverdueInTheLoadTableAndTheDayList() throws IOException {
+        try (InputStream stream = OperationDocsTest.class.getResourceAsStream("operations/status.md")) {
+            final String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(text.contains("| `claimsOverdue` |"), "the load table lacks claimsOverdue");
+            assertTrue(text.contains("`connections`, `claimsOverdue`, `memoryUsed` and `threads` are the highest"),
+                    "the day list lacks claimsOverdue");
+        }
     }
 }

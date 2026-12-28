@@ -479,7 +479,7 @@ same moment (calculated, in MB, with the default settings):
 | Uploads and downloads | 200 | 200 |
 | Requests which wait | 32 | 64 |
 
-The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes), so a container needs more than its `-Xmx`.
+The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes, the compiled code), so a container needs more than its `-Xmx`: with `-Xmx512m` and 4 Members who fetched 80 objects of 10 MiB at once, the process held up to 1,159 MB, about 650 MB beside the heap. Give a container at least 1 GB more than the heap. This was measured with 512 MB only and is no upper limit.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -494,8 +494,29 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
-| `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one after a start); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
+| `eds.sanity.check.startup` | true | Whether the sanity check also runs after each start, in the background. Another text than `true`, such as a `yes` written before only `true` and `false` were accepted, stays stored and means `false` |
+| `eds.sanity.check.frequency` | nightly | When the regular sanity check runs: `hourly`, `nightly` (02:00 UTC), or a day of the week, `monday` to `sunday`, for once a week at 02:00 UTC on that day; see "When the stored data is checked" |
+| `eds.sanity.check.interval.days` | 180 | Age in days from which a Data Object is checked again, counted from its last check or write; `0` switches all sanity checks off, and ends a run which is under way |
+| `eds.sanity.check.max.percent` | 100 | The most one sanity run reads, in percent of the ceiling above; `100` for no limit. A run always checks at least one Data Object, and the next run goes on with the oldest which is left |
+
+**When the stored data is checked.** The check reads the stored content of each Data Object which was not checked or
+written within `eds.sanity.check.interval.days`, the oldest first, and compares it with its checksum. The night is 02:00 UTC for
+every stone, as a stone knows no other zone: 03:00 or 04:00 in central Europe, the evening before in America, the morning
+in East Asia. `monday` is 02:00 UTC on Monday. A run which another one still holds up is not started twice; it begins when that one has
+ended. A changed setting counts within a minute for when a run begins. A run which is under way keeps the age, the percentage and the
+timeout it began with; if the checks are switched off, it ends after the Data Object it is reading, and `dueObjects` says how many it left.
+
+- **A stone which is never on at 02:00 UTC** is checked after its starts only. If `eds.sanity.check.startup` is `false` as well, it is never
+  checked: set the frequency to `hourly`, or leave the check after the start on. `oldestCheck` in the health data shows it.
+- **How long a run takes:** on a normal night only what has become old enough is read. After a long time off, or the first time, it
+  can be everything: 250 GiB take about 45 minutes at 100 MB/s and 3.7 hours at 20 MB/s. The run is one reader, as one download is, and
+  holds two connections of the database. If it is felt, lower `eds.sanity.check.max.percent`.
+- **A percentage which is too low** never comes round: with 180 days it takes 1 % each night, or 4 % once a week. The log has a WARN at
+  each run which says how much is needed.
+- **A run of many hours** holds one of the four places for claims, so a replacement of the MasterKey waits for it while three rotations
+  run too.
+- **Expired Sessions and invitations** are removed by a job of its own, after the start and then each hour, whatever these settings say
+  and however long a check takes.
 
 A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would
@@ -561,7 +582,7 @@ nothing for anybody else, so a write is limited in two ways:
   the transaction ends however it ends; one which is somehow never given back is dropped
   after a minute (after the stream timeout, for a large copy or move), so it costs capacity
   for that long, and no more.
-- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock.** If a
+- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock** (the deletion of another account and the change of a role up to 15 times that, at most 45 seconds, for the writes of that Member which are under way)**.** If a
   row is still held, the write is rolled back whole and answered `503` with the text
   that it conflicted with another change and was not carried out: nothing was changed,
   repeat it. An upload gets the same limit while it starts, which a second upload of the
@@ -572,7 +593,10 @@ nothing for anybody else, so a write is limited in two ways:
   when it is on) has the same limit on the row of the account, and is answered `503` with it.
   A request which finds no free connection in the pool within 5 seconds (see `EDS_DB_POOL_SIZE`) is
   answered `503` too, with the text that the stone had no free database connection for it and did
-  not carry it out; the log has one line of INFO for each such answer.
+  not carry it out; the log has one line of INFO for each such answer. This holds too while the database takes
+  connections and does not answer, but not for the requests which are making a connection or have a statement under way
+  then: at most as many as the pool has places wait until the database answers, and the 5 seconds begin when a worker
+  thread takes the request (see "When PostgreSQL restarts or ends connections").
   The same answer is given to a frame on the socket which meets a held row.
 - **A login waits while its account is changed.** While the keys or the passphrase of an account are changed, a login to the
   same account waits, and is answered `503` (try again) after `EDS_DB_LOCK_TIMEOUT`.
@@ -811,8 +835,10 @@ source, so destroy the old copies, and the old source after the replacement is d
    `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source: `./eds.sh masterkey finish` /
    `stone masterkey finish` makes the `.next` file the MasterKey file and keeps the replaced one as `<MasterKey file>.retired`, then restart,
    and destroy the `.retired` file and every copy of the old source. Until then keep both: a stone which is restarted with the
-   old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with both uses the
-   new one, and never the old one again. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
+   old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with
+   both, the old source as `EDS_MASTERKEY_URL` and the new one as `EDS_MASTERKEY_NEXT_URL`, uses the new one, and loads the old one only to open what is
+   left, until it is retired. Then the log has a WARN ("is loaded to open what is still sealed with it"); if you had finished the replacement before,
+   the table `eds_masterkey` was changed: take the old source off the stone. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
    the stone believe that the replacement is still under way.
 
 **Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
@@ -831,7 +857,7 @@ keeps it in memory only. `./eds.sh masterkey load --next` (`stone masterkey load
 2. A stone which restarts or locks itself while the replacement is under way is unlocked with both keys: `secret` and the
    `nextSecret` of the replacement; the current secret alone is not enough. After the take-over, until the old MasterKey is retired, it is unlocked with the old key as
    `secret` and the new key as `nextSecret`: it uses the new one as the current MasterKey and holds no next one. The
-   rows still sealed with the old version can not be opened by that stone until the old MasterKey is retired, as for a
+   rows still sealed with the old version open too, until the old MasterKey is retired, as on a
    stone started with both sources. An unlocked stone does not take this: its `secret` must be its current MasterKey.
 3. A request with a `nextSecret` and a wrong `secret` takes about twice as long to refuse as one without it.
 4. Not with the account recovery code: a Stone Administrator who forgot the passphrase while a replacement is under
@@ -895,7 +921,8 @@ with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the Mast
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
 else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. With several stones on one database, the others are not told of a repair of the settings: they keep the settings they have until they are started again too, or until a setting is really changed with the settings request, which they are told of (a read, or a request which changes nothing, tells nobody). The mode is the start of the stone alone, there is no request for it: whoever can
-start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed. The table `eds_masterkey` is not sealed by it: a replacement
+which the log says can't end, as the state of the old version is not sealed, is not repaired so.
 
 **The key rows.** The wrapped Circle Secret of the current key (`eds_trustees.circle_key`) is not covered, as its associated data binds it to the key row and an altered or exchanged value does not unwrap; the previous one (`previous_circle_key`) is covered, as nothing unwraps it when the key row of it is gone.
 A key row which someone put in or changed with SQL fails when it is loaded, which is by every request which loads a Trustee, a content row or an invitation of the Circle (each names its key row) and by the lists of Circles (all the ACTIVE and RETIRING rows): so one forged extra row answers `INTEGRITY_ERROR` to the list of Circles of every Member of that Circle and to the Stone Administrator's list, until it is repaired or deleted.
@@ -1141,6 +1168,9 @@ printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" 
   copied (a changed passphrase keeps the keys, except the first passphrase a Member
   chooses for an account an administrator made, which gives the account a new key pair),
   `rotateKeys` gives them a new key pair and a new code, and all their sessions end.
+  The time grows with the Circles of the account, as each Circle Secret is wrapped anew:
+  22.9 seconds with 3,000 Circles in a test; calculated from that, not measured, about 8,000
+  reach the 60 seconds of a transaction, and the keys then stay as they were.
 - **The order for an administrator.** Make the accounts, let the people log in and choose
   their own passphrase, then put them into rooms: an account which has not chosen yet
   can't be added to a room (`addTrustee`, `createCircle` with `memberId`, `inviteMember` of
@@ -1181,7 +1211,9 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.download.token.lifetime.minutes` | 60 | 1 to 1440 |
 | `eds.crypto.pbe.iterations` | 210000 | 100000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase; a change counts for new passphrases only |
 | `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | 0 to 10000000; 0 for no limit |
+| `eds.sanity.check.max.percent` | 100 | 1 to 100; 100 for no limit |
+| `eds.sanity.check.frequency` | nightly | `hourly`, `nightly`, `monday`, `tuesday`, `wednesday`, `thursday`, `friday`, `saturday`, `sunday`; small letters |
+| `eds.sanity.check.startup` | true | `true` or `false` |
 | `eds.stream.max.object.size` | 1048576000 | 1 to 1048576000 bytes |
 | `eds.data.max.inline.size` | 10485760 | 1 to 67108864 bytes |
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
@@ -1383,6 +1415,16 @@ call's JSON are Go strings, which cannot be wiped), so a terminal left open can 
 - **Who is who.** The list of users marks the first as "first admin" and the others
   as "admin"; the member data has `firstAdministrator`.
 
+#### Removing somebody who works against you
+
+The Stone Administrator deletes the account (`deleteMember` with the `memberId`). It waits up to
+45 seconds for the writes of that Member which are under way; if it is answered `503`, send it again. If the account is the last
+Member or the last Administrator of a Circle, it is refused with the names of these Circles (the first ones; `fetchMembers` with the `memberId` lists all of the account, so keep that list before you go on). Where there is no time to look at
+each of them, send it with `"leaveCircles": true`: the account goes at once, and the answer names what is left behind.
+Afterwards, make another Member an Administrator of each Circle which has none (`alterTrustee`), and delete the Circles
+which nobody is left in (`deleteCircle`): **their data is lost for good**, and until then they take storage and count in `rotationsDue` of the status, as nobody is left who could start their rotation. If the answer
+says busy because a Circle is held, another account may keep it busy: `fetchMembers` shows who shares it.
+
 ## Option 2: Podman Container
 
 Run EDS as a single Quarkus container, with rootless Podman. EDS does not ship
@@ -1549,9 +1591,46 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
+| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it, only for the count of the marked objects, see `/q/health/group/sanity`). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made at the start or by the last run; the next one which succeeds sets it right), and after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it an hour later; then one runs each hour, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as a limit of today, a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made; it is made at the start, by each run and each hour, and the next one which succeeds sets it right), after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), and while there are Data Objects which can't be checked (`uncheckableObjects` above 0, or `moreUncheckable` is `true`, see below), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). If the database holds that count up (`eds_data` is locked, or answers slowly), the start waits for it, and so does readiness, for up to 60 seconds; the start then goes on, and the count is not known. With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it at the next 02:00 UTC (an hour later with the frequency `hourly`); then one runs as often as `eds.sanity.check.frequency` says, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends and by a count each hour. `lastRun`, `checkedLastRun`, `failedLastRun`, `unresolvedLastRun` (not checked, as a read or a transaction failed, or the content was held or changed meanwhile), `dueObjects` (still due when it ended, as after a run which its limit ended, or which was switched off) and `oldestCheck` (the check of a Data Object, not marked as failed, which is the longest ago) are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next count, by a run which ends or the hourly one, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a count can be in the total twice until then. That is about an hour, unless the counts fail. A count never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed, or which another stone made, is missing until the next count. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+
+**Data Objects which can't be checked.** A check which fails (a read or a transaction which failed, a timeout) says nothing about the
+content, so nothing is marked. The stone remembers up to 1000 such Data Objects, leaves them out while it goes through what is
+due, and tries them after that, whatever their age, so they hold up nothing. One which fails in a second run raises the alarm:
+`uncheckableObjects` counts them. A check which ends by an error nobody expects raises it at once, and ends the run; the next run checks what
+is behind that object first. `moreUncheckable` says that there are more than are remembered.
+
+- Look in the log of the stone for `could not be completed`, with the internal Id (`eds_data.id`), and mend the cause: the database, the disk.
+- `The database could not read the content` (a run names the first 100 with their ids, and says how many there are) raises the alarm at once.
+  PostgreSQL says so of a damaged file (SQL states `XX...`, `58030`, `58P01`): the disk, a page of the table or of an index. The content can
+  be sound behind a damaged index, so it is not marked as failed. Check the disk first. Then stop the stone and PostgreSQL, and take a copy of the data directory: a copy
+  of the files of a running server can't be used. If the error names an index, start PostgreSQL and run
+  `REINDEX TABLE eds_data_parts;` (and `REINDEX TABLE eds_data;`). While it runs, uploads and most reads of content wait, which can take long in a
+  large database, so leave the stone stopped until it is done. If the error stays, restore the database, or replace the content of the object.
+- A Data Object whose row a request holds (an upload which replaces it, a rotation) is skipped, and the next run tries it again. It raises no alarm, as
+  whoever may write could raise it then. One which is held at every run is never checked; only `oldestCheck` shows it, by a date which stays.
+- After a repair the group is UP after the next run, or after some more if `moreUncheckable` is true or the percentage is under 100. To see
+  it at once, set `eds.sanity.check.frequency` to `hourly` until then.
+- Leave `eds.sanity.check.interval.days` alone while the group is DOWN: with `0` nothing is tried and the alarm stays, and with a higher age
+  the alarm for more than 1000 can end too early. A restart forgets what is remembered; the next run finds what is still due.
+
+**After a `REINDEX` or a restore, check again what is marked.** An index can also be damaged without an error, and leave out parts of the content. The
+check can't tell that from damaged content, and marks it as failed, and a run never takes a mark back. Once the index or the content is mended:
+
+```sql
+UPDATE eds_data SET sanity_status = 'OK', sanity_checked = '1970-01-01' WHERE sanity_status = 'FAILED';
+```
+
+The next run checks those first, and marks anew what is really damaged. `failedObjects` is counted anew within an hour.
+
+**Switch on the data checksums of PostgreSQL**, so it tells of changed bytes in its files: `SHOW data_checksums;` says whether they are on. A new
+cluster has them from PostgreSQL 18 on; for an older one, stop PostgreSQL and run `pg_checksums --enable -D <data directory>`.
+Do that only with a database which is sound, never while damage is suspected: the checksums are made from the pages as they are, so a damaged
+page would count as right from then on. It goes through all files, which takes long with a large database. They don't catch a page which
+was overwritten with zeros, as a disk can leave one: PostgreSQL takes it for an empty page, and its rows are missing without an error. The sanity check then finds an object
+whose stored parts are missing, as its checksum doesn't match, but not one whose own row in `eds_data` or `eds_metadata` is gone. Only a backup
+helps against that.
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
@@ -2166,7 +2245,20 @@ after an idle period which a NAT dropped costs 5 seconds plus the retry (it used
 which stalls for more than 5 seconds (a synchronous standby which is lost, a long checkpoint, a paused container) looks like a cut to every
 stone at the same moment, and each then tells a gap, as after any cut. While the
 database cannot be reached, requests which need it are answered with an error, or with busy (`503`) when the pool has no
-free connection within 5 seconds. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
+free connection within 5 seconds. A database which takes connections and statements but does not answer (a paused container, a stalled
+disk) is no error for the stone: a request which is making a connection, or whose statement is under way, waits until the database answers,
+without a limit. These are at most as many requests as the pool has places (`EDS_DB_POOL_SIZE`); the others which need the database get
+their `503` after 5 seconds, requests which don't need it are answered, and all goes on by itself when the database answers again. Both hold only
+while a worker thread is free: the stone has 200, and each request which waits for a connection holds one for its 5 seconds, so with more requests at
+once than that the others wait for a thread first (measured with 230 at once: some got their `503` after 10 seconds, and a `/version` took 4.8 seconds).
+The stone sets no limit
+of its own, as a statement may rightly take long (the delete of a large Circle, a rotation, the sanity job). An administrator can set
+parameters of the PostgreSQL driver in `EDS_DB_URL`: `socketTimeout` (in seconds) ends every statement, and every step of a login, for which the
+database sends nothing for that long, so it must be longer than the longest statement of the stone, and a write which it cuts off may have
+been carried out. A connection which the channel between the stones gives back to the pool unbroken, which is rare, has no `socketTimeout` any more: the
+pool puts its own value back, which is none, not that of the URL. `tcpKeepAlive=true` lets the system find a host which has vanished, but not a database which is stalled. `loginTimeout` is
+better left out: the driver stops waiting, but keeps the thread and the connection of each such login until the database answers, so they pile
+up during a long stall. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
 on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then
 the stone closes its sockets with 1013, reads its settings and MasterKeys again and says hello, as after any cut. A
 connection of the channel which the database ended is never put back into the pool.
@@ -2408,8 +2500,7 @@ Whichever proxy it is:
 - **One request at a time on a connection.** A client, or the proxy, sends the next request when it has the answer to the last
   one, as browsers, nginx, `curl` and the HTTP libraries do. The stone lets one more wait and closes the connection at the next
   one, without an answer: a script which writes several requests in one go, or a load tool which is told to pipeline (`wrk` with a
-  pipeline script), sees closed connections. So does a client whose next request comes a moment early with its body in more than
-  128 tiny chunks. Several connections are not limited by this.
+  pipeline script), sees closed connections. Several connections are not limited by this.
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).
@@ -2483,7 +2574,7 @@ the container; `eds.sh` passes the setting on only from its configuration file, 
 | Places of the answers with content over 256 KiB ("The heap") | all clients are one source in the shares by source; the half of a Member and the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
-| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
+| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters (two for each character of a text with one outside Latin-1) | the same |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
@@ -2706,6 +2797,7 @@ PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
 `accessories/test/postgres.sh`) and remove it when the run ends. If a run is
 killed, the next one removes what it left; by hand, `accessories/test/postgres.sh stop`.
 The port is changed with `-Deds.it.pg.port=...`, the image with `EDS_IT_PG_IMAGE`.
+One test damages a file of the server, so it starts a container of its own (`eds-damaged-page-pg`) on the port after that one, and removes it.
 The PostgreSQL variants of the tests in `eds-core` (`StoreTestDatabases`) are
 skipped in the other builds.
 

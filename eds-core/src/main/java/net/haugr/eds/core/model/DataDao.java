@@ -195,6 +195,32 @@ public class DataDao extends CommonDao {
     }
 
     /**
+     * Saves the verdict of the sanity job, and the date of its check, but only
+     * if the row of the content is free, still has the content which was read,
+     * and is not marked as FAILED: the job waits for no upload, and only a
+     * replacement or a fetch takes a mark back.
+     *
+     * @param dataId   Internal Id of the content
+     * @param status   The verdict
+     * @param checksum The stored checksum of the content the verdict was made for, never null
+     * @return True if it was saved, false if the row was held by another transaction, replaced, deleted, or marked as FAILED
+     */
+    public boolean updateSanityStatusIfFreeAndNotFailed(final long dataId, final SanityStatus status, final String checksum) {
+        guarded("updateSanityStatusIfFreeAndNotFailed");
+        final List<?> free = entityManager.createNativeQuery(SELECT_FREE_NOT_FAILED)
+                .setParameter(1, dataId)
+                .setParameter(2, checksum)
+                .setParameter(3, SanityStatus.FAILED.name())
+                .getResultList();
+        final boolean saved = !free.isEmpty();
+        if (saved) {
+            updateSanityStatus(dataId, status);
+        }
+
+        return saved;
+    }
+
+    /**
      * Locks the content row until the end of the transaction, and tells the
      * secret it is on. Only the row of {@code eds_data} is locked: a locking
      * read of the entity would join its Data Object, key and Circle, and

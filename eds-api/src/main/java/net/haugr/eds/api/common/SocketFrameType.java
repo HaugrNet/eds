@@ -30,7 +30,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "JOINED (with the features of the Circle and the Members present in it), "
         + "LEFT (also sent when the access to the Circle ends), DONE (the answer to ADD, CHANGE, REMOVE, CLOSE and GET, with the entries), "
         + "ENTRIES (the answer to LIST), COUNTED (the answer to COUNT), ADDED, CHANGED and REMOVED (an entry of a joined Circle was added, changed or removed, "
-        + "by any connection or request; with the entry), FEATURE (a feature of a joined Circle was switched or removed), SIGNAL (a signal of another connection), "
+        + "by any connection or request; with the entry), FEATURE (a feature of a joined Circle was switched or removed, or many of its entries were removed at once, "
+        + "also those of a Member who left: read its state and its entries again), SIGNAL (a signal of another connection), "
         + "PRESENT and ABSENT (a Member came to a joined Circle with their first connection, or went with their last), "
         + "FILES (the files of a joined Circle changed; with the dataId) and ERROR.")
 public enum SocketFrameType {
@@ -75,7 +76,7 @@ public enum SocketFrameType {
     CHANGED,
     /** An entry was removed. */
     REMOVED,
-    /** A feature of the Circle was switched or removed. */
+    /** A feature of the Circle was switched or removed, or many of its entries were removed at once. */
     FEATURE,
     /** The files of the Circle changed. */
     FILES,

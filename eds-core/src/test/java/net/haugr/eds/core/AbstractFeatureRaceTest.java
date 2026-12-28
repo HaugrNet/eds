@@ -31,6 +31,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -94,6 +95,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>What the removal of a feature and the listing of one do beside other requests, on a database which
@@ -191,6 +193,19 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     void normalLockWait() {
         System.clearProperty(LockTimeout.PROPERTY);
         settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "0");
+    }
+
+    /** What is no ID is refused as an ID which is not there, and is not sent to the database, which can refuse to read it. */
+    @ParameterizedTest
+    @ValueSource(strings = { "", "no-id", "a\u0000b", "\uD800" })
+    void testATextWhichIsNoIdOfACircleIsRefusedLikeAnUnknownCircle(final String text) {
+        final byte[] token = session(MEMBER_1);
+
+        final EDSResponse unknown = inOwnTransaction(em -> new FeatureBean(em, settings).circleFeatures(token.clone(), UUID.randomUUID().toString()));
+        final EDSResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings).circleFeatures(token.clone(), text));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), unknown.getReturnCode(), unknown.getReturnMessage());
+        assertEquals(unknown.getReturnCode(), refused.getReturnCode(), refused.getReturnMessage());
     }
 
     @Test
@@ -770,6 +785,156 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(List.of(added, other), idsOf(list(ruled, EntryQuery.all())));
     }
 
+    // What an add displaces goes before the new entry comes.
+
+    @Test
+    void testAnAddAtTheCeilingIsTakenIfWhatItDisplacesIsNotShorter() throws Exception {
+        inACircleOfItsOwn("fullcount", ruled -> {
+            declare(ruled, kept("note", "count:1"));
+            final String old = addNote(ruled, "x".repeat(60));
+            final List<FeatureEvent> announced = new ArrayList<>();
+            final long full = inOwnTransaction(em -> new CommonDao(em).storedBytes());
+            settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, Long.toString(full));
+            try {
+                final EntryResponse refused = addTold(ruled, body("note", "x".repeat(61)), announced);
+                assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+                assertEquals(List.of(), announced, "what was announced of an add which was refused");
+                assertEquals(List.of(old), idsOf(list(ruled, EntryQuery.all())), "the removal of the refused add is undone");
+                assertStoredBytesAreThoseOfTheParts(ruled);
+
+                final String added = idsOf(addTold(ruled, body("note", "x".repeat(59)), announced)).getFirst();
+                assertEquals(List.of("REMOVED " + old, "ADDED " + added), announced.stream().map(event -> event.change() + " " + event.entry().getEntryId()).toList());
+                assertEquals(List.of(added), idsOf(list(ruled, EntryQuery.all())));
+                assertStoredBytesAreThoseOfTheParts(ruled);
+            } finally {
+                settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, "0");
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 201 })
+    void testManyRemovedEntriesAreToldAsOneChangeOfTheFeature(final int removed) throws Exception {
+        inACircleOfItsOwn("many" + removed, ruled -> {
+            declare(ruled, NOTE);
+            add(ruled.owner(), ruled.circleId(), ruled.feature(), "note", removed);
+            declare(ruled, kept("note", "count:1"));
+            final List<FeatureEvent> announced = new ArrayList<>();
+
+            final String added = idsOf(addTold(ruled, body("note", "new"), announced)).getFirst();
+
+            assertEquals(1L, single(COUNT_ENTRIES, featureOf(ruled)));
+            assertEquals(added, announced.getLast().entry().getEntryId());
+            final List<FeatureEvent> before = announced.subList(0, announced.size() - 1);
+            if (removed > 200) {
+                assertEquals(List.of(new FeatureEvent(FeatureEvent.Change.FEATURE, ruled.circleId(), ruled.feature(), null)), before);
+            } else {
+                assertEquals(removed, before.stream().filter(event -> event.change() == FeatureEvent.Change.REMOVED).count());
+                assertEquals(removed, before.size());
+            }
+        });
+    }
+
+    @Test
+    void testTheRemovalOfALargeTreeIsToldAsOneChangeOfTheFeature() throws Exception {
+        inACircleOfItsOwn("largetree", ruled -> {
+            declare(ruled, NOTE, "'reply': {" + PLAIN + ", 'about': 'note'}");
+            final String note = turn(ruled, "note", null);
+            inOwnTransaction(em -> {
+                final FeatureBean features = new FeatureBean(em, settings);
+                for (int i = 0; i < 200; i++) {
+                    accepted(features.addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("reply", note, "reply")));
+                }
+                return null;
+            });
+            final List<FeatureEvent> announced = new ArrayList<>();
+
+            final EntryResponse removed = inOwnTransaction(em -> new FeatureBean(em, settings, announced::add)
+                    .removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), note));
+
+            assertEquals(201, idsOf(removed).size(), "the answer names each entry");
+            assertEquals(0L, single(COUNT_ENTRIES, featureOf(ruled)));
+            assertEquals(List.of(new FeatureEvent(FeatureEvent.Change.FEATURE, ruled.circleId(), ruled.feature(), null)), announced);
+        });
+    }
+
+    @Test
+    void testANewEntryMayTakeTheNameOfTheOneItDisplaces() throws Exception {
+        inACircleOfItsOwn("samename", ruled -> {
+            declare(ruled, kept("note", "count:2"));
+            accepted(addTold(ruled, named("first"), new ArrayList<>()));
+            final String second = idsOf(addTold(ruled, named("second"), new ArrayList<>())).getFirst();
+
+            // The second one stays, so its name is taken; the first one goes, and its name with it.
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), addTold(ruled, named("second"), new ArrayList<>()).getReturnCode());
+            final String third = idsOf(addTold(ruled, named("first"), new ArrayList<>())).getFirst();
+
+            assertEquals(List.of(third, second), idsOf(list(ruled, EntryQuery.all())));
+        });
+    }
+
+    private static EntryRequest named(final String name) {
+        final EntryRequest body = body("note", name);
+        body.setName(name);
+
+        return body;
+    }
+
+    private EntryResponse addTold(final Ruled ruled, final EntryRequest body, final List<FeatureEvent> announced) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings, announced::add).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body));
+    }
+
+    private static void assertStoredBytesAreThoseOfTheParts(final Ruled ruled) {
+        final long circle = single(CIRCLE_ID, ruled.circleId());
+        assertEquals(sumOfParts(circle), storedBytes(circle));
+    }
+
+    // Whether an author has left is decided on the opened author.
+
+    @Test
+    void testAnOwnerTagOfNobodyDoesNotMakeItsAuthorOneWhoLeft() throws Exception {
+        inACircleOfItsOwn("tagofnobody", ruled -> {
+            declare(ruled, NOTE);
+            addWriter(ruled.circleId(), MEMBER_2_ID);
+            final byte[] writer = session(MEMBER_2);
+            final String changedTag = addNoteOf(ruled, writer);
+            final String noAuthor = addNoteOf(ruled, writer);
+            // Written with a right seal, as a tag which is only changed in the database fails the check of its row.
+            inOwnTransaction(em -> {
+                entity(em, changedTag).setOwnerTag("a tag of nobody");
+                entity(em, noAuthor).setOwnerTag("a tag of nobody");
+                entity(em, noAuthor).setAuthor(new byte[64]);
+                return null;
+            });
+
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, changedTag).getReturnCode());
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, noAuthor).getReturnCode());
+
+            removeTrustee(ruled.circleId(), MEMBER_2_ID);
+            accepted(removedByOwner(ruled, changedTag));
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, noAuthor).getReturnCode(), "nobody knows whether this author has left");
+        });
+    }
+
+    @Test
+    void testAnOwnerTagWhichIsChangedInTheDatabaseFailsTheSealOfItsRow() throws Exception {
+        inACircleOfItsOwn("tagchanged", ruled -> {
+            declare(ruled, NOTE);
+            final String note = addNote(ruled, "a note");
+            update("UPDATE eds_entries SET owner_tag = ? WHERE circle_feature_id = ?", "a tag of nobody", featureOf(ruled));
+
+            assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), removedByOwner(ruled, note).getReturnCode());
+        });
+    }
+
+    private String addNoteOf(final Ruled ruled, final byte[] writer) {
+        return idsOf(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(writer, ruled.circleId(), ruled.feature(), body("note", "a note")))).getFirst();
+    }
+
+    private EntryResponse removedByOwner(final Ruled ruled, final String entryId) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings).removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), entryId));
+    }
+
     private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {
         return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), state));
     }
@@ -994,6 +1159,59 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private static List<String> idsOf(final EntryResponse response) {
         return accepted(response).getEntries().stream().map(Entry::getEntryId).toList();
+    }
+
+    /**
+     * A chain of 17 entries, one more than a declaration allows, stored under two declarations. By the second the kind of
+     * the first entry may be about the last one, and with the prune it keeps only its newest entry.
+     */
+    private List<String> chainOfTwoDeclarations(final Ruled ruled, final boolean prune) {
+        final String[] kinds = new String[16];
+        for (int i = 0; i < kinds.length; i++) {
+            kinds[i] = "'k" + i + "': {" + PLAIN + ((i == 0) ? "" : ", 'about': 'k" + (i - 1) + "'") + "}";
+        }
+        declare(ruled, kinds);
+        final List<String> chain = new ArrayList<>();
+        for (int i = 0; i < kinds.length; i++) {
+            chain.add(turn(ruled, "k" + i, chain.isEmpty() ? null : chain.getLast()));
+        }
+
+        final String[] later = Arrays.copyOf(kinds, 17);
+        later[0] = "'k0': {" + PLAIN + ", 'about': 'k16'" + (prune ? ", 'keep': 'count:1'" : "") + "}";
+        later[1] = "'k1': {" + PLAIN + "}";
+        later[15] = "'k15': {" + PLAIN + "}";
+        later[16] = "'k16': {" + PLAIN + ", 'about': 'k15'}";
+        declare(ruled, later);
+        chain.add(turn(ruled, "k16", chain.getLast()));
+
+        return chain;
+    }
+
+    @Test
+    void testARemovalTakesAChainOfTwoDeclarationsToItsEnd() throws Exception {
+        inACircleOfItsOwn("longremoval", ruled -> {
+            final List<String> chain = chainOfTwoDeclarations(ruled, false);
+            chain.add(turn(ruled, "k0", chain.getLast()));
+
+            final EntryResponse removed = inOwnTransaction(em -> new FeatureBean(em, settings)
+                    .removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), chain.getFirst()));
+
+            assertEquals(chain.reversed(), idsOf(removed));
+            assertEquals(List.of(), idsOf(list(ruled, EntryQuery.all())), "nothing is left without what it is about");
+        });
+    }
+
+    @Test
+    void testAnAddWhichWouldGoWithItsOwnPruneIsRefusedHoweverLongTheChainIs() throws Exception {
+        inACircleOfItsOwn("longprune", ruled -> {
+            final List<String> chain = chainOfTwoDeclarations(ruled, true);
+
+            final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings)
+                    .addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("k0", chain.getLast(), "last")));
+
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(chain.reversed(), idsOf(list(ruled, EntryQuery.all())), "nothing is removed");
+        });
     }
 
     private static <T> T after(final Consumer<EntityManager> work, final Callable<T> request) throws Exception {
@@ -1272,6 +1490,30 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(size, idsOf(accepted(page)).size());
 
         return statements;
+    }
+
+    /** What is read of an entry which is about another: the page, the page without the content, or the entry by itself. */
+    private enum Reading { PAGE, BARE_PAGE, ENTRY }
+
+    @ParameterizedTest
+    @EnumSource(Reading.class)
+    void testAnEntryIsReadWithWhatItIsAboutThoughBothAreRemovedMeanwhile(final Reading reading) throws Exception {
+        inACircleOfItsOwn("readabout", ruled -> {
+            declare(ruled, NOTE, "'reply': {" + PLAIN + ", 'about': 'note'}");
+            final String note = turn(ruled, "note", null);
+            final String reply = turn(ruled, "reply", note);
+
+            final EntryResponse read = readBeside("eds_entries", Moment.AFTER, () -> remove(ruled, note), features -> switch (reading) {
+                case PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all());
+                case BARE_PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all().content(false));
+                case ENTRY -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), reply);
+            });
+
+            assertEquals(List.of(), idsOf(list(ruled, EntryQuery.all())), "both are removed");
+            assertEquals((reading == Reading.ENTRY) ? List.of(reply) : List.of(reply, note), idsOf(read));
+            assertEquals(note, read.getEntries().getFirst().getAbout());
+            assertEquals((reading == Reading.BARE_PAGE) ? "(no content)" : "reply", textOf(read.getEntries().getFirst()));
+        });
     }
 
     /**

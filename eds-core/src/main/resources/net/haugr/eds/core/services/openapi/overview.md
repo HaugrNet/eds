@@ -78,8 +78,9 @@ and each operation lists the codes it can return (`x-eds-return-codes` on the
 operation) and the trust level it requires (`x-eds-trust-level`).
 
 Only requests that don't reach EDS get another HTTP status: malformed JSON (or anything but
-white space after the JSON of the body) or invalid field values (400), a missing request body (400, with a constraint-violation body),
-an unknown path (404), the wrong HTTP method (405) or the wrong content type (415).
+white space after the JSON of the body) or invalid field values (400), a missing request body (400),
+an unknown path (404), the wrong HTTP method (405) or the wrong content type (415). Their body
+is an answer of EDS with a `returnCode` too, which is not always the HTTP status (see below).
 So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
 limit by the kind of request: 64 KiB for `login`, `logout`, `authenticated`, `version` and
 `masterKey` and for anything which is not an operation with a body (a body on a GET, an
@@ -113,20 +114,27 @@ requests.
 
 A path under `/api/v1` which is not written in its plain form is answered 400 before anything of
 the body is read, and the connection is closed: a segment which is empty (a trailing slash is
-allowed), `.` or `..`, or ends in a dot, a `;`, a `\`, a `#`, a character outside ASCII or any
+allowed), `.` or `..`, or ends in a dot, a `;`, a `#`, a character outside ASCII or any
 `%` escape, but in the name of a Data Type (`/dataTypes/{typeName}`) and the label of a status key
 (`/status/keys/{label}`; a status key is not made with a label which is `.` or `..` or has such a part between `/` or `\`), where a character which is not a letter, a digit or one of
 `-._~!$&'()*+,:=@` is written `%HH` in upper case (as `encodeURIComponent` and `url.PathEscape`
 write it), and an escape of a letter, a digit or one of `-._~` is not allowed. A client ends
 its base address without a slash.
 
-What the HTTP layer answers itself has no answer of EDS: the response has the HTTP status
-and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400
-for a malformed `%` escape, which the router refuses before the stone reads the request, 404, 405,
-415), these are a request line over `quarkus.http.limits.max-initial-line-length`
-(414), headers over `quarkus.http.limits.max-header-size` or more than 100 of them (431), and a query parameter of an
+What the HTTP layer answers itself keeps its HTTP status and has the answer of EDS (`EDSResponse`)
+with a fixed text, which does not name the field or the value the client sent: malformed JSON, a
+value which does not fit the request and a missing body are 400
+with `returnCode` 406 (`VERIFICATION_WARNING`); an unknown path and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
-`limit` or `after` of the entries of a feature), which is answered 404.
+`limit` or `after` of the entries of a feature) are 404 with `returnCode` 404
+(`IDENTIFICATION_WARNING`); a 4xx of the HTTP layer which has no code of its own, as the wrong HTTP method
+(405), an Accept header which names no JSON (406) or the wrong content type (415), has
+`returnCode` 400 (`WARNING`). A few answers are given before the stone reads the request. They have
+no `returnCode`, so a client looks at the HTTP status alone: 400 for a malformed `%` escape, a `\` in
+the path, a header whose name is not valid, or a request without a usable `Host`; 414 for a request line over
+`quarkus.http.limits.max-initial-line-length`; 431 for headers over
+`quarkus.http.limits.max-header-size` or more than 100 of them; 308 and 426 by the policy for plain
+HTTP; and 404 for a path outside `/api/v1`. A proxy in front of the stone has answers of its own.
 
 A name which is taken is answered `IDENTIFICATION_WARNING` (404) for a Circle, a Data Object,
 an entry of a feature and a status key, and by creating a Member. `CONSTRAINT_ERROR` is
@@ -186,7 +194,8 @@ the `type` from `SocketFrameType`), with entries as the schema `Entry`. Each mes
 a JSON object, in one text frame of at most 256 KiB or in several frames of at most 256 Ki
 characters in all (64 Ki characters before AUTH); a longer message closes the connection
 (1009). Fields which don't apply are omitted, and `ref`, chosen by the client, is returned
-in the answer to the frame.
+in the answer to the frame. EDS may send a message in several frames too, and does so for
+a large page; browsers and the usual libraries put them together.
 
 1. The first frame must be `AUTH`, with the session as `token` (Base64), within 5
    seconds; EDS answers `READY` with the Member. Browsers can't send an
@@ -216,7 +225,10 @@ in the answer to the frame.
    A `LIST` with the content whose entries have more than 16 MiB of it as stored (or
    whose page is more than one connection may hold) is answered with `ERROR` and the
    code 413 (`CONTENT_TOO_LARGE`), and nothing is left out: ask for fewer entries
-   (`limit`), or without the content (`bare`).
+   (`limit`), or without the content (`bare`). A `LIST` or a `GET` with large content (more
+   than 256 KiB as stored) can be answered with `ERROR` and `SERVICE_BUSY` (503), when as
+   many of them are under way as EDS allows, over the socket and the operations together:
+   the connection stays open, ask again shortly.
    A connection may change 100 entries at once, and 20 more each second; one more
    is answered with `SERVICE_BUSY` (503).
    An entry whose content doesn't fit a frame is written with the Features operations.
@@ -226,7 +238,9 @@ in the answer to the frame.
    this too, and before its `DONE`. A long content, of more than 16384 characters as
    Base64, is left out of the announcement and read with `GET`; a removed entry comes
    without content. `FEATURE` with the `feature` tells that it was switched on, off or to
-   read-only in the Circle, or removed from it.
+   read-only in the Circle, or removed from it. It also comes in place of the `REMOVED` of each
+   entry when one request removes more than 200 entries, and when the entries of a Member
+   who left are removed: a client which holds entries of the feature lists them again.
 5. `SIGNAL` with a `feature` and a `signal`, a text of at most 32768 characters, is passed
    on to the others which joined the Circle, with the `memberId` and `accountName`;
    "is typing" is one. With `to`, the ID of a Member, it is passed on only to the

@@ -47,7 +47,8 @@ A value outside the range is refused with `SETTING_WARNING`. The settings are ch
 the Stone Administrator through the settings API; a changed load interval starts the recent load anew,
 as its samples were of another step, and drops what was counted since the last sample. While the
 gathering is off nothing which was counted is kept, so the first sample after it is on again tells
-nothing of the time between.
+nothing of the time between. It is taken at once, so it shows 0 requests, also during a peak; what the
+stone is doing is seen in the next one, after the load interval (5 seconds by default).
 
 ## Who may ask
 

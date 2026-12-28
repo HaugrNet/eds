@@ -149,8 +149,18 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
         }
 
+        FetchDataResponse response = listIfFolder(request, root);
+        if (response == null) {
+            response = readDataObject(request, root);
+        }
+
+        return response;
+    }
+
+    /** The page of the folder which was asked for, or null if what was found is no folder. */
+    private FetchDataResponse listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
         final DataTypeEntity folder = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        final FetchDataResponse response;
+        FetchDataResponse response = null;
 
         if (Objects.equals(folder, root.getType())) {
             final int pageNumber = request.getPageNumber();
@@ -174,8 +184,6 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 count = dao.countVisibleFolderContent(root.getId());
             }
             response = prepareResponse(root.getExternalId(), found, count);
-        } else {
-            response = readDataObject(root);
         }
 
         return response;
@@ -199,13 +207,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      */
     private MetadataEntity findRootMetadata(final FetchDataRequest request) {
         final String circleId = request.getCircleId();
-        final String dataId = request.getDataId();
         final String dataName = (request.getDataName() != null) ? labelOf(request.getDataName()) : null;
 
-        if ((dataId == null) && (dataName != null)) {
+        if (isByName(request)) {
             return findByName(circleId, CaseFolding.of(dataName));
         }
 
+        final String dataId = request.getDataId();
         final MetadataEntity found = (dataId != null)
                 ? dao.findMetadataByMemberAndExternalId(member.getId(), dataId)
                 : dao.findRootByMemberCircle(member.getId(), circleId);
@@ -213,6 +221,11 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         // What belongs to a feature which is switched off in its Circle, and an entry past its age, isn't
         // read (FEATURES.md): it is as if it weren't there.
         return FeatureFolder.isHidden(dao, found) ? null : found;
+    }
+
+    /** Whether the request names what it wants, and gives no ID of it, which would come first. */
+    private static boolean isByName(final FetchDataRequest request) {
+        return (request.getDataId() == null) && (request.getDataName() != null);
     }
 
     /**
@@ -255,8 +268,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     /**
      * Answers a Data Object, with its content unless only its metadata is wanted. The request holds no row, so another one may
      * change it at any time: what is answered is read by one statement ({@link DataDao#findWholeObject}), so its name, folder,
-     * media type, thumbnail, size and content were committed together. If the row was changed since it was looked up, it is read
-     * anew and the Data Object looked for again.
+     * media type, thumbnail, size and content were committed together. If the row was changed since it was looked up, what the
+     * request asks for is looked up again ({@link #lookUpAgain}), which can be another Data Object, or a folder, if it asks by name.
      *
      * <p>The first look is for small content; more than that is announced to who gives the answer before it is loaded
      * ({@link ContentGate}), and looked for again. Large content is not loaded into the JSON response (PLAN.md, Streaming, S4):
@@ -264,13 +277,16 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * default size. The size of longer content follows from its length and header; if that is within the limit all the same, as
      * its chunks are smaller, it is looked for with the length it has.</p>
      *
-     * @param metadata The Data Object, as it was looked up
+     * @param request The request
+     * @param found   The Data Object, as it was looked up
      * @return The answer
      * @throws EDSException If the Data Object is gone, or gone for the Member, or was changed before each look
      */
-    private FetchDataResponse readDataObject(final MetadataEntity metadata) {
+    private FetchDataResponse readDataObject(final FetchDataRequest request, final MetadataEntity found) {
         final long mostStored = DataFormat.ciphertextLength(settings.getDataMaxInlineSize(), DataFormat.DEFAULT_CHUNK_SIZE);
-        long maxStored = metadataOnly ? NO_CONTENT : Math.min(LargeContent.WITHOUT_A_PLACE, mostStored);
+        final long atFirst = metadataOnly ? NO_CONTENT : Math.min(LargeContent.WITHOUT_A_PLACE, mostStored);
+        long maxStored = atFirst;
+        MetadataEntity metadata = found;
         FetchDataResponse response = null;
         for (int looks = 0; (response == null) && (looks < MAX_LOOKS); looks++) {
             final DataDao.WholeObject whole = dao.findWholeObject(member, metadata, maxStored);
@@ -278,16 +294,21 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 // The Data Object was deleted, or the Member was taken out of its Circle, since the request found it.
                 throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
             }
-            if (whole.current()) {
-                final long missing = lengthOfMissingContent(whole);
-                if (missing > 0) {
-                    announce(missing);
-                    maxStored = Math.max(missing, mostStored);
-                } else {
-                    response = answer(metadata, whole);
-                }
+            final long missing = whole.current() ? lengthOfMissingContent(whole) : 0;
+            if (missing > 0) {
+                announce(missing);
+                maxStored = Math.max(missing, mostStored);
+            } else if (whole.current()) {
+                response = answer(metadata, whole);
             } else {
-                readAnew(metadata);
+                final MetadataEntity before = metadata;
+                metadata = lookUpAgain(request, before);
+                if (!Objects.equals(before.getId(), metadata.getId())) {
+                    // Another one has the name now: it is read as if it had been found at first, and has nothing of the place of the other one.
+                    contentGate().giveBack();
+                    maxStored = atFirst;
+                    response = listIfFolder(request, metadata);
+                }
             }
         }
         if (response == null) {
@@ -326,6 +347,31 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         }
 
         return response;
+    }
+
+    /**
+     * Looks up again what the request asks for, as its row was changed since. By ID that is the same Data Object, whatever it is
+     * called now. By name it is the one which has the name now, by the same rules as at first: it can be another one, or none.
+     *
+     * @param request The request
+     * @param changed The Data Object whose row was changed
+     * @return What the request asks for, as it is now
+     * @throws EDSException If there is nothing any more, or the name matches more than one now
+     */
+    private MetadataEntity lookUpAgain(final FetchDataRequest request, final MetadataEntity changed) {
+        MetadataEntity found = changed;
+        if (isByName(request)) {
+            // Let go, so the lookup gives the row as it matched the name, and not as it was read before.
+            dao.detach(changed);
+            found = findRootMetadata(request);
+            if (found == null) {
+                throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
+            }
+        } else {
+            readAnew(changed);
+        }
+
+        return found;
     }
 
     /** Reads the row of the Data Object anew, without a lock; one which is gone is answered as a request which comes afterwards. */

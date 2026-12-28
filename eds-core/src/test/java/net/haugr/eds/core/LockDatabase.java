@@ -155,11 +155,7 @@ interface LockDatabase {
      * @throws SQLException if it can't be made
      */
     static LockDatabase postgresql(final String url, final String name) throws SQLException {
-        final String session = "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
-        final String named = url + session;
-        // For the requests the schema comes before the one of PostgreSQL, so they pass the guard of turnstile-guard.sql.
-        final String checked = url + "%2Cpg_catalog" + session;
-        final PGSimpleDataSource dataSource = StoreTestDatabases.postgresql(named);
+        final PGSimpleDataSource dataSource = StoreTestDatabases.postgresql(url + sessionsOf(name));
         StoreTestDatabases.freshSchema(dataSource);
         try (Connection connection = dataSource.getConnection(); Reader script = resource("/META-INF/data.sql"); Reader guard = resource("/turnstile-guard.sql")) {
             RunScript.execute(connection, script);
@@ -167,6 +163,22 @@ interface LockDatabase {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+
+        return connectPostgresql(url, name);
+    }
+
+    /**
+     * As {@link #postgresql}, for a schema which is there and is kept: after a restart of the server.
+     *
+     * @param url  The URL of the test database, with the schema
+     * @param name The name of the sessions, which no other test class uses
+     * @return The database
+     */
+    static LockDatabase connectPostgresql(final String url, final String name) {
+        final String named = url + sessionsOf(name);
+        // For the requests the schema comes before the one of PostgreSQL, so they pass the guard of turnstile-guard.sql.
+        final String checked = url + "%2Cpg_catalog" + sessionsOf(name);
+        final PGSimpleDataSource dataSource = StoreTestDatabases.postgresql(named);
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(named, null), "The test database URL can be read");
         final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
@@ -209,6 +221,11 @@ interface LockDatabase {
                 return true;
             }
         };
+    }
+
+    /** The parameters of the URL which name the sessions, and limit how long they wait for a lock. */
+    private static String sessionsOf(final String name) {
+        return "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
     }
 
     /** A script: the test data of the unit tests, which H2 loads with the persistence unit, or the guard of the locks. */

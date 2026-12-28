@@ -54,6 +54,13 @@ public final class LockTimeout {
     public static final long LARGEST_MILLIS = 600_000;
     /** How long the end of a write of large content waits for a lock, at least: the work of hours must not be lost for a row held a few seconds. */
     public static final long TAIL_MILLIS = 30_000;
+    /**
+     * How long who ends an account or changes its role waits in the queue of the Member, at most: the writes of the Member which
+     * are under way go first. It leaves the rest of the minute which a transaction has to the work.
+     */
+    public static final long TURN_MILLIS = 45_000;
+    /** The writes under way may wait for several locks one after the other: the turn is as many ordinary waits long. */
+    private static final int WAITS_OF_A_TURN = 15;
     /** What {@link #apply(Connection, long)} answers when there is nothing to put back. */
     public static final long NOTHING_TO_RESTORE = -1;
 
@@ -89,6 +96,18 @@ public final class LockTimeout {
         LOGGER.warn("{} is not a whole number of milliseconds from 1 to {}: the default of {} is used.", ENV, LARGEST_MILLIS, DEFAULT_MILLIS);
 
         return DEFAULT_MILLIS;
+    }
+
+    /**
+     * The wait for the queue of a Member by who ends the account or changes its role: 15 ordinary waits, at most
+     * {@value #TURN_MILLIS} milliseconds, and never less than the ordinary one.
+     *
+     * @return Milliseconds
+     */
+    public static long turnMillis() {
+        final long ordinary = millis();
+
+        return Math.clamp(WAITS_OF_A_TURN * ordinary, ordinary, Math.max(ordinary, TURN_MILLIS));
     }
 
     /**

@@ -22,10 +22,10 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -51,6 +51,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.Settings;
@@ -91,6 +92,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     // claimed it, makes, unmakes or deletes them, as it alone gives the MasterKey.
     private static final String ONLY_STONE_ADMINISTRATOR = "Only the Stone Administrator may make, unmake or delete administrators.";
     private static final String STONE_ADMINISTRATOR_NOT_DELETABLE = "The Stone Administrator Account may not be deleted.";
+    /** How many Circles of a kind a refusal or an answer names. */
+    private static final int MAX_NAMED_CIRCLES = 100;
+    /** How long these names may be together: the message is cut at {@link Constants#MAX_RETURN_MESSAGE_LENGTH}, and must hold both kinds and what can be done. */
+    private static final int MAX_NAMES_LENGTH = 600;
 
     /** The Member whose Sessions or access the request may have ended, by ID. */
     private String touchedMemberId = null;
@@ -762,7 +767,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new IllegalActionException("The role of the Stone Administrator Account may not be altered.");
         }
         // Read again once locked, so a passphrase changed meanwhile isn't undone.
-        lockAndRereadMember(entity);
+        lockAloneAndReread(entity);
         // An invitation is made a STANDARD account on purpose: a link which
         // falls into the wrong hands must not give more than that.
         if (hasPendingInvitation(entity)) {
@@ -992,28 +997,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
         dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
 
-        for (final TrusteeEntity trustee : rowsWhichAreStillThere(list)) {
+        // A row removed while the request waited for the lock of its Circle
+        // needs nothing wrapped, and is left out.
+        for (final TrusteeEntity trustee : dao.lockManyTrustees(list)) {
             rewrapCircleSecrets(trustee, pair.getPublic());
             dao.save(trustee);
         }
 
         return pair;
-    }
-
-    /**
-     * Locks the Trustee rows which are still there, read anew, in the order
-     * of their IDs. A row removed while the request waited for the lock of its
-     * Circle needs nothing wrapped, and is left out.
-     */
-    private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
-        final List<TrusteeEntity> there = new ArrayList<>();
-        for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
-            if (dao.lockOneOfManyTrustees(trustee)) {
-                there.add(trustee);
-            }
-        }
-
-        return there;
     }
 
     /**
@@ -1078,7 +1069,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // account that stayed a Trustee would count as "another Trustee" for
         // the others, and all of them could invalidate themselves out of a
         // Circle.
-        final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(member, false);
         trustees.forEach(dao::delete);
         // The account is locked by now, and read again, so that its seal is
         // made with what another change of it committed while this waited.
@@ -1116,8 +1107,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (isStoneAdministrator(member)) {
                 throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
             }
+            // Read again under the lock: a Trustee row which is removed while this waits would be left here, and refer to
+            // an account which is gone.
+            dao.detach(trustees);
             checkNotLastTrustee(member);
-            rotateAfterLeaving(member);
+            rotateAfterLeaving(member, false);
             response = new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(member) + " has been successfully deleted.");
         }
 
@@ -1129,13 +1123,19 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * a Trustee who leaves (PLAN.md, Crypto C6), and lose their pending
      * invitations.
      *
-     * @param leaving The Member who is deleted
+     * @param leaving      The Member who is deleted
+     * @param leaveCircles Whether Circles may be left without an Administrator or a Trustee
+     * @return The Circles which are left so
      */
-    private void rotateAfterLeaving(final MemberEntity leaving) {
-        final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving);
+    private LeftCircles rotateAfterLeaving(final MemberEntity leaving, final boolean leaveCircles) {
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving, leaveCircles);
+        // Under the locks of the Circles, and while the Trustee rows are there.
+        final LeftCircles left = leaveCircles ? leftCircles(leaving) : new LeftCircles(List.of(), List.of());
         // The Trustee rows go with the account, by the database.
         trustees.forEach(dao::detach);
         dao.delete(leaving);
+
+        return left;
     }
 
     /**
@@ -1146,37 +1146,45 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * Member may have issued them and knows their tokens. The caller then
      * removes the Trustee rows, or the Member.
      *
-     * @param leaving The Member who leaves all of its Circles
+     * @param leaving      The Member who leaves all of its Circles
+     * @param leaveCircles Whether Circles may be left without an Administrator or a Trustee
      * @return The Trustee rows of the Member
      */
-    private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving) {
+    private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving, final boolean leaveCircles) {
         // The Member first, then its Circles in the order of their IDs, before
         // anything changes: the order every change of a Member and its Circles
         // takes. A Member or Circle deleted while this waited for it is told as
         // gone, or passed over.
-        if (!dao.lockMemberIfThere(leaving.getId())) {
+        if (!dao.lockMemberAloneIfThere(leaving.getId(), LockTimeout.millis())) {
             throw new IdentificationException("No such Account exist.");
         }
         final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
-        final List<CircleEntity> circles = new ArrayList<>();
-        trustees.stream().map(TrusteeEntity::getCircle).sorted(Comparator.comparing(CircleEntity::getId)).forEach(circle -> {
-            if (dao.lockCircleIfThere(circle.getId())) {
-                circles.add(circle);
-            }
-        });
+        // Each is read again once locked, so a change committed meanwhile isn't
+        // written back.
+        final List<CircleEntity> circles = dao.lockCirclesWhichAreThere(trustees.stream().map(TrusteeEntity::getCircle).toList());
         // Under the locks, the Member is checked again: another Trustee may
         // have left one of its Circles while this waited.
-        checkNotLastTrustee(leaving);
+        if (!leaveCircles) {
+            checkNotLastTrustee(leaving);
+        }
         for (final CircleEntity circle : circles) {
-            // Read again once locked, so a change committed meanwhile isn't
-            // written back.
-            dao.refresh(circle);
             circle.setRotateCircleKeyDue(Utilities.newDate());
             dao.save(circle);
-            // A Member who leaves may have issued invitations into the Circle and knows their tokens: they end with the Member.
-            dao.deleteInvitations(circle);
         }
+        // A Member who leaves may have issued invitations into the Circles and knows their tokens: they end with the Member.
+        dao.deleteInvitations(circles);
         return trustees;
+    }
+
+    /**
+     * Locks another account, whose writes can't keep this off, and reads it again, before anything of it is written. It may wait
+     * long for the writes under way, with a connection; only the Stone Administrator comes here, with a slot of the count.
+     */
+    private void lockAloneAndReread(final MemberEntity account) {
+        if (!dao.lockMemberAloneIfThere(account.getId(), LockTimeout.turnMillis())) {
+            throw new IdentificationException("No such Account exist.");
+        }
+        dao.refresh(account);
     }
 
     private ProcessMemberResponse processDeleteAsAdmin(final ProcessMemberRequest request) {
@@ -1188,21 +1196,19 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
-        // The requesting Stone Administrator's own row first, held and read
-        // anew, then the account to delete, locked and read anew (the Members
-        // in the order of the locks). The Stone Administrator is the
-        // requester and is refused as its own target above, so no other
-        // Account carries the mark.
-        confirmAdministratorRole();
-        if (!dao.lockMemberIfThere(found.getId())) {
-            throw new IdentificationException("No such Account exist.");
+        // The Stone Administrator is the requester and is refused as its own
+        // target above, so no other Account carries the mark. The own row isn't
+        // held: the mark never moves, and that account can't be deleted,
+        // invalidated or given another role. So this waits with nothing in hand.
+        lockAloneAndReread(found);
+        final boolean leaveCircles = Boolean.TRUE.equals(request.getLeaveCircles());
+        if (!leaveCircles) {
+            checkNotLastTrustee(found);
         }
-        dao.refresh(found);
-        checkNotLastTrustee(found);
-        rotateAfterLeaving(found);
+        final LeftCircles left = rotateAfterLeaving(found, leaveCircles);
         touchedMemberId = found.getExternalId();
 
-        return new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(found) + " has successfully been deleted.");
+        return new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(found) + " has successfully been deleted." + told(left));
     }
 
     /**
@@ -1213,24 +1219,67 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * as for leaving a Circle (see {@link ProcessTrusteeManager}).
      */
     private void checkNotLastTrustee(final MemberEntity account) {
-        final List<String> circles = dao.findCircleNamesOfLastTrustee(account);
-        if (!circles.isEmpty()) {
-            throw new IllegalActionException(theMember(account) + " is the last Member of " + namesOf(circles)
+        final LeftCircles left = leftCircles(account);
+        final List<String> reasons = new ArrayList<>();
+        if (!left.unreadable().isEmpty()) {
+            reasons.add(theMember(account) + " is the last Member of " + namesOf(left.unreadable())
                     + ", whose data nobody could read again. Delete these Circles or add another Member to them first.");
         }
-        final List<String> unmanaged = dao.findCircleNamesOfLastAdministrator(account);
-        if (!unmanaged.isEmpty()) {
-            throw new IllegalActionException(theMember(account) + " is the last Administrator of " + namesOf(unmanaged)
+        if (!left.unmanaged().isEmpty()) {
+            reasons.add(theMember(account) + " is the last Administrator of " + namesOf(left.unmanaged())
                     + ", which nobody could manage then. Make another Member an Administrator of these Circles, or delete them, first.");
+        }
+        if (!reasons.isEmpty()) {
+            if (!Objects.equals(account.getId(), member.getId())) {
+                reasons.add("With '" + Constants.FIELD_LEAVE_CIRCLES + "' the account is deleted all the same.");
+            }
+            throw new IllegalActionException(String.join(" ", reasons));
         }
     }
 
-    /** The first few of the Circles by name, and how many more there are. */
-    private static String namesOf(final List<String> circles) {
-        final int named = Math.min(circles.size(), 5);
-        final String names = '\'' + String.join("', '", circles.subList(0, named)) + '\'';
+    /**
+     * The Circles which the end of an account leaves behind, by name.
+     *
+     * @param unreadable Those without a Trustee: nobody can unwrap the Circle Secret again
+     * @param unmanaged  Those which have Trustees, but no Administrator
+     */
+    private record LeftCircles(List<String> unreadable, List<String> unmanaged) {
+    }
 
-        return (named < circles.size()) ? (names + " and " + (circles.size() - named) + " more") : names;
+    private LeftCircles leftCircles(final MemberEntity account) {
+        final List<String> unreadable = dao.findCircleNamesOfLastTrustee(account);
+        // The last Trustee is mostly the last Administrator too: such a Circle is told once, as what is worse.
+        final Set<String> told = Set.copyOf(unreadable);
+
+        return new LeftCircles(unreadable, dao.findCircleNamesOfLastAdministrator(account).stream().filter(name -> !told.contains(name)).toList());
+    }
+
+    /** What is told of the Circles which were left behind, each kind by itself; nothing if there are none. */
+    private static String told(final LeftCircles left) {
+        final StringBuilder told = new StringBuilder();
+        if (!left.unreadable().isEmpty()) {
+            told.append(" Left without a Member, so nobody can read the data again: ").append(namesOf(left.unreadable()))
+                    .append(". The Stone Administrator can only delete them.");
+        }
+        if (!left.unmanaged().isEmpty()) {
+            told.append(" Left without an Administrator: ").append(namesOf(left.unmanaged()))
+                    .append(". The Stone Administrator can make another Member of each one its Administrator, or delete it.");
+        }
+
+        return told.toString();
+    }
+
+    /** The first of the Circles by name, and how many more there are. */
+    private static String namesOf(final List<String> circles) {
+        final int most = Math.min(circles.size(), MAX_NAMED_CIRCLES);
+        final StringBuilder names = new StringBuilder("'").append(circles.getFirst()).append('\'');
+        int named = 1;
+        while ((named < most) && ((names.length() + circles.get(named).length() + 4) <= MAX_NAMES_LENGTH)) {
+            names.append(", '").append(circles.get(named)).append('\'');
+            named++;
+        }
+
+        return (named < circles.size()) ? (names + " and " + (circles.size() - named) + " more") : names.toString();
     }
 
     /**

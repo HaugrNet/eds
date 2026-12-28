@@ -58,7 +58,12 @@ final class SettingValuesTest extends DatabaseSetup {
                 Arguments.of(StandardSetting.INVITATION_TIMEOUT, "0"),
                 Arguments.of(StandardSetting.DOWNLOAD_TOKEN_LIFETIME, "1441"),
                 Arguments.of(StandardSetting.SANITY_INTERVAL, "-1"),
-                Arguments.of(StandardSetting.SANITY_MAX_OBJECTS, "-1"),
+                Arguments.of(StandardSetting.SANITY_STARTUP, "nope"),
+                Arguments.of(StandardSetting.SANITY_STARTUP, "True"),
+                Arguments.of(StandardSetting.SANITY_FREQUENCY, "Nightly"),
+                Arguments.of(StandardSetting.SANITY_FREQUENCY, "weekly"),
+                Arguments.of(StandardSetting.SANITY_MAX_PERCENT, "0"),
+                Arguments.of(StandardSetting.SANITY_MAX_PERCENT, "101"),
                 Arguments.of(StandardSetting.STREAM_TRANSACTION_TIMEOUT, "0"),
                 Arguments.of(StandardSetting.STREAM_READ_BATCH_SIZE, "16777217"),
                 Arguments.of(StandardSetting.STREAM_MAX_OBJECT_SIZE, "0"),
@@ -134,6 +139,8 @@ final class SettingValuesTest extends DatabaseSetup {
         ends.put(StandardSetting.SESSION_MAX_PER_MEMBER.getKey(), "1000");
         ends.put(StandardSetting.DOWNLOAD_TOKEN_LIFETIME.getKey(), "1");
         ends.put(StandardSetting.SANITY_INTERVAL.getKey(), "0");
+        ends.put(StandardSetting.SANITY_MAX_PERCENT.getKey(), "1");
+        ends.put(StandardSetting.SANITY_FREQUENCY.getKey(), "sunday");
         ends.put(StandardSetting.STREAM_TRANSACTION_TIMEOUT.getKey(), "86400");
         ends.put(StandardSetting.STREAM_READ_BATCH_SIZE.getKey(), "1");
         ends.put(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), "0");

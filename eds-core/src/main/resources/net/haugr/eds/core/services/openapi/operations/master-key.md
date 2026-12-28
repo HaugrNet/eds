@@ -79,7 +79,7 @@ A stone is locked (restarted, or as it locked itself) with a replacement under w
 gives the MasterKey and the next one. With the replacement under way, the next one is the key of the version which replaces the current
 one, and is loaded, so the replacement goes on. After the take-over, when the stored current MasterKey is the new
 one, the secret is the old key and `nextSecret` the new one: the stone unlocks with the new one as the current
-MasterKey, loads nothing older, and holds no next MasterKey. An unlocked stone does not take this: its secret must be
+MasterKey, loads the old one only to open what is still sealed with it, until it is retired, and holds no next MasterKey. An unlocked stone does not take this: its secret must be
 its current MasterKey. A locked stone whose `secret` does not match and which is given a `nextSecret` stretches both
 before it answers the wrong secret, so that answer takes about twice as long as without `nextSecret`.
 

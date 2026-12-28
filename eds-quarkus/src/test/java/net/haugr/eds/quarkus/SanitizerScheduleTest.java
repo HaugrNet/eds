@@ -21,11 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.StartupBean;
@@ -40,7 +40,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 /**
  * When the {@link SanitizerSchedule} runs a sanity check: the first one after the start of the stone, which it never
- * runs beside, and then one an hour; not without the claim, and not each minute if it fails. The runs are only counted,
+ * runs beside, and then as the frequency says; not without the claim, and not each minute if it fails. The cleaning is a job of
+ * its own. The runs are only counted,
  * the clock is the one of the test, and the MasterKey is locked.
  *
  * @author Kim Jensen
@@ -49,18 +50,25 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 @ResourceLock("eds-settings")
 final class SanitizerScheduleTest {
 
-    private static final long MINUTE = TimeUnit.MINUTES.toNanos(1);
+    /** In the middle of a Monday. */
+    private static final LocalDateTime START = LocalDateTime.of(2026, 1, 5, 9, 30);
+    private static final LocalDateTime NIGHT = LocalDateTime.of(2026, 1, 6, 2, 0);
 
     private final Settings settings = Settings.independent();
-    // Near the end of its range, as the clock of the JVM may be anywhere in it.
-    private final AtomicLong clock = new AtomicLong(Long.MAX_VALUE - MINUTE);
+    private final AtomicReference<LocalDateTime> clock = new AtomicReference<>(START);
     private final AtomicInteger runs = new AtomicInteger();
+    private final AtomicInteger cleanings = new AtomicInteger();
 
     /** A bean whose runs are only counted. */
     private class Counting extends SanitizerBean {
         @Override
         public void sanitize() {
             runs.incrementAndGet();
+        }
+
+        @Override
+        public void clean() {
+            cleanings.incrementAndGet();
         }
     }
 
@@ -109,17 +117,17 @@ final class SanitizerScheduleTest {
     }
 
     @Test
-    void testTheFirstTickAfterTheStartChecksAndTheNextCheckIsAnHourLater() {
+    void testTheFirstTickAfterTheStartChecksAndTheNextCheckIsInTheNight() {
         final SanitizerSchedule schedule = scheduleOf(new Counting(), started());
 
         schedule.runSanitizing();
         assertEquals(1, runs.get(), "the first tick after the start, on a locked stone");
 
-        clock.addAndGet(SanitizerSchedule.INTERVAL_NANOS - 1);
+        clock.set(NIGHT.minusSeconds(1));
         schedule.runSanitizing();
         assertEquals(1, runs.get(), "the next check is not due yet");
 
-        clock.incrementAndGet();
+        clock.set(NIGHT);
         schedule.runSanitizing();
         assertEquals(2, runs.get());
     }
@@ -130,13 +138,78 @@ final class SanitizerScheduleTest {
         final SanitizerSchedule schedule = scheduleOf(new Counting(), started());
 
         schedule.runSanitizing();
-        clock.addAndGet(SanitizerSchedule.INTERVAL_NANOS - 1);
+        clock.set(NIGHT.minusSeconds(1));
         schedule.runSanitizing();
         assertEquals(0, runs.get());
 
-        clock.incrementAndGet();
+        clock.set(NIGHT);
         schedule.runSanitizing();
-        assertEquals(1, runs.get(), "the regular check comes an hour after the first tick");
+        assertEquals(1, runs.get(), "the first regular check is in the first night");
+    }
+
+    @Test
+    void testAChangedFrequencyCountsFromTheNextTick() {
+        final SanitizerSchedule schedule = scheduleOf(new Counting(), started());
+        schedule.runSanitizing();
+        clock.set(START.plusHours(1));
+        schedule.runSanitizing();
+        assertEquals(1, runs.get());
+
+        settings.set(StandardSetting.SANITY_FREQUENCY, "hourly");
+        schedule.runSanitizing();
+        assertEquals(2, runs.get());
+    }
+
+    /** An expired Session is removed within about an hour, however long a check takes and whoever has its claim. */
+    @Test
+    void testTheCleaningRunsEachHourWhileAnotherHasTheClaimOfTheCheck() {
+        Claims.install((kind, id) -> null);
+        final SanitizerSchedule schedule = scheduleOf(new Counting(), started());
+
+        schedule.runCleaning();
+        assertEquals(1, cleanings.get(), "once after the start");
+        clock.set(START.plusMinutes(59));
+        schedule.runCleaning();
+        assertEquals(1, cleanings.get());
+        clock.set(START.plusMinutes(60));
+        schedule.runCleaning();
+
+        assertEquals(2, cleanings.get());
+        assertEquals(0, runs.get());
+    }
+
+    @Test
+    void testNothingIsCleanedWhileTheMasterKeyIsLoaded() {
+        final AtomicInteger during = new AtomicInteger(-1);
+        final SanitizerSchedule[] schedule = new SanitizerSchedule[1];
+        final DatabaseStartup startup = startup(() -> {
+            schedule[0].runCleaning();
+            during.set(cleanings.get());
+        });
+        schedule[0] = scheduleOf(new Counting(), startup);
+
+        startup.attempt();
+        assertEquals(0, during.get(), "the load may write the rows of the Members");
+
+        schedule[0].runCleaning();
+        assertEquals(1, cleanings.get());
+    }
+
+    @Test
+    void testACleaningWhichFailsIsNotRepeatedEachMinute() {
+        final SanitizerSchedule schedule = scheduleOf(new Counting() {
+            @Override
+            public void clean() {
+                super.clean();
+                throw new IllegalStateException("The database failed.");
+            }
+        }, started());
+
+        assertThrows(IllegalStateException.class, schedule::runCleaning, "the scheduler logs it");
+        clock.set(START.plusMinutes(1));
+        schedule.runCleaning();
+
+        assertEquals(1, cleanings.get());
     }
 
     @Test
@@ -208,13 +281,13 @@ final class SanitizerScheduleTest {
         });
 
         schedule.runSanitizing();
-        clock.addAndGet(MINUTE);
+        clock.set(START.plusMinutes(1));
         schedule.runSanitizing();
         assertEquals(2, asked.get(), "a claim which is refused is asked for again at the next tick");
         assertEquals(0, runs.get());
 
         Claims.install((kind, id) -> letGo::incrementAndGet);
-        clock.addAndGet(MINUTE);
+        clock.set(START.plusMinutes(2));
         schedule.runSanitizing();
         assertEquals(1, runs.get());
         assertEquals(1, letGo.get(), "the claim is let go of after the run");
@@ -234,11 +307,11 @@ final class SanitizerScheduleTest {
 
         assertThrows(IllegalStateException.class, schedule::runSanitizing, "the scheduler logs it");
         assertEquals(1, letGo.get());
-        clock.addAndGet(MINUTE);
+        clock.set(START.plusMinutes(1));
         schedule.runSanitizing();
         assertEquals(1, runs.get());
 
-        clock.addAndGet(SanitizerSchedule.INTERVAL_NANOS - MINUTE);
+        clock.set(NIGHT);
         assertThrows(IllegalStateException.class, schedule::runSanitizing);
         assertEquals(2, runs.get());
     }

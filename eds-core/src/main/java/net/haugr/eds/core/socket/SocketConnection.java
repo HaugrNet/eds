@@ -68,6 +68,16 @@ public interface SocketConnection {
     void send(String text) throws IOException;
 
     /**
+     * Sends a part of a text message, as a frame of its own; it may block while the peer doesn't read. Until the last part is sent
+     * nothing else may be sent, except a close or a ping.
+     *
+     * @param part The part
+     * @param last Whether the message ends with it
+     * @throws IOException if it can't be sent
+     */
+    void send(String part, boolean last) throws IOException;
+
+    /**
      * Closes the connection.
      *
      * @param code   Close code

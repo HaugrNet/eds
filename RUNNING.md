@@ -1165,6 +1165,9 @@ printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" 
   copied (a changed passphrase keeps the keys, except the first passphrase a Member
   chooses for an account an administrator made, which gives the account a new key pair),
   `rotateKeys` gives them a new key pair and a new code, and all their sessions end.
+  The time grows with the Circles of the account, as each Circle Secret is wrapped anew:
+  22.9 seconds with 3,000 Circles in a test; calculated from that, not measured, about 8,000
+  reach the 60 seconds of a transaction, and the keys then stay as they were.
 - **The order for an administrator.** Make the accounts, let the people log in and choose
   their own passphrase, then put them into rooms: an account which has not chosen yet
   can't be added to a room (`addTrustee`, `createCircle` with `memberId`, `inviteMember` of
@@ -1416,7 +1419,7 @@ The Stone Administrator deletes the account (`deleteMember` with the `memberId`)
 Member or the last Administrator of a Circle, it is refused with the names of these Circles (the first ones; `fetchMembers` with the `memberId` lists all of the account, so keep that list before you go on). Where there is no time to look at
 each of them, send it with `"leaveCircles": true`: the account goes at once, and the answer names what is left behind.
 Afterwards, make another Member an Administrator of each Circle which has none (`alterTrustee`), and delete the Circles
-which nobody is left in (`deleteCircle`): **their data is lost for good**, and they take storage until then. If the answer
+which nobody is left in (`deleteCircle`): **their data is lost for good**, and until then they take storage and count in `rotationsDue` of the status, as nobody is left who could start their rotation. If the answer
 says busy because a Circle is held, another account may keep it busy: `fetchMembers` shows who shares it.
 
 ## Option 2: Podman Container

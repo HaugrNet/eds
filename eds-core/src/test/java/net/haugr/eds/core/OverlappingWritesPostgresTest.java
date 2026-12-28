@@ -146,7 +146,7 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
     /** The wait has an end: then it is answered busy, with nothing changed, and succeeds when it is sent again. */
     @ParameterizedTest
     @EnumSource(value = Act.class, names = {"DELETION", "ROLE"})
-    void testWhoWaitsTooLongForTheMemberIsToldAndNothingIsChanged(final Act act) throws Exception {
+    void testWhoWaitsTooLongForTheMemberIsToldAndNothingIsChanged(final Act act) {
         final Scene scene = newScene("held for long " + NUMBERS.incrementAndGet());
         final String busy;
         System.setProperty(LockTimeout.PROPERTY, "50");
@@ -375,9 +375,9 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
             }
         }
         if (load == Load.DELETIONS_BEHIND_A_SLOW_UPLOAD) {
-            final SlowInput body = new SlowInput(writers);
-            writers.add(em -> prepareShareBean(em, settings).uploadContent(token.clone(), files.getFirst(), body, -1, null), false);
-            awaitLatch(body.reading);
+            final CountDownLatch reading = new CountDownLatch(1);
+            writers.add(em -> prepareShareBean(em, settings).uploadContent(token.clone(), files.getFirst(), new SlowInput(writers, reading), -1, null), false);
+            awaitLatch(reading);
             for (int i = 0; i < WRITES; i++) {
                 writers.add(em -> send(em, removal(name, circleId)), true);
             }
@@ -386,7 +386,7 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
             final String file = files.get(i);
             final boolean slowly = i < slow;
             writers.add(em -> prepareShareBean(em, settings).uploadContent(token.clone(), file,
-                    slowly ? new SlowInput(writers) : new ByteArrayInputStream(content), slowly ? -1 : content.length, null), !slowly);
+                    slowly ? new SlowInput(writers, new CountDownLatch(1)) : new ByteArrayInputStream(content), slowly ? -1 : content.length, null), !slowly);
         }
         if ((load == Load.SMALL_UPLOADS_AND_COPIES) || (load == Load.LARGE_UPLOADS_AND_COPIES)) {
             for (int i = 0; i < WRITES; i++) {
@@ -530,11 +530,11 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
     private static final class SlowInput extends InputStream {
 
         private final Writers writers;
+        private final CountDownLatch reading;
 
-        private final CountDownLatch reading = new CountDownLatch(1);
-
-        private SlowInput(final Writers writers) {
+        private SlowInput(final Writers writers, final CountDownLatch reading) {
             this.writers = writers;
+            this.reading = reading;
         }
 
         @Override

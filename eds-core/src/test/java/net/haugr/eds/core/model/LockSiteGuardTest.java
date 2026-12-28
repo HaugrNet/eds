@@ -400,7 +400,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
      */
     @Test
     void testWhoeverLocksAMemberOrATrusteePassesItsQueueBeforeTheFlush() throws IOException {
-        final Pattern rows = Pattern.compile("(?:from|update|into) (?:eds_members|eds_trustees|MemberEntity|TrusteeEntity)\\b", Pattern.CASE_INSENSITIVE);
+        final Pattern rows = Pattern.compile("(?:from|update|into) (?:eds_members|eds_trustees|MemberEntity|TrusteeEntity)\\b|\\bTRUSTEE_BY_ID\\b", Pattern.CASE_INSENSITIVE);
         final List<String> without = new ArrayList<>();
         final List<String> late = new ArrayList<>();
         final List<String> many = new ArrayList<>();

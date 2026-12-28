@@ -1460,8 +1460,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 encoded = Base64.getEncoder().encodeToString(content);
                 Arrays.fill(content, (byte) 0);
             } catch (RuntimeException e) {
-                // A damaged entry mustn't hide the others; the sanity check
-                // reports the damage.
+                // A damaged entry mustn't hide the others. The sanity check reports it only if the checksum of the
+                // stored bytes is wrong too: it has no key, so this line is all that tells of one which only fails to decrypt.
                 LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
             }
         }

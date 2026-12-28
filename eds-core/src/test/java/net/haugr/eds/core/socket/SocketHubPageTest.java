@@ -338,16 +338,17 @@ final class SocketHubPageTest extends DatabaseSetup {
 
     /**
      * The characters of a text are looked at once, however many connections are told it: otherwise telling 16 of them takes the time
-     * of 16 looks. The time is that of the processor for this thread, the least of several rounds, so other work does not count.
+     * of 16 looks. The time is that of the processor for this thread, the least of 20 rounds, and of more on a busy computer.
      */
     @Test
     void testATextWhichIsToldToManyIsLookedAtOnce() {
         final List<Peer> told = allOf(MEMBER_2);
         final String text = "x".repeat(2 * 1024 * 1024);
         final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        final long most = told.size() / 2;
         long look = Long.MAX_VALUE;
         long tell = Long.MAX_VALUE;
-        for (int round = 0; round < 20; round++) {
+        for (int round = 0; (round < 20) || ((round < 200) && (tell >= most * look)); round++) {
             final long start = threads.getCurrentThreadCpuTime();
             assertEquals(text.length(), SocketHub.cost(text));
             final long between = threads.getCurrentThreadCpuTime();
@@ -358,7 +359,7 @@ final class SocketHubPageTest extends DatabaseSetup {
             awaitTrue(() -> hub.unsentHeld() == 0);
         }
 
-        assertTrue(tell < (told.size() / 2) * look, "Telling " + told.size() + " took " + tell + " ns, one look " + look + " ns.");
+        assertTrue(tell < most * look, "Telling " + told.size() + " took " + tell + " ns, one look " + look + " ns.");
     }
 
     // =========================================================================

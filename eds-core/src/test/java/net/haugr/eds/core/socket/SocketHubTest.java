@@ -222,9 +222,10 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testASlowAuthIsClosedAtTheDeadlineForALaterTryNotAsAnEndedSession() throws InterruptedException {
         slowAuthHub();
-        final Peer peer = open();
+        final Peer peer = openHeld();
         peer.token = session(MEMBER_3);
         peer.tell(authFrame(peer));
+        peer.deadline.countDown();
 
         assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
         final JsonObject busy = peer.expect("ERROR");
@@ -236,9 +237,10 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testAFrameWhichWaitsWhenItsClientWasDroppedAtTheDeadlineIsNotHandled() throws InterruptedException {
         final ManualWork work = slowAuthHub();
-        final Peer peer = open();
+        final Peer peer = openHeld();
         peer.token = session(MEMBER_3);
         peer.tell(authFrame(peer));
+        peer.deadline.countDown();
         assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
         // The frame is taken from the queue only now, on this thread, and finds the connection gone: it is not identified.
@@ -249,7 +251,7 @@ final class SocketHubTest extends DatabaseSetup {
         assertEquals(0, hub.connections());
         assertEquals(0, hub.placesTaken(MEMBER_3_ID));
 
-        final Peer later = open();
+        final Peer later = openHeld();
         later.token = session(MEMBER_3);
         later.tell(authFrame(later));
         work.drain();
@@ -259,7 +261,7 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testAFrameWhichWaitsWhenItsClientClosesIsNotHandled() {
         final ManualWork work = slowAuthHub();
-        final Peer peer = open();
+        final Peer peer = openHeld();
         peer.token = session(MEMBER_3);
         peer.tell(authFrame(peer));
         hub.closed(peer.id());
@@ -2367,6 +2369,14 @@ final class SocketHubTest extends DatabaseSetup {
         return peer;
     }
 
+    /** A connection whose deadline of the AUTH comes when the test lets it, however long the login before the AUTH takes. */
+    private Peer openHeld() {
+        final Peer peer = new Peer(true);
+        peer.deadline = new CountDownLatch(1);
+        hub.open(peer);
+        return peer;
+    }
+
     private Peer openFrom(final String source) {
         final Peer peer = new Peer(true);
         peer.source = source;
@@ -2464,6 +2474,8 @@ final class SocketHubTest extends DatabaseSetup {
         private volatile boolean closeFails = false;
         /** Runs once, at the next ask of the ID, as another connection may open between two steps of an open. */
         private volatile Runnable onId = null;
+        /** The timer of the hub, which begins the deadline of the AUTH with the ID, waits for it there. */
+        private volatile CountDownLatch deadline = new CountDownLatch(0);
         private byte[] token = null;
         private String source = null;
 
@@ -2533,6 +2545,14 @@ final class SocketHubTest extends DatabaseSetup {
             if (action != null) {
                 onId = null;
                 action.run();
+            }
+            if ("eds-socket-timer".equals(Thread.currentThread().getName())) {
+                try {
+                    deadline.await();
+                } catch (InterruptedException _) {
+                    // The hub is stopped.
+                    Thread.currentThread().interrupt();
+                }
             }
             return id;
         }

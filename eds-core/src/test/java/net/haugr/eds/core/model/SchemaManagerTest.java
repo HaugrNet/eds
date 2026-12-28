@@ -249,6 +249,32 @@ final class SchemaManagerTest {
         assertEquals(List.of(WatchedDatabase.BEGIN, WatchedDatabase.ROLLBACK), watched.events());
     }
 
+    /** The connection is lost in the middle, so the look for the schema of another instance fails too: the log tells the first failure. */
+    @Test
+    void testALostConnectionIsToldByItsFirstFailure() {
+        final DataSource dataSource = newDatabase();
+        final SQLException lost = new SQLException("the connection was lost");
+        final WatchedDatabase watched = new WatchedDatabase(dataSource);
+        final Connection[] used = new Connection[1];
+        final DataSource kept = changed(DataSource.class, watched.dataSource(), (method, result) -> {
+            if (result instanceof Connection connection) {
+                used[0] = connection;
+            }
+            return result;
+        });
+        watched.after(5, () -> {
+            used[0].close();
+            throw lost;
+        });
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(kept).prepare());
+            assertEquals(1, log.errorsWithStack().size());
+            assertTrue(log.errorsWithStack().getFirst().contains("java.sql.SQLException: the connection was lost"), log.errorsWithStack().toString());
+        }
+        assertEquals(2, lost.getSuppressed().length, "the rollback, and the look for the schema");
+    }
+
     /** The creation fails, as another instance has made the schema meanwhile: that schema is used. */
     @Test
     void testASchemaMadeByAnotherInstanceMeanwhileIsUsed() throws SQLException {

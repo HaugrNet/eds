@@ -205,6 +205,35 @@ final class SchemaUpgradeTest {
         assertEquals(0, count(database, Sql.HALF_DONE_ROWS));
     }
 
+    /** The log tells an upgrade which was undone from one whose rollback failed as well. */
+    @Test
+    void testTheLogTellsWhetherAFailedUpgradeWasUndone() throws SQLException {
+        final DataSource database = StoreTestDatabases.h2("upgrade-undone-" + UUID.randomUUID());
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+
+        for (final Exception failure : List.of(new SQLException("a bad step"), new IllegalStateException("a bad step"))) {
+            assertUpgradeFails(new WatchedDatabase(database), failure, "failed, and is undone as far as the database can: a bad step");
+        }
+        for (final Exception failure : List.of(new SQLException("a bad step"), new IllegalStateException("a bad step"))) {
+            assertUpgradeFails(new WatchedDatabase(database).failingAtRollback(new SQLException("no rollback")), failure,
+                    "failed, and undoing it failed as well: a bad step");
+        }
+    }
+
+    private static void assertUpgradeFails(final WatchedDatabase database, final Exception failure, final String told) {
+        final Migration failing = new Migration(FIRST, "2.1.0", "fails", connection -> {
+            if (failure instanceof SQLException sql) {
+                throw sql;
+            }
+            throw (RuntimeException) failure;
+        });
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(database.dataSource(), SchemaMigrations.of(FIRST, List.of(failing))).prepare());
+            assertTrue(log.errorsWithStack().getFirst().contains(told), log.errorsWithStack().toString());
+        }
+    }
+
     /** A database from a development build before 2.0 is not upgraded, and says so: it is made anew. */
     @Test
     void testADatabaseOlderThanTheFirstSupportedVersionIsRefused() throws SQLException {

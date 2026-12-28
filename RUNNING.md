@@ -2671,6 +2671,7 @@ the replacement opens only with the secret it was made with.
 
 ```bash
 $ stone stop                                                      # first, see below
+$ sudo -u postgres psql -c 'ALTER DATABASE eds RENAME TO eds_old' # only if there is a database eds already
 $ sudo -u postgres createdb --owner=eds_user eds                  # an empty database
 $ sudo -u postgres pg_restore --single-transaction --no-owner --role=eds_user --dbname=eds < eds-2026-11-28.dump
 $ stone start                                                     # only after a restore without an error, with the same MasterKey
@@ -2689,11 +2690,15 @@ the same name, or what deletes the content with its Circle.
 
 **The stone refuses a database which lacks a table, a constraint or an index**, and names them in its log:
 "The database lacks 2 of the tables, constraints and indexes of the EDS schema: [...]".
-- *After a restore:* repeat it, with the whole backup into an empty database, as above.
+- *After a restore:* repeat it, with the whole backup into an empty database, as above. The database of the failed
+  restore is renamed first, as `createdb` refuses a name which is taken (and so does the rename: take another
+  one then); delete `eds_old` yourself once the stone runs and its content is there.
 - *On a database which was in use* somebody has removed them. Don't restore, which would lose
   what is newer than the backup: stop the stone and make them again, each as `eds-schema.sql` does
   (`eds-core/src/main/resources/META-INF/eds-schema.sql` in the sources; `unzip -p eds-stone.jar META-INF/eds-schema.sql`
-  shows the one of your version). A constraint inside a `CREATE TABLE` is made with
+  shows the one of your version). Do it **as the role of the stone**, connected as `eds_user`
+  (`psql -h <host> -U eds_user -d eds`): a table which was made as `postgres` belongs to `postgres`, and the stone gets
+  "permission denied" for it. A constraint inside a `CREATE TABLE` is made with
   `ALTER TABLE <table> ADD CONSTRAINT <as in the script>`; if PostgreSQL refuses it, rows break it, which must be
   mended first.
 

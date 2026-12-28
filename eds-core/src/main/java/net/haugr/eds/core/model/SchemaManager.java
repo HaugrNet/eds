@@ -307,12 +307,24 @@ public class SchemaManager {
         } catch (SQLException e) {
             // Safety net: if another instance created the schema at the same
             // time, the creation fails here, but the schema is fine.
-            if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
+            if (existsDespite(e, connection)) {
                 LOGGER.info("The EDS schema was created by another EDS instance ({}).", e.getMessage());
                 return;
             }
             throw e;
         }
+    }
+
+    /** Whether the schema exists although its creation failed. If that can't be asked either, the first failure stays the one which is told. */
+    private static boolean existsDespite(final SQLException failure, final Connection connection) {
+        boolean exists = false;
+        try {
+            exists = tableExists(connection.getMetaData(), VERSION_TABLE);
+        } catch (SQLException e) {
+            failure.addSuppressed(e);
+        }
+
+        return exists;
     }
 
     /**
@@ -461,10 +473,10 @@ public class SchemaManager {
             }
             transaction.commit();
             LOGGER.info("The EDS schema has the version {}.", migrations.currentVersion());
-        } catch (SQLException e) {
-            throw new SQLException("The upgrade of the EDS schema failed, and is undone as far as the database can: " + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            throw new SQLException("The upgrade of the EDS schema failed: " + e.getMessage(), e);
+        } catch (SQLException | RuntimeException e) {
+            // A failure of the rollback was added to the one which ended the upgrade.
+            final String undone = (e.getSuppressed().length == 0) ? "is undone as far as the database can" : "undoing it failed as well";
+            throw new SQLException("The upgrade of the EDS schema failed, and " + undone + ": " + e.getMessage(), e);
         }
     }
 

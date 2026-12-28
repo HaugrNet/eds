@@ -785,6 +785,42 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(List.of(added, other), idsOf(list(ruled, EntryQuery.all())));
     }
 
+    // What an add displaces goes before the new entry comes.
+
+    @Test
+    void testAnAddAtTheCeilingIsTakenIfWhatItDisplacesIsNotShorter() throws Exception {
+        inACircleOfItsOwn("fullcount", ruled -> {
+            declare(ruled, kept("note", "count:1"));
+            final String old = addNote(ruled, "x".repeat(60));
+            final List<FeatureEvent> announced = new ArrayList<>();
+            final long full = inOwnTransaction(em -> new CommonDao(em).storedBytes());
+            settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, Long.toString(full));
+            try {
+                final EntryResponse refused = addTold(ruled, body("note", "x".repeat(61)), announced);
+                assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+                assertEquals(List.of(), announced, "what was announced of an add which was refused");
+                assertEquals(List.of(old), idsOf(list(ruled, EntryQuery.all())), "the removal of the refused add is undone");
+                assertStoredBytesAreThoseOfTheParts(ruled);
+
+                final String added = idsOf(addTold(ruled, body("note", "x".repeat(59)), announced)).getFirst();
+                assertEquals(List.of("REMOVED " + old, "ADDED " + added), announced.stream().map(event -> event.change() + " " + event.entry().getEntryId()).toList());
+                assertEquals(List.of(added), idsOf(list(ruled, EntryQuery.all())));
+                assertStoredBytesAreThoseOfTheParts(ruled);
+            } finally {
+                settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, "0");
+            }
+        });
+    }
+
+    private EntryResponse addTold(final Ruled ruled, final EntryRequest body, final List<FeatureEvent> announced) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings, announced::add).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body));
+    }
+
+    private static void assertStoredBytesAreThoseOfTheParts(final Ruled ruled) {
+        final long circle = single(CIRCLE_ID, ruled.circleId());
+        assertEquals(sumOfParts(circle), storedBytes(circle));
+    }
+
     // Whether an author has left is decided on the opened author.
 
     @Test

@@ -475,6 +475,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             }
         }
 
+        // What the new entry displaces goes first, so neither its bytes nor its name are in the way; if the add is refused after it, the rollback undoes it.
+        // Entries of an earlier declaration can be about each other the other way round, so what the new one is about can be among them.
+        final List<Entry> displaced = makeRoom(circleFeature, kind, circleId, circleSecret);
+        throwConditionalException(displaced.stream().anyMatch(gone -> gone.getEntryId().equals(given.getAbout())),
+                ReturnCode.ILLEGAL_ACTION, "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
+                        + "remove the older one first, or add the entry about another.");
+
         final MetadataEntity metadata = new MetadataEntity();
         metadata.setCircle(trustee.getCircle());
         metadata.setParentId(circleFeature.getFolderId());
@@ -497,10 +504,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final Entry added = convert(entry, circleId, circleSecret);
         events.add(new FeatureEvent(FeatureEvent.Change.ADDED, circleId, feature, added));
-        // Entries of an earlier declaration can be about each other the other way round: refused, the prune is undone too.
-        throwConditionalException(prune(circleFeature, kind, circleId, circleSecret).stream().anyMatch(gone -> gone.getEntryId().equals(added.getEntryId())),
-                ReturnCode.ILLEGAL_ACTION, "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
-                        + "remove the older one first, or add the entry about another.");
         StorageCeiling.confirm(settings, dao);
 
         final EntryResponse response = new EntryResponse("The entry was successfully added.");
@@ -1095,13 +1098,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return response;
     }
 
-    /** Removes what a kind no longer keeps: entries past their age, or beyond their number. Returns them, with what was about them. */
-    private List<Entry> prune(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
+    /** Removes what a kind doesn't keep beside a new entry: entries past their age, or beyond their number less one. Returns them, with what was about them. */
+    private List<Entry> makeRoom(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone;
         if (kind.keep() == FeatureDeclaration.Keep.AGE) {
             gone = dao.findEntriesOlderThan(circleFeature, kind.name(), Utilities.newDate().minusSeconds(kind.keepValue()));
         } else if (kind.keep() == FeatureDeclaration.Keep.COUNT) {
-            gone = dao.findEntriesBeyond(circleFeature, kind.name(), (int) Math.min(Integer.MAX_VALUE, kind.keepValue()));
+            gone = dao.findEntriesBeyond(circleFeature, kind.name(), (int) Math.min(Integer.MAX_VALUE, kind.keepValue() - 1));
         } else {
             gone = List.of();
         }

@@ -3985,8 +3985,8 @@ rows of the Data Objects (4), then the stored bytes taken down by the sum of the
 last. The removal of a feature does it in the same statements for any number of entries; the removal of an entry and
 a prune (both `FeatureManager.removeLevels`) do it in groups of 500, hold the stored bytes until the last group and write them once, so no group locks content rows
 after the stored bytes. The removal of an entry reads what is about it once, level by level, in queries of at most 500 IDs: if one of them is
-closed it is refused, and otherwise what was read is removed. An add which prunes has written the stored bytes of its own new content before (6 before
-3; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past
+closed it is refused, and otherwise what was read is removed. An add which prunes removes first and writes its own new content after it, so what it
+displaces does not count for the storage ceiling. A listing of a feature takes the Circle (2) only when an entry is past
 its age and the feature is on. Under it, it reads again the Trustee, the feature, its declaration with the ages, the
 entry which the page is to be about and the Circle Secret, and prunes and reads the page by those. A feature which was
 switched off or removed meanwhile, or an entry in `about` which is gone or past its age by then, is answered as not

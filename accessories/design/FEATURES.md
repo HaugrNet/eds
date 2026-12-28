@@ -385,7 +385,8 @@ for a removed entry), `FEATURE` (a feature switched or removed, no entry), `FILE
 of the Circle changed, with the `dataId`), `PRESENT` and `ABSENT`, `SIGNAL`, and `ROTATING`
 and `ROTATED` (the Circle Secret is being rotated or is done, `PLAN.md`, Crypto C6). They are
 fired by the bean when the transaction succeeds, so they are the same for a change through
-the socket and through the resource API, and a request that fails tells nothing.
+the socket and through the resource API, and a request that fails tells nothing. An add which displaces older
+entries tells their `REMOVED` before its `ADDED`.
 
 **Limits and ends of access** (reasons and details in `SECURITY.md`, "The socket before and
 after AUTH"):

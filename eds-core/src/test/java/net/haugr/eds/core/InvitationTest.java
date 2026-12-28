@@ -58,6 +58,9 @@ import org.junit.jupiter.api.Test;
  */
 final class InvitationTest extends DatabaseSetup {
 
+    /** What an invited person is told whose account is in no Circle, as the invitation ended meanwhile. */
+    private static final String NO_CIRCLE = " The account is in no Circle yet; ask an Administrator of a Circle to add it.";
+
     private static final String PASSPHRASE = "a fresh passphrase for the guest, 2026 edition!";
 
     @Test
@@ -180,6 +183,7 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = bean.processMember(accept("rotated guest", invited.getInvitation(), PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'rotated guest'." + NO_CIRCLE, accepted.getReturnMessage());
 
         assertTrue(entityManager.createQuery("select t from TrusteeEntity t where t.member.name = 'rotated guest'", TrusteeEntity.class).getResultList().isEmpty());
         assertTrue(grants("rotated guest").isEmpty());
@@ -317,7 +321,7 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("own guest", own, PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
-        assertEquals("The invitation was successfully processed for 'own guest'.", accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'own guest'." + NO_CIRCLE, accepted.getReturnMessage());
         assertTrue(trusteesOf("own guest").isEmpty());
         acceptedWithoutTheRoom("other guest", token);
 
@@ -354,6 +358,7 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("kept guest", token, PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'kept guest'.", accepted.getReturnMessage());
         final List<TrusteeEntity> trustees = trusteesOf("kept guest");
         assertEquals(1, trustees.size());
         assertEquals(TrustLevel.ADMIN, trustees.getFirst().getTrustLevel());

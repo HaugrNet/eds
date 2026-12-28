@@ -1323,7 +1323,7 @@ does that work) and no fixed-IV MasterKey encryption.
   keep. On acceptance the Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
   it goes with the invited Member or the Circle (foreign keys); the start of a rotation deletes the pending
   invitations into the Circle (they can't be sealed anew without the token), and a grant whose secret is no
-  longer the Circle's active one is dropped at acceptance. While a RETIRING secret exists no invitation of a new
+  longer the Circle's active one is dropped at acceptance (the answer then says that the account is in no Circle yet). While a RETIRING secret exists no invitation of a new
   name into the Circle is issued (`ILLEGAL_ACTION`, read under the lock of the Circle which the start of a rotation takes
   too): a grant holds one secret, and the invited Member would get the new one only and could not read what is
   still on the retiring one. An existing account is added at once with both secrets (`addToCircle`) and is not refused. The removal of a Trustee from a Circle

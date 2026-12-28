@@ -1374,6 +1374,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
         final byte[] token = request.getCredential();
         final byte[] recoveryCode;
+        boolean joined = false;
         try {
             if (!invitationMatches(account, token)) {
                 throw new AuthenticationException(INVALID_INVITATION);
@@ -1427,6 +1428,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 trustee.setExternalKey(grant.getExternalKey());
                 dao.save(trustee);
                 dao.delete(grant);
+                joined = true;
             }
         } finally {
             Arrays.fill(token, (byte) 0);
@@ -1434,7 +1436,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
 
         touchedMemberId = account.getExternalId();
-        final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'.");
+        final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'."
+                + (joined ? "" : " The account is in no Circle yet; ask an Administrator of a Circle to add it."));
         response.setMemberId(account.getExternalId());
         response.setRecoveryKey(recoveryCode);
 

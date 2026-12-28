@@ -874,18 +874,24 @@ an ERROR at each minute ("... is retired in the table eds_masterkey: the table w
 without the take-over; put the row back as `NEXT`, and it goes on. The start costs, as always, a stretch of each source (about half a second each), and the
 check of the next source one stretch for each row of `eds_masterkey`.
 
-Every stone of the database runs the same build before a replacement is started: one which an older build started has no seal of its start, and the newer build does not load it.
+Every stone of the database runs the same build before a replacement is started: one which an older build started has no seal of its start, and the newer build does not load it. A replacement which an older
+build began is ended with that build, until its log says that the old version is retired, and only then the stones are updated.
 
 **A replacement which was not sealed.** The start of a replacement is sealed in the row of the new MasterKey (`state_seal`, with both keys). If a stone which has both finds a row `NEXT` without that seal it stays locked, and the
-log says so ("... but the two did not seal that: the table was changed"); a stone in use logs it each minute and goes on. Somebody changed `eds_masterkey`. There are two cases which look alike and need opposite repairs, so tell them
-apart first, on a copy or after a backup. Count the rows which the old version still seals, for example for version 1 `SELECT COUNT(*) FROM eds_members WHERE row_mac LIKE '1.1.%'`, and the same for `eds_trustees`,
-`eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries` and `eds_settings`:
+log says so ("... but the two did not seal that: the table was changed"); a stone in use logs it each minute and goes on. Somebody changed `eds_masterkey`. There are two cases which look alike and need opposite repairs: the
+replacement was finished, or it was under way. Work on a copy or after a backup, and **ask the log first**: "The MasterKey versions [1] are retired" (with the number of the old version) means that it was finished, whatever else you find.
 
-- **None: the replacement was finished**, and somebody marked it as under way. Set the state of the new version to `ACTIVE` and of the old one to `RETIRED`, start the stone, and take the old source off it.
-- **Many, beside rows of the new version (`1.2.%`) or not: it was under way.** Put `state_seal` of the new version back from a backup made since its start (the row must be the same: `kcv`, `kdf_salt`, `kdf_iterations`). Without one
-  there is no way back in for what the new version sealed already; if it has sealed nothing yet, delete its row and start the replacement again.
-- **A few, among many of the new version:** a replacement near its end, or a finished one and rows which somebody forged with the old key. The log of the time tells: "The MasterKey versions [1] are retired" means that it was finished. Then
-  proceed as for none; the rows which were forged fail their seal, and the log names them.
+- **It was finished,** and somebody marked it as under way. Set the state of the new version to `ACTIVE` and of the old one to `RETIRED`, start the stone, and take the old source off it. Rows which somebody forged with the old key fail their
+  seal then, and the log names them.
+- **It was under way,** if the log of every stone is there for the whole time since its start and none has that line. Put `state_seal` of the new version back from a backup made since the start (the row must be the same: `kcv`, `kdf_salt`,
+  `kdf_iterations`). Without one there is no way back in for what the new version sealed already; if it has sealed nothing yet, delete its row and start the replacement again.
+- **The log is not there any more.** Count the rows which the old version seals, for version 1 `SELECT COUNT(*) FROM eds_members WHERE row_mac LIKE '1.1.%'`, and the same for `eds_trustees`, `eds_invitations`, `eds_circles`, `eds_keys`,
+  `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries` and `eds_settings`. None: it was finished. Any other number proves nothing, as whoever has the old key can write such rows, as many as he likes. Then do as if it was
+  finished: if genuine rows fail their seal, the two states can be set back. Never put the seal back without being sure that it was under way: the stone would use the old key again, and seal anew what was forged with it.
+
+**"No replacement goes back to a MasterKey".** A stone with both sources stays locked with this message, or an unlock with both keys is refused, if the next source is the current version of
+`eds_masterkey` and the key of an older version too. No replacement does that: somebody added a row with the values of the old key. Delete the row which was added (the highest version which is `ACTIVE`), see to it that the genuine version is
+`ACTIVE` and the older ones are `RETIRED`, start the stone with the genuine source as `EDS_MASTERKEY_URL`, and take the old source off it.
 
 A replacement after a **leak** does not tell which rows someone who had the old source wrote while it was valid: a row sealed with the old key passes its seal check and is sealed anew
 with the new one, so it stays. Before you trust the stone again, check by hand what was written with SQL since the leak could have begun, at least: the roles and the Stone

@@ -76,6 +76,9 @@ final class MasterKeyStartSealTest extends DatabaseSetup {
     private static final String OF_THE_NEW = " WHERE version = 2";
     private static final String STATE_IS = "UPDATE eds_masterkey SET state = '";
     private static final String SEAL_IS = "UPDATE eds_masterkey SET state_seal = '";
+    private static final String USED = "no replacement goes back to a MasterKey, the table was changed";
+    private static final String OTHER_WAY_ROUND = "the two sources were given the other way round";
+    private static final String DONE = "the replacement is done";
     private static final String UNSEALED = "replaces version 1, but the two did not seal that";
 
     @TempDir
@@ -397,10 +400,80 @@ final class MasterKeyStartSealTest extends DatabaseSetup {
         putInTheOldKeyAs(3, "ACTIVE");
         change(STATE_IS + state + "'" + OF_THE_OLD);
 
-        assertFalse(restartWith(NEW, OLD));
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertFalse(restartWith(NEW, OLD));
+            assertOne(log.errors(), USED);
+        }
         assertFalse(MasterKey.getInstance().isUnlocked());
-        assertFalse(give(NEW, OLD).isOk());
+    }
+
+    /** By request the used key is refused as such, before anything is opened or loaded with it. */
+    @ParameterizedTest
+    @ValueSource(strings = { "RETIRED", "ACTIVE", "NEXT" })
+    void testAnUnlockDoesNotTakeTheOldKeyAsTheCurrentOne(final String state) {
+        replace();
+        putInTheOldKeyAs(3, "ACTIVE");
+        change(STATE_IS + state + "'" + OF_THE_OLD);
+        stop();
+
+        final MasterKeyResponse response = give(NEW, OLD);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertTrue(response.getReturnMessage().contains(USED), response.getReturnMessage());
         assertFalse(MasterKey.getInstance().isUnlocked());
+
+        // Put right as RUNNING.md says: without the row which was added, the genuine key unlocks the stone.
+        change("DELETE FROM eds_masterkey WHERE version = 3");
+        change(STATE_IS + "RETIRED'" + OF_THE_OLD);
+        assertTrue(give(NEW, null).isOk());
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+    }
+
+    // =========================================================================
+    // The two sources the other way round
+    // =========================================================================
+
+    /** What a start with the two sources the other way round tells, and an unlock by request with the two keys so. */
+    private void assertTells(final String told, final String notTold, final boolean byRequest) throws IOException {
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            if (byRequest) {
+                stop();
+                assertTrue(give(NEW, OLD).isOk());
+            } else {
+                assertTrue(restartWith(NEW, OLD));
+            }
+            assertOne(log.warnings(), told);
+            assertTrue(log.warnings().stream().noneMatch(line -> line.contains(notTold)), log.warnings().toString());
+        }
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** Before a replacement is started, and while one is under way: nothing took over, so the old source is not to be left out. */
+    @ParameterizedTest
+    @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
+    void testTheSourcesTheOtherWayRoundAreNotCalledAReplacementWhichIsDone(final boolean underWay, final boolean byRequest) throws IOException {
+        if (underWay) {
+            startTheReplacement();
+        }
+
+        assertTells(OTHER_WAY_ROUND, DONE, byRequest);
+    }
+
+    /** A finished replacement is told as such, also if somebody put in a next version, which nobody sealed: he is not told to swap the sources. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAReplacementWhichIsDoneIsToldAsSuch(final boolean unsealed) throws IOException {
+        replace();
+        if (unsealed) {
+            putInTheOldKeyAs(3, "NEXT");
+        }
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, NEW));
+            assertOne(log.warnings(), DONE);
+            assertTrue(log.warnings().stream().noneMatch(line -> line.contains(OTHER_WAY_ROUND)), log.warnings().toString());
+        }
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
     }
 
     /** The limit which the documents state: without that row the old key is taken, but the genuine one is not loaded beside it. */

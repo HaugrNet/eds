@@ -231,7 +231,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             nextIsCurrent = matches(material, stored);
             if (nextIsCurrent) {
                 refuseUsedAsCurrent(nextSource, material, stored.getVersion());
-                tellTakenOver(stored.getVersion());
+                tellWhereItStands(material, stored.getVersion());
             }
         }
         if (!matches(material, stored)) {
@@ -272,6 +272,22 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                             + row.getVersion() + " too: no replacement goes back to a MasterKey, the table was changed.");
                 }
             }
+        }
+    }
+
+    /**
+     * Tells the operator what it means that the next source is the current MasterKey: a replacement took over, or none did and the
+     * two sources were given the other way round, as before the start of a replacement (there is no older version) and while one is
+     * under way (its start is sealed). A row {@code NEXT} without that seal is no reason to tell him to swap them.
+     */
+    private void tellWhereItStands(final MasterKey.Material keys, final int current) {
+        final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
+        final boolean underWay = rows.stream().anyMatch(row -> (row.getVersion() > current) && MasterKeySeal.holds(row, current, current, keys));
+        if (underWay || rows.stream().noneMatch(row -> row.getVersion() < current)) {
+            LOGGER.warn("The next source is the current MasterKey, version {}, and no other one took over yet: the two sources were given the other way round. Start with the "
+                    + "source of the current MasterKey as {} and with the new one as {}.", current, MASTERKEY_URL_ENV, NEXT_URL_ENV);
+        } else {
+            tellTakenOver(current);
         }
     }
 
@@ -1066,7 +1082,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             final MasterKey.Material taken = derive(given, stored);
             if (matches(taken, stored)) {
                 refuseUsedAsCurrent(given, taken, stored.getVersion());
-                tellTakenOver(stored.getVersion());
+                tellWhereItStands(taken, stored.getVersion());
 
                 // The new key is the current one now: it is not a next key. The secret is the old one, to open what is left.
                 return masterKey.unlockIf(taken, stored.getVersion(),

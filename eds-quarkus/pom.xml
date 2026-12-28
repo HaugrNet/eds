@@ -125,6 +125,14 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- The pool of the database, all its artifacts, ahead of the Quarkus BOM (root pom) -->
+            <dependency>
+                <groupId>io.agroal</groupId>
+                <artifactId>agroal-bom</artifactId>
+                <version>${version.agroal}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- Import Quarkus BOM -->
             <dependency>
                 <groupId>io.quarkus.platform</groupId>
@@ -243,7 +251,7 @@
     <build>
         <directory>${eds.build.dir}</directory>
         <plugins>
-            <!-- The build fails when Netty, Vert.x, Jackson, Hibernate, H2, the PostgreSQL driver, SLF4J or
+            <!-- The build fails when Netty, Vert.x, Jackson, Agroal, Hibernate, H2, the PostgreSQL driver, SLF4J or
                  the JUnit of the tests, whose versions the root pom names, is older than a library asks for;
                  those of Quarkus ask for the version of the BOM. One library stands for each version. For
                  Jackson it is jackson-core: resteasy-reactive-jackson asks for a jackson-databind which is newer than
@@ -270,6 +278,7 @@
                                         <include>io.netty:netty-codec-http</include>
                                         <include>io.vertx:vertx-core</include>
                                         <include>com.fasterxml.jackson.core:jackson-core</include>
+                                        <include>io.agroal:agroal-pool</include>
                                         <include>org.hibernate.orm:hibernate-core</include>
                                         <include>com.h2database:h2</include>
                                         <include>org.postgresql:postgresql</include>

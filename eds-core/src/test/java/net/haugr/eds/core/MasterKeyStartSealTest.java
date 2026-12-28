@@ -694,6 +694,17 @@ final class MasterKeyStartSealTest extends DatabaseSetup {
         assertOne(warningsOfTheLook(deriveTestKey(bytes(OLD)), next), "version 1 is let go of");
     }
 
+    /** Nor does it keep an old version whose row somebody deleted. */
+    @Test
+    void testASecondStoneLetsGoOfAnOldVersionWhoseRowIsMissing() {
+        startTheReplacement();
+        final MasterKey.Material next = keysOf(NEW, 2);
+        takeOver();
+        change("DELETE FROM eds_masterkey" + OF_THE_OLD);
+
+        assertOne(warningsOfTheLook(deriveTestKey(bytes(OLD)), next), "version 1 is let go of");
+    }
+
     /** A second stone which looks at the database only when the old version is retired lets go of it, which is no failure. */
     @Test
     void testASecondStoneWhichMissedTheTakeOverLetsGoOfTheRetiredVersion() {

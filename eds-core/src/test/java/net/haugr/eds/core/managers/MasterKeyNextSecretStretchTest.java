@@ -334,6 +334,33 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         assertEquals(failures, RowSealAlarm.failures());
     }
 
+    /** The stone is locked meanwhile: it stays so, and nothing is judged without a key. */
+    @Test
+    void testAStartWhichIsLockedMeanwhileLoadsNothing() throws IOException {
+        final long failures = RowSealAlarm.failures();
+
+        startWithBoth(stored -> {
+            MasterKey.getInstance().lock();
+            return withTheNextRow(stored, () -> { });
+        });
+
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
+    /** The next version takes over while the stone starts: that is left to the next look, which switches to it. */
+    @Test
+    void testAVersionWhichTakesOverDuringTheStartIsLeftToTheNextLook() throws IOException {
+        startWithBoth(stored -> {
+            final List<MasterKeyEntity> rows = withTheNextRow(stored, () -> { });
+            rows.getFirst().setState(MasterKeyState.ACTIVE);
+            rows.getFirst().setStateSeal("");
+            return rows;
+        });
+
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+    }
+
     /** The same while the start stretches the old key, after the take-over: the old version is not loaded beside the other key. */
     @Test
     void testAStartWhichStretchesTheOldKeyLoadsNothingBesideAnotherKey() throws IOException {

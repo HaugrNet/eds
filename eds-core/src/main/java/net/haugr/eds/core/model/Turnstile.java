@@ -23,9 +23,11 @@ import org.hibernate.Session;
 /**
  * <p>The queue before the row of a Member or a Trustee, an advisory lock of
  * PostgreSQL. A request passes it, shared, before it holds or locks the row;
- * the job which replaces the MasterKey takes it alone before it waits for the
- * row, as requests which hold a row one over the other would keep it off for
- * as long as they come.</p>
+ * who must come to an end takes it alone before it waits for the row, as
+ * requests which hold a row one over the other would keep it off for as long as
+ * they come: the job which replaces the MasterKey, and a request which deletes or
+ * invalidates an account or changes its role. Who takes it alone hasn't passed it
+ * before: two who have would wait for each other.</p>
  *
  * <p>The queue only gives the order; what a request relies on is kept by the
  * lock of the row. It comes before the flush: a transaction which has written

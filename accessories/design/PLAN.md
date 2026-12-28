@@ -511,7 +511,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | `inviteMember` | administrator; into a Circle: its administrator; with the passphrase | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
 | `alterMember` | the Stone Administrator, with the passphrase | changes a role; not the Stone Administrator, not oneself |
-| `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle; the pending invitations into each of its Circles are deleted |
+| `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle, unless the Stone Administrator sets `leaveCircles` for another account; the pending invitations into each of its Circles are deleted |
 | `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret; the pending invitations into each of its Circles are deleted |
 | `recovery` | the passphrase | `ISSUE` (default) or `REMOVE` the account recovery code of the requester |
 | `rotateKeys` | the passphrase | a new key pair for the requester, rewrapped Circle access, a new recovery code, all sessions end |
@@ -2843,7 +2843,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   (a new key pair, a new recovery code, all sessions end), `invalidate` (the own
   credentials become random; the account leaves its Circles, with a rotation of each secret and the deletion of the pending invitations into them), `deleteMember` (the Stone
   Administrator others; the own account with the passphrase; never the Stone Administrator,
-  nor the last Trustee or last administrator of a Circle), `alterMember` (role; the Stone
+  nor, without `leaveCircles`, the last Trustee or last administrator of a Circle), `alterMember` (role; the Stone
   Administrator only, never the own or the Stone Administrator's), `fetchMembers` (all by
   name, or one with its Circles: the requester's own, all for the Stone Administrator, shared
   ones for others unless `eds.show.trustees`; `settings` and `vault` only to the owner). The
@@ -3119,7 +3119,17 @@ Rules the clients rely on; all are in the contract.
   `memberId`. Every Trustee may leave a Circle (`removeTrustee` with the own `memberId` needs only
   membership); the last Trustee can't leave or be removed and an account which is the last Trustee
   of a Circle can't be deleted or invalidated: the Circle Secret would be lost with them, so the
-  Circle is deleted instead. `eds.show.all.circles` is false: a Member's list holds their own Circles.
+  Circle is deleted instead. Only the Stone Administrator can delete such an account all the same
+  (`leaveCircles`), against a Member who makes Circles without end; the refusal and the answer name the
+  Circles left without a Trustee and those left without an Administrator apart, of each at most 100 or
+  600 characters and the number of the rest, as a message is cut at 2,000 characters.
+  They are not deleted in the same step, as a slow upload into one of them could hold that up.
+  A Circle without a Trustee has no more than its rows: it is listed, its list of Trustees is empty, it
+  counts towards the storage ceiling, and only the Stone Administrator can do something with it, which
+  is to delete it. Its rotation stays due for ever, as only a Trustee's request can hand over the Circle
+  Secret; one under way goes on to its end, or, if the stone stops meanwhile, stays where it is, which
+  the deletion doesn't mind. The MasterKey job and the sanity check need no Trustee, as the seals of the
+  rows are made with the MasterKey and the check reads the stored bytes. `eds.show.all.circles` is false: a Member's list holds their own Circles.
   Adding a Trustee needs an administrator of the Circle; READ-only Trustees are refused what needs
   WRITE. `alterMember` with an unknown `memberId` answers `IDENTIFICATION_WARNING`.
 - **Avatars**: `Member.avatar`, `Circle.avatar`, `Trustee.avatar`/`circleAvatar`: the ID of a picture the
@@ -4023,7 +4033,7 @@ them either.
 key row is deleted between the statement which read the Trustee and the one which read the key) is served, or
 answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
-PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees` and the two queries of
+PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees`, `lockManyTrustees` and the two queries of
 `MasterKeyRotationManager.Table` (a batch, and one row).
 
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
@@ -4046,10 +4056,10 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared) and, for a non-administrator while an invitation limit is on, the Member at the root of its chain (`lockChainRootIfThere`), the lower ID first, Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
-| `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
+| `ProcessMemberManager` delete another | the Member (alone in its queue), its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee and the last Administrator, unless `leaveCircles` is set) |
+| `ProcessMemberManager` role of another | the Member (alone in its queue) | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockOneOfManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
@@ -4075,14 +4085,35 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
   with the table and the ID as its two numbers, kept until the commit (`holdMemberIfThere`, `lockMemberIfThere`,
   `lockChainRootIfThere`, `holdTrusteeIfThere`, `lockTrusteeIfThere`). The job takes the same lock alone, then the row
   (`MasterKeyRotationManager.rewrapHeld`): it waits for those who are there, and those who come later wait for it.
+- **The end of an account and the change of its role take the queue alone too** (`lockMemberAloneIfThere`), or a Member
+  could keep them off with overlapping writes, each of which holds the own row. They wait there with no lock in hand,
+  not even of the row of who asks, and they never pass the queue first: two which had passed it, such as two deletions
+  of the own account, would wait for each other.
+  The own deletion and the invalidation wait the ordinary time (`eds.db.lock.timeout`). The deletion of another account
+  and the change of a role wait up to 45 s (`LockTimeout.turnMillis`, 15 ordinary waits at most), as a write of the
+  Member may wait for several locks before it lets go, then they are answered `SERVICE_BUSY` with nothing changed; what
+  they lock next has the ordinary wait. Only the Stone Administrator can wait that long, with the passphrase, and is
+  counted as any writer (`WriteLimit`): four at once, each with one connection.
+- **What can outlast the 45 s:** only a request which has passed the queue of that Member and lives longer. An upload,
+  a download, a copy, a move and a thumbnail never pass it, however long they last: an upload holds the Trustee row, at
+  its end. Who does pass it (the changes of Circles, Trustees, accounts, settings, and an invitation, by the Member or
+  naming the Member) runs in the ordinary transaction of 60 s. It takes more than 45 s if it waits for many rows one
+  after the other, each for almost the ordinary time (new keys of a Member with many Circles), or deletes a Circle with
+  very much content, as a statement which runs isn't cut off at the 60 s. The administrator is told busy and sends the
+  request again.
 - The queue gives the order only. What a request relies on is kept by the lock of the row.
+- **All the Circles of an account are locked with one flush** (`lockCircles`, `lockCirclesWhichAreThere`, `lockManyTrustees`).
+  A flush checks everything which is loaded, so one for each lock grew with the square of the Circles, and nothing limits
+  how many a Member makes. The flush comes before the loop, as new keys are written by then, and the loop changes nothing;
+  each row is read anew once it is locked, as the seal of the next change is made from it. The marks for the rotation are
+  set after the loop, and written before the invitations are deleted, 500 Circles at a time.
 - **The queue comes before the flush.** A flush may write the row, and a transaction which has written it and then
   waits in the queue behind the job, which waits for the row, is a deadlock. So the queue is taken with `doWork`, which
   flushes nothing, and nobody writes or locks a row before its hold but through these methods: a second pass of a queue
   is given at once.
 - **Rows taken in a loop don't pass**, as each pass takes a place in the lock table of the database (60,000 in one
   transaction end with `out of shared memory`): the sweep of the job, the pending invitations at the flip, the Trustee rows at the
-  start and the end of a rotation, of new keys (`lockOneOfManyTrustees`) and of the secrets of several. None of them is
+  start and the end of a rotation, of new keys (`lockManyTrustees`) and of the secrets of several. None of them is
   held later in the same transaction.
 - **Two rows, the job at the second:** the holder of the first waits behind the job, which waits for a holder who may
   wait for the first. PostgreSQL finds it after `deadlock_timeout` and lets the shared one go ahead, without an error;
@@ -4290,7 +4321,7 @@ which read the key) is not a failed seal: the 11 named queries of `TrusteeEntity
 fetch`, in the same statement, and a load which still finds the previous key gone is answered `SERVICE_BUSY`
 (try again), with one INFO line and no alarm. Two loaders stay without the join, because they
 lock the rows and PostgreSQL refuses a lock on the nullable side of an outer join: the master key rotation's
-steps, for a batch and for one row (`MasterKeyRotationManager.Table`, under `withoutCheck`), and `CommonDao.holdTrusteeIfThere` and `lockOneOfManyTrustees` (the
+steps, for a batch and for one row (`MasterKeyRotationManager.Table`, under `withoutCheck`), and `CommonDao.holdTrusteeIfThere`, `lockOneOfManyTrustees` and `lockManyTrustees` (the
 Trustee is in the persistence context already); a new loader without the join is caught by the busy answer. The login of a Member of a Circle whose row fails
 also fails, as it reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
 whole (a page is loaded and checked as one); a row moved or put into a folder fails the

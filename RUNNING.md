@@ -582,7 +582,7 @@ nothing for anybody else, so a write is limited in two ways:
   the transaction ends however it ends; one which is somehow never given back is dropped
   after a minute (after the stream timeout, for a large copy or move), so it costs capacity
   for that long, and no more.
-- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock.** If a
+- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock** (the deletion of another account and the change of a role up to 15 times that, at most 45 seconds, for the writes of that Member which are under way)**.** If a
   row is still held, the write is rolled back whole and answered `503` with the text
   that it conflicted with another change and was not carried out: nothing was changed,
   repeat it. An upload gets the same limit while it starts, which a second upload of the
@@ -1405,6 +1405,16 @@ call's JSON are Go strings, which cannot be wiped), so a terminal left open can 
   the administrator trusts, or is invited and then given the role.
 - **Who is who.** The list of users marks the first as "first admin" and the others
   as "admin"; the member data has `firstAdministrator`.
+
+#### Removing somebody who works against you
+
+The Stone Administrator deletes the account (`deleteMember` with the `memberId`). It waits up to
+45 seconds for the writes of that Member which are under way; if it is answered `503`, send it again. If the account is the last
+Member or the last Administrator of a Circle, it is refused with the names of these Circles (the first ones; `fetchMembers` with the `memberId` lists all of the account, so keep that list before you go on). Where there is no time to look at
+each of them, send it with `"leaveCircles": true`: the account goes at once, and the answer names what is left behind.
+Afterwards, make another Member an Administrator of each Circle which has none (`alterTrustee`), and delete the Circles
+which nobody is left in (`deleteCircle`): **their data is lost for good**, and they take storage until then. If the answer
+says busy because a Circle is held, another account may keep it busy: `fetchMembers` shows who shares it.
 
 ## Option 2: Podman Container
 

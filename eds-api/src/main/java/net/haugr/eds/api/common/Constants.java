@@ -230,6 +230,8 @@ public final class Constants {
     public static final int MAX_CREDENTIAL_LENGTH = 1024;
     /** Field :: New Credential. */
     public static final String FIELD_NEW_CREDENTIAL = "newCredential";
+    /** Field :: an account is deleted although Circles are left without an Administrator, or without a Member. */
+    public static final String FIELD_LEAVE_CIRCLES = "leaveCircles";
     /** Field :: MemberRole. */
     public static final String FIELD_MEMBER_ROLE = "memberRole";
     public static final String FIELD_FIRST_ADMINISTRATOR = "firstAdministrator";

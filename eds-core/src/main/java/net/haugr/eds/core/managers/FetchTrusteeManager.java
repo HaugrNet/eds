@@ -34,6 +34,7 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.TrusteeDao;
+import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
 /**
@@ -100,7 +101,8 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
                     ReturnCode.IDENTIFICATION_WARNING, "Unable to find any relation between given Circle & Member Id's.");
         } else {
             trustees = dao.findTrusteesByCircle(circleId);
-            throwConditionalException(trustees.isEmpty(),
+            // A Circle whose last Trustee was deleted has none: an administrator, who needs no Trustee row to ask, is told so.
+            throwConditionalException(trustees.isEmpty() && (dao.find(CircleEntity.class, circleId) == null),
                     ReturnCode.IDENTIFICATION_WARNING, "The requested Circle cannot be found.");
         }
 

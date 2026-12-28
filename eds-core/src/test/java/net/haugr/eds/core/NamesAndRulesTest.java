@@ -28,6 +28,7 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -351,16 +352,17 @@ final class NamesAndRulesTest extends DatabaseSetup {
 
     @Test
     void testARefusedDeletionNamesTheFirstCirclesAndCountsTheOthers() {
-        for (int i = 1; i <= 5; i++) {
-            createCircle("0 circle " + i);
-        }
-        final String five = "The Member 'member4' is the last Member of '0 circle 1', '0 circle 2', '0 circle 3', '0 circle 4', '0 circle 5'";
-        final String rest = ", whose data nobody could read again. Delete these Circles or add another Member to them first.";
-        assertRefusedDeletion(five + rest);
+        // So many of these names are 600 characters.
+        final List<String> names = IntStream.rangeClosed(100, 138).mapToObj(i -> "0 circle " + i).toList();
+        names.subList(0, 37).forEach(this::createCircle);
+        final String first = "The Member 'member4' is the last Member of '" + String.join("', '", names.subList(0, 37)) + '\'';
+        final String rest = ", whose data nobody could read again. Delete these Circles or add another Member to them first. "
+                + "The Member 'member4' is the last Administrator of 'circle3', which nobody could manage then. "
+                + "Make another Member an Administrator of these Circles, or delete them, first. With 'leaveCircles' the account is deleted all the same.";
+        assertRefusedDeletion(first + rest);
 
-        createCircle("0 circle 6");
-        createCircle("0 circle 7");
-        assertRefusedDeletion(five + " and 2 more" + rest);
+        names.subList(37, 39).forEach(this::createCircle);
+        assertRefusedDeletion(first + " and 2 more" + rest);
     }
 
     private void createCircle(final String name) {

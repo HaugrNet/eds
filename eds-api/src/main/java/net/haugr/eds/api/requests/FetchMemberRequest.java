@@ -36,7 +36,7 @@ import java.util.Map;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder(Constants.FIELD_MEMBER_ID)
-@Schema(description = "Request for Members: all Members, or one Member (with the Circles both Members share).")
+@Schema(description = "Request for Members: all Members, or one Member, with those of the Member's Circles which the requester may see.")
 public final class FetchMemberRequest extends Authentication {
 
     /** MemberId. */

@@ -167,8 +167,9 @@ public class MemberEntity extends Externable implements Sealed {
 
     /**
      * The expiry of the Session this request came with, or which a login
-     * just made (PLAN.md, "Several sessions"). Not stored with the Member:
-     * the Sessions are rows of their own, see {@link SessionEntity}.
+     * just made (BEHAVIOUR.md, "Sessions and download tokens"). Not stored with
+     * the Member: the Sessions are rows of their own, see
+     * {@link SessionEntity}.
      */
     @Transient
     private LocalDateTime sessionExpire = null;

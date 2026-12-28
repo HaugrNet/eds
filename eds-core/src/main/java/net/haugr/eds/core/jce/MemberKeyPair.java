@@ -33,7 +33,7 @@ import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 
 /**
- * <p>The asymmetric keys of a Member (PLAN.md, Crypto §2): an ML-KEM-1024 key pair
+ * <p>The asymmetric keys of a Member (DATA.md, "Keys"): an ML-KEM-1024 key pair
  * and an ECDH P-384 key pair, used together by the {@link HybridKem}. A
  * Member's public keys are stored armored; the private keys are stored double
  * wrapped (password key inside, MasterKey outside).</p>

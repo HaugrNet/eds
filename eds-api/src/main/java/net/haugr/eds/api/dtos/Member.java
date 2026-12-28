@@ -95,7 +95,7 @@ public final class Member {
 
     /** Whether the Member has an account recovery code. */
     @Schema(description = "Whether the Member has an account recovery code, the paper which lets the Member choose a new passphrase "
-            + "when the old one is forgotten. Only returned to the Member themselves; null in the record of anyone else.")
+            + "when the old one is forgotten. Only returned to the Member themselves; null in the record of anyone else, and in a list of Members.")
     @JsonbProperty(value = Constants.FIELD_HAS_RECOVERY_KEY)
     @JsonbNillable
     private Boolean hasRecoveryKey = null;
@@ -117,7 +117,7 @@ public final class Member {
 
     /** The Member's own settings for clients. */
     @Schema(description = "The Member's own settings for clients, e.g. language and theme: a JSON object as text, "
-            + "which EDS stores as it is. Only returned to the Member themselves; null without any.",
+            + "which EDS stores as it is. Only returned to the Member themselves, when they fetch their own memberId; null without any, and in a list of Members.",
             maxLength = Constants.MAX_MEMBER_SETTINGS_LENGTH, examples = { "{\"language\":\"de\"}" })
     @JsonbProperty(value = Constants.FIELD_SETTINGS)
     @JsonbNillable
@@ -125,7 +125,7 @@ public final class Member {
 
     /** The Member's vault. */
     @Schema(description = "The Member's vault: text which EDS stores without looking inside, e.g. the Member's own private key, "
-            + "wrapped by a client, so their other devices can fetch it. Only returned to the Member themselves; null without one.",
+            + "wrapped by a client, so their other devices can fetch it. Only returned to the Member themselves, when they fetch their own memberId; null without one, and in a list of Members.",
             maxLength = Constants.MAX_VAULT_LENGTH)
     @JsonbProperty(value = Constants.FIELD_VAULT)
     @JsonbNillable
@@ -136,7 +136,7 @@ public final class Member {
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** The Public Key. */
-    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given.",
+    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given; it holds only letters (A to Z, a to z), digits and the characters . _ : + / = -",
             maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable

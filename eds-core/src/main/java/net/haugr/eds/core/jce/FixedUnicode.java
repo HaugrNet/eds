@@ -32,8 +32,8 @@ import java.util.regex.Pattern;
  * same file, {@value #RESOURCE}, so that neither depends on the Unicode tables
  * of its runtime: a Java and a Go of different Unicode versions rate every
  * secret alike, and a code point which a later version assigns counts for
- * nothing until the file is made again. The name skeleton of the stone
- * ({@code CaseFolding}) reads its list of look-alikes from it as well.</p>
+ * nothing until the file is made again. The name skeleton of the stone has a
+ * list of look-alikes of its own, {@code name-confusables.txt}.</p>
  *
  * <p>The file has lines of a kind and hexadecimal code points:</p>
  * <ul>

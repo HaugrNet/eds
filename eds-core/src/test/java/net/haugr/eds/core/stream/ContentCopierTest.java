@@ -58,9 +58,9 @@ import net.haugr.eds.core.services.ConflictFailures;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Copy of content to another Circle (PLAN.md, S4): large content is
- * read on a Connection of its own while the target is written, small content
- * is copied in memory. On H2 and, if configured, on PostgreSQL.</p>
+ * <p>Copy of content to another Circle (RUNTIME.md, "Content in JSON"): large
+ * content is read on a Connection of its own while the target is written, small
+ * content is copied in memory. On H2 and, if configured, on PostgreSQL.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -488,7 +488,7 @@ final class ContentCopierTest {
     }
 
     /**
-     * A committed source object, encrypted in the §4 format.
+     * A committed source object, encrypted in the format of DATA.md.
      */
     private record Fixture(long id, ContentCopier.Source source) {
 

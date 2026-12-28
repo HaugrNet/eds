@@ -21,11 +21,11 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * <p>Rules for serving untrusted content (PLAN.md, Streaming, "Serving user
- * content safely"). Only a small allowlist of media types is shown inline;
- * everything else, SVG and HTML included, is served as
- * {@code application/octet-stream} for download. The media type comes from
- * the Data Object's metadata, never from the content.</p>
+ * <p>Rules for serving untrusted content (RUNTIME.md, "Serving untrusted
+ * content"). Only a small allowlist of media types is shown inline; everything
+ * else, SVG and HTML included, is served as {@code application/octet-stream}
+ * for download. The media type comes from the Data Object's metadata, never
+ * from the content.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -37,7 +37,7 @@ public final class ContentPolicy {
     public static final String OCTET_STREAM = "application/octet-stream";
     /** CSP of content responses: content opened directly runs no scripts and has no origin. */
     public static final String CONTENT_SECURITY_POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
-    /** Media types of thumbnails (PLAN.md, L5): still images shown inline. */
+    /** Media types of thumbnails (BEHAVIOUR.md, "Data"): still images shown inline. */
     public static final Set<String> THUMBNAIL_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 
     private ContentPolicy() {

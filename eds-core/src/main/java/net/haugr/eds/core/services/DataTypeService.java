@@ -133,11 +133,11 @@ public class DataTypeService {
     }
 
     // =========================================================================
-    // ID-based resource API (PLAN.md, L1)
+    // ID-based resource API (BEHAVIOUR.md, "Two styles of request")
     // =========================================================================
 
     /**
-     * List data types: {@code GET /dataTypes} (ID-based resource API, PLAN.md, L1).
+     * List data types: {@code GET /dataTypes} (ID-based resource API, BEHAVIOUR.md, "Data Types").
      *
      * @param authorization Authorization header with the Session token
      * @return FetchDataTypeResponse
@@ -159,7 +159,7 @@ public class DataTypeService {
     }
 
     /**
-     * Save data type: {@code PUT /dataTypes/{typeName}} (ID-based resource API, PLAN.md, L1).
+     * Save data type: {@code PUT /dataTypes/{typeName}} (ID-based resource API, BEHAVIOUR.md, "Data Types").
      *
      * @param authorization Authorization header with the Session token
      * @param typeName Name of the Data Type.
@@ -189,7 +189,7 @@ public class DataTypeService {
     }
 
     /**
-     * Delete data type: {@code DELETE /dataTypes/{typeName}} (ID-based resource API, PLAN.md, L1).
+     * Delete data type: {@code DELETE /dataTypes/{typeName}} (ID-based resource API, BEHAVIOUR.md, "Data Types").
      *
      * @param authorization Authorization header with the Session token
      * @param typeName Name of the Data Type.

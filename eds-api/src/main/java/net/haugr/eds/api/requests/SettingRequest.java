@@ -26,7 +26,8 @@ import java.util.Map;
 
 /**
  * <p>This request Object may only be used by the Stone Administrator to alter
- * or add/delete custom settings. Standard settings cannot be deleted.</p>
+ * settings, or add/delete custom settings. Standard settings cannot be deleted.
+ * With an empty map, every administrator reads the settings.</p>
  *
  * <p>The Settings field is mandatory but can be left empty.</p>
  *

@@ -70,7 +70,7 @@ final class SchemaFingerprintTest {
         final List<String> actual = canonical.lines().toList();
         assertEquals(expected, actual, "The schema script eds-schema.sql differs from the golden file " + golden.getFileName()
                 + " of the schema version " + SchemaMigrations.CURRENT_VERSION + ". Add a migration for the change (SchemaMigrations, with the new schema version)"
-                + " AND update the golden file together, with -D" + UPDATE + "=true; see PLAN.md, \"The schema and its migrations\".");
+                + " AND update the golden file together, with -D" + UPDATE + "=true; see DATA.md, \"Versions of the schema\".");
     }
 
     /** The script creates the schema version the code expects, so a database made by it needs no upgrade. */

@@ -28,9 +28,9 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 
 /**
- * <p>Rules of the thumbnails (PLAN.md, L5). A thumbnail is a Data Object
- * of the type {@link Constants#THUMBNAIL_TYPENAME}, made by the client and
- * stored encrypted like any other content. Its parent is the Data Object it
+ * <p>Rules of the thumbnails (BEHAVIOUR.md, "Data"). A thumbnail is a Data
+ * Object of the type {@link Constants#THUMBNAIL_TYPENAME}, made by the client
+ * and stored encrypted like any other content. Its parent is the Data Object it
  * shows, not a folder, so listings never show it; the Metadata of the Data
  * Object carries its ID instead. Only the thumbnail endpoint writes it, and
  * it goes away with its Data Object or when the content is replaced. The

@@ -4,7 +4,7 @@ import { t } from '../i18n';
 
 /**
  * About Rune, from the account menu: that what is put in a room is stored
- * encrypted, how (the design is the chapter Crypto of PLAN.md), and what isn't: the
+ * encrypted, how (the design is in DATA.md), and what isn't: the
  * encryption is done by EDS, not in the browser, and names stay readable.
  */
 export function openAboutDialog(): void {

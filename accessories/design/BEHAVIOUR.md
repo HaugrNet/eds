@@ -125,13 +125,13 @@ Refusals of a credential are all 401:
 
 1. Take a place for the derivation, or answer 503 "The stone is busy checking other passphrases, try again shortly." A source holds only its share. This comes before the account is looked up, so a busy answer tells nothing about a name.
 2. Read the account. If the lock is on, count the attempt now.
-3. Derive and compare. An unknown name, or a refusal which would be cheaper, spends the cost of the dearest valid account.
+3. Derive and compare. An unknown name, or a refusal which would be cheaper, spends the cost of the dearest valid account: of the eight accounts with the most iterations the first whose seal holds and whose values are in bounds, else what the setting says. The rest is spent on a second derivation with a fixed salt; an accepted passphrase is not filled up.
 4. Give the place back.
 5. If it was wrong, wait as long as the delay says, then answer.
 
 **The delay** is counted for the name (folded, account or not) and the source together. After `eds.auth.delay.free.attempts` wrong ones the wait starts at `eds.auth.delay.base.millis` and doubles up to `eds.auth.delay.max.millis`. Wrong ones in a row wait one after the other. An answer goes out at once if its turn is further away than the longest delay, if `eds.auth.delay.max.waiting` requests wait already, or if its source has its share of them. The count is forgotten after `eds.auth.failed.window.minutes` without a wrong one, and by an accepted passphrase from the same source. A stone remembers 10,000 pairs, 1,000 of one source. A passphrase is always checked first, and a right one never waits: a brake before the check would let anybody who knows a name keep its owner out.
 
-**The lock** is off by default (`eds.auth.max.failed.attempts` 0). Switched on, that many wrong ones within the window lock the account for `eds.auth.lockout.minutes`. The attempt is counted before the check, or many at once would pass the limit. A locked account answers as a wrong passphrase does. The lock ends by itself, and by a recovery.
+**The lock** is off by default (`eds.auth.max.failed.attempts` 0). Switched on, that many wrong ones within the window lock the account for `eds.auth.lockout.minutes`. The attempt is counted before the check, or many at once would pass the limit. A locked account answers as a wrong passphrase does. An accepted passphrase, a new passphrase and a recovery clear the count and the lock, and the lock ends by itself. Every operation which checks a passphrase counts, nothing else does. A locked Member can't change the passphrase, as that checks the old one.
 
 The source is the address of the connection, or the client which a trusted proxy names (`RUNTIME.md`).
 
@@ -160,7 +160,7 @@ A Session is refused with 406 "It is only permitted to <X> when authenticating w
 
 ### Choosing a passphrase
 
-A new passphrase must meet the floor (`eds.passphrase.min.length`, `eds.passphrase.min.entropy.bits`, 8 different characters; `DATA.md`), or 406 "The Credential is too weak. Use at least <N> characters, 8 of them different, and an estimated entropy of <M> bits; longer is better, and several random words work well." A character unknown to the stone's Unicode data is 406 too, as a later version could read it otherwise. The floor counts for passphrases chosen from then on.
+A new passphrase must meet the floor (`eds.passphrase.min.length`, `eds.passphrase.min.entropy.bits`, 8 different characters; `DATA.md`), or 406 "The Credential is too weak. Use at least <N> characters, 8 of them different, and an estimated entropy of <M> bits; longer is better, and several random words work well." A character unknown to the stone's Unicode data is 406 too, as a later version could read it otherwise. The floor counts for passphrases chosen from then on. The first own passphrase after `createMember` may not be the given one, in any form which is the same after NFKC.
 
 | Act | Key pair | Sessions | Recovery code | Trustees |
 |---|---|---|---|---|
@@ -229,7 +229,7 @@ Then the account gets its keys and passphrase, and becomes a Trustee of each Cir
 
 32 random bytes which open a second sealed copy of the account's private key. It is shown once, as `recoveryKey`, by whatever makes it: the claim, an accepted invitation, a chosen or changed passphrase, a recovery, `rotateKeys`, `recovery`. It is not the chamber recovery key of `E2E.md`.
 
-**Recovering** is `updateMember` with `RECOVERY`, the code as `credential`, and `newCredential` (406 if missing). Every failure is 401 "The account recovery code is not valid for the account.", after the same work: unknown name, pending account, no code, the code switched off, a wrong code. It isn't counted, delays and locks nothing: 256 bits can't be guessed, and a counter would let anybody close the owner's last way back. Only after the code opened is the strength of the new passphrase checked (406), so a wrong code costs no derivation. Then the passphrase changes, the lock ends, and a new code is returned.
+**Recovering** is `updateMember` with `RECOVERY`, the code as `credential`, and `newCredential` (406 if missing). Every failure is 401 "The account recovery code is not valid for the account.", after the same work: unknown name, pending account, no code, the code switched off, a wrong code. It isn't counted, delays and locks nothing: 256 bits can't be guessed, and a counter would let anybody close the owner's last way back. Only after the code opened is the strength of the new passphrase checked (406), so a wrong code costs no derivation. Then the account is locked and read again and its sealed copy compared, so of two recoveries at once one succeeds; the passphrase changes, the lock ends, and a new code is returned. Each recovery is a line in the log with the account's ID; refused codes give one warning a minute at most, with their number.
 
 With `eds.recovery.enabled` off no code is made or accepted; existing ones sleep, and can be removed.
 
@@ -351,13 +351,14 @@ An object which is unknown, or in a Circle the requester isn't a Trustee of, is 
 
 **fetchData** needs a `circleId`, a `dataId` or a `dataName`, else 406.
 
+- `pageNumber` and `pageSize` left out are 1 and 100; `null` is 406.
 - `dataId` wins over a name. By name it looks in the Circle given, or in all the requester reads. More than one match is refused, never chosen: 406 "The name matches more than one Data Object in the Circle; give the dataId of the one you want." or "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle." What is hidden as above isn't counted. If the object meant is gone and one other has the name, that one is returned: only a `dataId` names one object. The root folder of every Circle is named `/`. Names which start with a dot are found.
 - Nothing found 404 "No information could be found for the given Id."
 - A folder answers with a page of what is in it, newest first, and `records`, the number in all. Hidden objects are left out unless `includeHidden`.
 - An object answers with its content in `data`. Over `eds.data.max.inline.size` it is 413, with the metadata; the content endpoint has it then. `GET /data/{dataId}` never has content.
 - Content which fails its checksum is 592 "The Encrypted Data Checksum is invalid, the data appears to have been corrupted."; which can't be decrypted, 591. Both mark the object as failed (*sanitized*); a fetch which reads it as sound takes the mark away. Content which keeps changing while it is read is 503.
 
-**Upload and download**: the order of the refusals, the conditions, ranges and headers are in `RUNTIME.md` 5.2 and 5.3. An upload to a folder, an entry or a thumbnail is 405; one which fails leaves the old content.
+**Upload and download**: the order of the refusals, the conditions, ranges and headers are in `RUNTIME.md` 5.2 and 5.3. An upload to a folder, an entry or a thumbnail is 405; one which fails leaves the old content, and its message is one of EDS, never one of the crypto library.
 
 **Chambers** (`E2E.md`): content in `addData` or `updateData` 405 "A chamber takes no content in addData or updateData: register the Data Object, then upload its content with PUT /data/{dataId}/content, sealed for its ID (E2E.md)."; a copy or move 405, starting "A copy or move to or from a chamber is refused"; an upload, thumbnail or entry which is under 70 bytes or lacks the header `EDSE` 406, starting "The content of a chamber must be encrypted by a client".
 
@@ -369,7 +370,7 @@ An object which is unknown, or in a Circle the requester isn't a Trustee of, is 
 | `POST /dataTypes/processDataType`, `PUT /dataTypes/{typeName}` | Stone Administrator, S | not an administrator 403 → no mark 403 → a default 405 | added, or its definition replaced |
 | `POST /dataTypes/deleteDataType`, `DELETE /dataTypes/{typeName}` | the same | 403 → 403 → unknown 404 → a default 405 → in use 405 | removed |
 
-The defaults are `data`, `folder`, `thumbnail` and `entry`.
+The defaults are `data`, `folder`, `thumbnail` and `entry`. A type is looked up without regard to case.
 
 ### Features and entries
 
@@ -419,7 +420,7 @@ The contract names `READ` for all operations on entries, as the declaration deci
 - A Session is taken as a passphrase, so it is 401.
 - `nextSecret` is kept in memory only. It must be strong and never used before, and if the stone holds one already, or a replacement runs, it must be that one; else 405. If the replacement has finished meanwhile, so that `nextSecret` is the current MasterKey and `secret` the one before, a locked stone unlocks with it.
 - Success says "MasterKey unlocked.", and has a `recoveryKey` after a claim or a recovery. The settings are read anew, floors included.
-- A wrong or unreadable source is answered after a fixed time, so the time tells nothing about it.
+- A `url` which can't be read or doesn't fit is answered after 10 s in all, so the time tells nothing about it; a failure of the source which a locked stone is configured with is answered at once.
 
 ## What the socket tells
 
@@ -518,7 +519,7 @@ Clients decide by the code. For some refusals the code isn't enough, and they ma
 |---|---|---|
 | account | accounts | 75 |
 | identity | Circles, Data Types | 75 |
-| label | Data Objects, entries (512); display names (100); labels of status keys (75); the stone's name (64: only its ends are trimmed) | as said |
+| label | Data Objects (512); display names (100); entries, labels of status keys (75); the stone's name (64: only its ends are trimmed) | as said |
 
 A new object's name and a display name are measured as they were sent; where an object is fetched by its name, and for entries, their prefix and status keys, runs of spaces are made single before.
 
@@ -569,7 +570,7 @@ Read and changed with `POST /settings`; stored in the database, sealed as a whol
 - An unknown key is stored as a custom setting; an empty value deletes it. An empty value for a setting of the table is refused, but for `eds.stone.name` and `eds.cors.value`.
 - A change counts after its commit, for everything later. Other stones are told, and read the rows anew (`RUNTIME.md`).
 - **The two floors are only ever raised**, by a request as by a reload: a stolen login must not open the way to weak passphrases. Lowering one takes SQL and the reseal mode (`RUNNING.md`), and counts from the next start or unlock.
-- A stored value outside its range (somebody wrote the row) is held at the nearest limit, and at the default if it is no number, for the settings of `eds.auth.*` with a number, the floors, the numbers of streams and their pace. All others are read as they are stored.
+- A stored value outside its range (somebody wrote the row) is held at the nearest limit, and at the default if it is no number, for the settings of `eds.auth.*` with a number, the floors, the numbers of streams and their pace. All others are read as they are stored, and one which should be a number and is none makes the request which needs it fail; but the Sessions of a Member, the threads of the rotation and the interval of the inventory are 1 at least, and the iterations 5,000,000 at most. Text is always UTF-8; there is no setting for it.
 
 Refusals, all 492:
 

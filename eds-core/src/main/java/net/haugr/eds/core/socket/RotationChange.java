@@ -17,8 +17,9 @@
 package net.haugr.eds.core.socket;
 
 /**
- * <p>The rotation of a Circle's secret started or ended (PLAN.md, Crypto C6),
- * committed: the socket tells the connections which joined the Circle.</p>
+ * <p>The rotation of a Circle's secret started or ended (RUNTIME.md, "Rotating
+ * a Circle Secret"), committed: the socket tells the connections which joined
+ * the Circle.</p>
  *
  * @param circleId External ID of the Circle
  * @param ended    False when it started, true when it ended

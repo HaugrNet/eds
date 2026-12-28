@@ -22,14 +22,15 @@ import net.haugr.eds.core.jce.DataStreams;
 import net.haugr.eds.core.jce.SecretEDSKey;
 
 /**
- * <p>A prepared content download (PLAN.md, S3): everything which is
+ * <p>A prepared content download (RUNTIME.md, "Download"): everything which is
  * checked before the response starts (authentication, access, Range), and
  * what is needed to stream it. If the preparation failed, only the error
  * response is set.</p>
  *
  * <p>The object holds the unwrapped Circle Secret for the duration of one
  * request, and must not be kept beyond it. A download made with a download
- * token holds the key of the one content instead (PLAN.md, Crypto §2a).</p>
+ * token holds the key of the one content instead (DATA.md, "The download
+ * token").</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -50,9 +51,9 @@ public final class ContentDownload {
     private SecretEDSKey objectKey = null;
     private final String mediaType;
     private final String name;
-    // While the Circle Secret is rotated (PLAN.md, Crypto C6), the content may
-    // be re-encrypted with the new secret between the two transactions of a
-    // download; then it is read with this one.
+    // While the Circle Secret is rotated (RUNTIME.md, "Rotating a Circle
+    // Secret"), the content may be re-encrypted with the new secret between the
+    // two transactions of a download; then it is read with this one.
     private Rotated rotated = null;
     // The Member who downloads, for the limit of downloads at once.
     private long memberId = 0;

@@ -23,11 +23,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Reads the bodies of the messages of the other stones (PLAN.md, Several
- * stones on one database). A stone of another version, or a message which was
- * damaged, may have a body of another shape than this stone expects; such a
- * message is ignored, with one short line in the log, and no stack trace. The
- * line names the type of the message and the stone, never the body.</p>
+ * <p>Reads the bodies of the messages of the other stones (RUNTIME.md, "The
+ * channel"). A stone of another version, or a message which was damaged, may
+ * have a body of another shape than this stone expects; such a message is
+ * ignored, with one short line in the log, and no stack trace. The line names
+ * the type of the message and the stone, never the body.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

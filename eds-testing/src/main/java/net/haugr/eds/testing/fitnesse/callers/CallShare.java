@@ -86,7 +86,7 @@ public final class CallShare {
     }
 
     // =========================================================================
-    // Streaming of content (PLAN.md, Streaming)
+    // Streaming of content (RUNTIME.md, "Content as streams")
     // =========================================================================
 
     /**

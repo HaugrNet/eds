@@ -10,7 +10,7 @@ permission: PROCESS_CIRCLE
 | Field | Required | Notes |
 |---|---|---|
 | `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case in the full lower-case form (`Family` and `family`, `STRASSE` and `straße` are the same name), and unique by what it looks like (a Cyrillic `а` for the Latin `a`, a `1` for an `l`: see `newAccountName` of `createMember`); by the rule of every name (see Conventions in the overview) and, as the name tells one Circle from another, with no space but the plain space, never two in a row, never first or last (a no-break space is refused). |
-| `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
+| `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator; the Stone Administrator is then no Trustee of it. Ignored, without a word, if anybody else gives it: the Circle is then the requester's own. |
 | `chamber` | no | `true` makes the Circle a chamber (end-to-end encrypted), `false` or absent a room. The kind is chosen here and never changes. A client which does not send it makes rooms. |
 | `circleKey` | for a chamber | The shared value of version 1 of the convention (JSON, up to 32768 characters). A room takes none. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. For a chamber it follows in `setSecrets` (`keyVersion` 1) when the key cannot be wrapped before the Circle exists. |
@@ -24,8 +24,8 @@ chamber holds is encrypted.
 
 ## POST /circles/updateCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
-- IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case, or looks like the name of another Circle (a change of the case of the Circle's own name is allowed).
+- AUTHORIZATION_WARNING: The requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough).
+- IDENTIFICATION_WARNING: The Circle doesn't exist, or the requesting Member isn't a Trustee of it (answered alike; an account with the role `ADMIN` is told AUTHORIZATION_WARNING instead); or the new name is already used by another Circle, ignoring case, or looks like the name of another Circle (a change of the case of the Circle's own name is allowed).
 - ILLEGAL_ACTION: A `circleKey` is given (a room has no shared value, and that of a chamber is changed with the secrets, see `setSecrets`), or `chamber` is given and is not the kind the Circle has: the kind never changes.
 
 **Fields:**
@@ -40,8 +40,8 @@ permission: PROCESS_CIRCLE
 
 ## POST /circles/deleteCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
-- IDENTIFICATION_WARNING: The Circle doesn't exist.
+- AUTHORIZATION_WARNING: The requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough).
+- IDENTIFICATION_WARNING: The Circle doesn't exist, or the requesting Member isn't a Trustee of it (answered alike; an account with the role `ADMIN` is told AUTHORIZATION_WARNING instead).
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
@@ -56,8 +56,8 @@ enough. A Member who may not delete the Circle is told so first.
 
 ## POST /circles/rotateCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
-- IDENTIFICATION_WARNING: The Circle doesn't exist.
+- AUTHORIZATION_WARNING: The requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough).
+- IDENTIFICATION_WARNING: The Circle doesn't exist, or the requesting Member isn't a Trustee of it (answered alike; an account with the role `ADMIN` is told AUTHORIZATION_WARNING instead).
 
 **Fields:**
 

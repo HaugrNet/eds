@@ -121,7 +121,7 @@ public class DataService {
     }
 
     /**
-     * The REST Upload Content Endpoint (PLAN.md, S2).
+     * The REST Upload Content Endpoint (RUNTIME.md, "Upload").
      *
      * @param dataId        The Data Object
      * @param authorization Authorization header with the Session token
@@ -186,7 +186,7 @@ public class DataService {
     }
 
     /**
-     * The REST Download Content Endpoint (PLAN.md, S3).
+     * The REST Download Content Endpoint (RUNTIME.md, "Download").
      *
      * @param dataId        The Data Object
      * @param authorization Authorization header with the Session token
@@ -272,7 +272,7 @@ public class DataService {
 
     private ContentDownload prepare(final ContentRequest request) {
         // The Authorization header wins; the download token is for clients
-        // which can't send it (PLAN.md, L5).
+        // which can't send it (BEHAVIOUR.md, "Sessions and download tokens").
         return ((request.authorization() == null) && (request.token() != null))
                 ? shareBean.prepareContentWithToken(request.token(), request.dataId(), request.range(), request.ifRange())
                 : shareBean.prepareContent(CommonService.bearerToken(request.authorization()), request.dataId(), request.range(), request.ifRange());
@@ -410,7 +410,7 @@ public class DataService {
 
     /**
      * Create a download token: {@code POST /data/{dataId}/token}
-     * (PLAN.md, L5).
+     * (BEHAVIOUR.md, "Sessions and download tokens").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId        The Data Object
@@ -439,7 +439,8 @@ public class DataService {
     }
 
     /**
-     * Store a thumbnail: {@code PUT /data/{dataId}/thumbnail} (PLAN.md, L5).
+     * Store a thumbnail: {@code PUT /data/{dataId}/thumbnail} (BEHAVIOUR.md,
+     * "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId        The Data Object
@@ -607,11 +608,11 @@ public class DataService {
     }
 
     // =========================================================================
-    // ID-based resource API (PLAN.md, L1)
+    // ID-based resource API (BEHAVIOUR.md, "Two styles of request")
     // =========================================================================
 
     /**
-     * List circle data: {@code GET /data} (ID-based resource API, PLAN.md, L1).
+     * List circle data: {@code GET /data} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle; required.
@@ -649,7 +650,7 @@ public class DataService {
     }
 
     /**
-     * Get data object: {@code GET /data/{dataId}} (ID-based resource API, PLAN.md, L1).
+     * Get data object: {@code GET /data/{dataId}} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId ID of the Data Object.
@@ -688,7 +689,7 @@ public class DataService {
     }
 
     /**
-     * Add data object: {@code POST /data} (ID-based resource API, PLAN.md, L1).
+     * Add data object: {@code POST /data} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param body          The request body
@@ -714,7 +715,7 @@ public class DataService {
     }
 
     /**
-     * Update data object: {@code PUT /data/{dataId}} (ID-based resource API, PLAN.md, L1).
+     * Update data object: {@code PUT /data/{dataId}} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId ID of the Data Object.
@@ -744,7 +745,7 @@ public class DataService {
     }
 
     /**
-     * Delete data object: {@code DELETE /data/{dataId}} (ID-based resource API, PLAN.md, L1).
+     * Delete data object: {@code DELETE /data/{dataId}} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId ID of the Data Object.
@@ -771,7 +772,7 @@ public class DataService {
     }
 
     /**
-     * Copy data object: {@code POST /data/{dataId}/copy} (ID-based resource API, PLAN.md, L1).
+     * Copy data object: {@code POST /data/{dataId}/copy} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId ID of the Data Object.
@@ -801,7 +802,7 @@ public class DataService {
     }
 
     /**
-     * Move data object: {@code POST /data/{dataId}/move} (ID-based resource API, PLAN.md, L1).
+     * Move data object: {@code POST /data/{dataId}/move} (ID-based resource API, BEHAVIOUR.md, "Data").
      *
      * @param authorization Authorization header with the Session token
      * @param dataId ID of the Data Object.

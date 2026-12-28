@@ -77,10 +77,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The socket (FEATURES.md): connections authenticate, join Circles, work
- * with the entries of their features, and are told what changed. The
- * connections of these tests are in memory; the hub and the features are the
- * real ones, on the test database.</p>
+ * <p>The socket (RUNTIME.md, "The socket"): connections authenticate, join
+ * Circles, work with the entries of their features, and are told what changed.
+ * The connections of these tests are in memory; the hub and the features are
+ * the real ones, on the test database.</p>
  *
  * <p>In the test data, member1 administers circle1, member2 may write in
  * it, member3 may read, and member4 isn't in it.</p>

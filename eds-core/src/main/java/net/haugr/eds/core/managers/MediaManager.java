@@ -51,15 +51,15 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.stream.ContentPolicy;
 
 /**
- * <p>Media support for the PWA (PLAN.md, L5): download tokens and
- * thumbnails.</p>
+ * <p>Media support for the PWA (BEHAVIOUR.md, "Sessions and download tokens" and
+ * "Data"): download tokens and thumbnails.</p>
  *
  * <p>A download token lets a client without custom headers, like the
  * {@code <img>} and {@code <video>} elements of a browser, read the content
  * of one Data Object. It holds the key of that one content (not the Session
  * token and no key of the Member), the Member, the row of the Session it was
  * made with, the version of the Circle Secret, the ETag of the content and an
- * expiry, sealed with the MasterKey wrap key (PLAN.md, Crypto §2a), with the
+ * expiry, sealed with the MasterKey wrap key (DATA.md, "The download token"), with the
  * ID of the Data Object and the lookup hash of its Session in the AAD. The
  * AAD goes into the derivation of the subkey of the seal ({@code ValueSeal}),
  * and the lookup hash is in the database only for as long as the Session is:
@@ -227,11 +227,11 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         // same moment come one after the other, the second replacing the
         // first, and a Data Object deleted meanwhile is answered as gone. The
         // content rows of the Data Object and its thumbnails come before it,
-        // in the order of the locks (PLAN.md, The order of the locks): the
+        // in the order of the locks (RUNTIME.md, "The one order"): the
         // thumbnail which is replaced goes with its content.
         dao.lockContentWithThumbnails(metadata);
         dao.lockObject(metadata);
-        // The stored bytes are written once the Trustee row is held (PLAN.md, The order of the locks).
+        // The stored bytes are written once the Trustee row is held (RUNTIME.md, "The one order").
         dao.holdStoredBytes();
         dao.deleteThumbnails(metadata);
         final MetadataEntity thumbnail = new MetadataEntity();

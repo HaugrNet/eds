@@ -38,7 +38,7 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityScheme;
  * @since EDS 1.0
  */
 @ApplicationPath(Constants.REST_API)
-// The frames of the WebSocket (FEATURES.md) aren't part of an
+// The frames of the WebSocket (RUNTIME.md, "The socket") aren't part of an
 // operation, so their schemas are added here; the info itself comes from the
 // configuration of the OpenAPI plugin, which takes precedence.
 @OpenAPIDefinition(info = @Info(title = "EDS", version = "2.0"),

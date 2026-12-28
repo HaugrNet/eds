@@ -8,13 +8,12 @@ built, so that it can be rebuilt from it together with the sources in
 `eds-quarkus/src/main/webui` (paths below are relative to that folder unless they say
 otherwise).
 
-The three plans are `PLAN.md` (the backend), `RUNE.md` (this file) and
-`TOLK.md` (Tolk, the command line client). What the stone offers to its clients
-(download tokens, thumbnails, the chat, the status) is in `PLAN.md`, chapter "Clients
-API"; crypto, data transfer and the safe serving of content are in its chapters
-"Crypto" and "Streaming". This file refers to them and does not redefine them. Three more
-documents cross all parts: `E2E.md` (rooms and chambers: end-to-end encryption which
-the stone takes no part in), `FEATURES.md` (the chat, a calendar, plans, tickets,
+The other client is in `TOLK.md` (Tolk, the command line client). The backend has documents
+of its own, which `README.md` lists: what the stone offers to its clients (download tokens,
+thumbnails) is in `openapi.json` and `BEHAVIOUR.md`; the keys and formats are in `DATA.md`,
+data transfer, the socket and the safe serving of content in `RUNTIME.md`. This file refers to
+them and does not redefine them. Three more documents cross all parts: `E2E.md` (rooms and
+chambers: end-to-end encryption which the stone takes no part in), `FEATURES.md` (the chat, a calendar, plans, tickets,
 location, calls and documents as features by declaration) and `STATUS.md` (the status of
 a stone, for those who look after several). They hold the design, the backend and the
 convention both clients follow; this file says what Rune does in each. The twelve rules of
@@ -197,7 +196,7 @@ or an account recovery code in web storage: they are shown once.
   keeps the session token in `sessionStorage`. It sends no claim code and has no field for
   one. A stone without accounts is claimed by its first login only where the stone opens the
   claim (a test stone); on any other stone the claim needs the claim code, and the answer to
-  a login without it is that of an unknown account (`PLAN.md`, "Claiming a fresh stone"), so
+  a login without it is that of an unknown account (`BEHAVIOUR.md`, "The claim of a fresh stone"), so
   a new stone is claimed with Tolk (`tolk register stone ... --claim-code-stdin`) or the scripts
   (`eds.sh masterkey load`). When a login does claim, the answer carries the account recovery
   code of the first account, which Rune shows at once (see "The account recovery code").
@@ -232,7 +231,7 @@ or an account recovery code in web storage: they are shown once.
   For a new name Rune shows a QR code and the link `<Rune's address>#invite=…`; the token (and,
   for a chamber, the invite secret) is in the fragment, so it never reaches a server or a log. The
   invited person opens it, chooses a passphrase and is in the room at once (an invitation into a room whose Circle Secret is being rotated is refused with `ILLEGAL_ACTION` until the rotation has ended; unless the pending invitations into the room were deleted meanwhile, by a rotation of its Circle Secret or by a removal, a lowering of an Administrator, or the deletion or invalidation of a Member of the room: the person then arrives without the room, and an administrator of the room adds the account; `inviteMember` with
-  `circleId`, `PLAN.md`, "Crypto"); for a chamber the keys are made as part of joining. An existing
+  `circleId`, `BEHAVIOUR.md`, "Invitations"); for a chamber the keys are made as part of joining. An existing
   name is added at once. Rune takes an opened invitation out of the address immediately
   (`history.replaceState`) and keeps it in the page's memory only (`invitation.ts`), so the browser's
   history does not keep a token which works until it is used; a reload forgets it, and the link is
@@ -245,7 +244,7 @@ or an account recovery code in web storage: they are shown once.
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
-  for them (`SECURITY.md`, "Acts which need the passphrase in the request"): inviting, creating a
+  for them (`BEHAVIOUR.md`, "What needs the passphrase"): inviting, creating a
   user, adding a member, changing access or role, deleting a user, deleting an unfinished chamber (Rune has
   no act which deletes a room that holds anything), saving the stone settings, and making or removing an account recovery code.
   The invite, new-user and account-recovery-code dialogs have a passphrase field of their own; the others
@@ -345,7 +344,7 @@ and decide every text, time and date of Rune.
   whether this is a test or a production system, whether the connection uses HTTPS. It names the algorithms
   EDS uses by default (ML-KEM-1024, P-384, PBKDF2-HMAC-SHA512, HKDF-SHA512, AES-256-GCM) as fixed text.
 - **Storage ceiling**: Rune tells a person when an upload would pass the stone's ceiling for stored content
-  (`storageCeiling` of the version operation; the ceiling itself is EDS's, `PLAN.md`, "Clients API").
+  (`storageCeiling` of the version operation; the ceiling itself is EDS's, `RUNTIME.md`, "The storage ceiling").
 - **Status line** at the bottom: version of EDS, "Test system" if the data does not survive a restart, the
   live connection, who is logged in; for administrators also the encryption in use and a warning while EDS
   is not ready. It says "Administrator" for another administrator and "Stone Administrator" for the first.
@@ -460,8 +459,8 @@ and decide every text, time and date of Rune.
 - **Access**: nobody changes their own access, and the only administrator of a room keeps theirs: these rows show
   the access as text, with the reason as a hint. With two administrators each can change the other's. The
   question about the last administrator is asked when the Stone Administrator removes them. The stone has
-  the rule for the last administrator too: it refuses to lower, remove or let go the only one (`SECURITY.md`, "A Circle keeps
-  an Administrator").
+  the rule for the last administrator too: it refuses to lower, remove or let go the only one (`SECURITY.md`, "Circle
+  Administrators").
 - **The lists follow the stone**: the stone does not tell a member that they were added to a room, or that a room
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is
@@ -1045,11 +1044,11 @@ number, status, labels and limits, the change over fresh content, the columns, t
 Location (`features/location.ts`, `reporter.ts`, `location-pane.ts`): the list of where people were last seen, the place as numbers
 with a `geo:` link that opens the device's own map app, the distance from this device, the track of the last day, and the switch for
 what this device reports to this room: nothing, the latest, a track too, or positions passed on as signals and not kept (in a chamber
-sealed with the room key, `FEATURES.md`, "The passing position"; the pane says what the stone still sees, and why a device with no
+sealed with the room key, `FEATURES.md`, "The passing position, version 1"; the pane says what the stone still sees, and why a device with no
 usable key passes nothing on). In a room it says that a chamber is the better place. There is no map in Rune: it loads nothing from
 elsewhere. An administrator of the room has a remove button on the pin of another person too: it removes the position, and the loaded
 points of the track only when they are few (`FEW_POINTS`, 5: each is a counted write; a longer track ages out within a day, and the
-stone removes a position and track by itself when their person leaves the room, `FEATURES.md`, "An author who has left").
+stone removes a position and track by itself when their person leaves the room, `FEATURES.md`, "Who may change, remove and close").
 `features/removal.ts` holds the pure rules (`mayRemoveEntry`, `pointsToRemove`), tested in `test-features.ts`; the DOM of the panes is
 checked by the click test.
 
@@ -1147,7 +1146,7 @@ printed sheet and a download of the code; a check group in the code so a typo is
 
 ## Serving
 
-Defined in `PLAN.md`, "Streaming" ("Serving user content safely"). Rune adds:
+Defined in `RUNTIME.md`, "Serving untrusted content". Rune adds:
 
 - **Strict CSP** for the app, the header of `quarkus.http.filter.pwa.*` in `application.properties`, in full: `default-src 'self'; script-src
   'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https: http://localhost:*

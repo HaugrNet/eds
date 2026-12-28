@@ -1,6 +1,7 @@
 # The upgrade of the dependencies
 
-State of 2026-12-25. Starting point: the `pom.xml` files with Quarkus 3.40.2.1 (R20-LIB-1, merged).
+State of 2026-12-25; the column "Now" and the tickets follow the `pom.xml` files of 2026-12-28: A1 and A2 are done, A3 and A4 are open.
+Starting point: Quarkus 3.40.2.1 (R20-LIB-1, merged).
 
 **The rules (owner):** always the latest version; no waiting time. An upgrade which breaks something gets a plan instead. **No
 pre-release in the code** (alpha, beta, milestone, release candidate), also none which a BOM brings along; the two exceptions are named in
@@ -11,9 +12,9 @@ in the registry, the notes, the sources or the class files. "Assumed" is said wh
 
 ## The short answer
 
-1. **Take now, first:** Netty 4.1.142, Vert.x 4.5.38 and Jackson 2.21.10, ahead of the Quarkus BOM. Two of the faults they mend look
+1. **Taken first, done:** Netty 4.1.142, Vert.x 4.5.38 and Jackson 2.21.10, ahead of the Quarkus BOM. Two of the faults they mend look
    reachable without an account.
-2. **Then** three more tickets: the database libraries, the tools which make the contract, the build and test tools.
+2. **Then** three more tickets: the database libraries (done), the tools which make the contract, the build and test tools.
 3. **Quarkus 4 waits.** Its BOM names a release candidate of Hibernate, a milestone of Jakarta Persistence and an alpha of the library
    which carries our WebSocket. It starts when all of them are final. Quarkus 3.40 is patched until the end of September 2027.
 
@@ -24,11 +25,11 @@ in the registry, the notes, the sources or the class files. "Assumed" is said wh
 | Library | Now | Latest stable | Mended in between | Breaking? | What holds it |
 |---|---|---|---|---|---|
 | Quarkus | 3.40.2.1 | 4.0.2.1 | nothing for 3.40 | **yes** | pre-releases in its BOM, chapter 4 |
-| Netty | 4.1.140 | 4.1.142 (line 4.1); 4.2.22 | several High, below | 4.1.142: no | the BOM, a habit |
-| Vert.x | 4.5.36 | 4.5.38 (line 4.5); 5.2.5 | High, below | 4.5.38: one, routes with parameters | the BOM, a habit |
-| Jackson | 2.21.8 | 2.21.10 (line 2.21); 2.23.1; 3.3.1 | CVE-2026-142547 (medium) and more | 2.21.10: no | the BOM, a habit |
-| PostgreSQL driver | 42.7.14 | 42.7.15 | three High, R20-LIB-4 | no | our own pin, a habit |
-| Hibernate ORM | 7.4.17 | 7.4.18 (8.0.0 has only candidates) | no advisory | no | the Quarkus extension is built on its inner classes, see below |
+| Netty | 4.1.142 | 4.1.142 (line 4.1); 4.2.22 | several High, below (taken, A1) | 4.1.142: no | the BOM, a habit |
+| Vert.x | 4.5.38 | 4.5.38 (line 4.5); 5.2.5 | High, below (taken, A1) | 4.5.38: one, routes with parameters | the BOM, a habit |
+| Jackson | 2.21.10 | 2.21.10 (line 2.21); 2.23.1; 3.3.1 | CVE-2026-142547 (medium) and more (taken, A1) | 2.21.10: no | the BOM, a habit |
+| PostgreSQL driver | 42.7.15 | 42.7.15 | three High, R20-LIB-4 (taken, A2) | no | our own pin, a habit |
+| Hibernate ORM | 7.4.18 | 7.4.18 (8.0.0 has only candidates) | no advisory | no | the Quarkus extension is built on its inner classes, see below |
 | H2 | 2.5.252 | 2.6.260 | no advisory; a wait for a lock which never ended | **yes** (tried): it refuses to delete a Circle with content, see A2 | that fault; must equal `quarkus.datasource.h2.db-version`, a fact; must equal the BOM, a habit |
 | Agroal | 3.3 (the BOM has 3.2.1) | 3.3 | no advisory names Agroal (2026-12-28, below); 3.2.1 has a loop without a limit while the database does not answer | no | ahead of the BOM for that fault; `ConflictFailures` reads a text of it, which a test pins; look at the note on Agroal below when the PostgreSQL driver or H2 is updated |
 
@@ -45,13 +46,13 @@ the advisories of GitHub and the NVD: no published advisory names Agroal, so the
 
 | What | Now | Latest | Remark |
 |---|---|---|---|
-| Hibernate in the tests of eds-core | 6.6.40 | 7.4.18 | not what we ship (R9-OPS-3) |
+| Hibernate in the tests of eds-core | 7.4.18 | 7.4.18 | the one we ship, one property for both (A2) |
 | JUnit in eds-api, eds-core, eds-testing | 5.13.1 | 6.1.3 | major; eds-quarkus is on 6.1.3 already |
-| Jersey, Yasson, AssertJ | 4.0.2, 3.0.4, 3.27.7 | 4.0.3, 3.0.7, 3.27.7 | Yasson has moved to the group `org.eclipse.yasson`; the old one ends at 3.0.5 |
-| Logback, SLF4J | 1.5.30, 2.0.17 | 1.6.10, 2.0.20 | 1.6 removes deprecated members; its advisories are for settings we do not use (assumed) |
+| Jersey, Yasson, AssertJ | 4.0.2, 3.0.7, 3.27.7 | 4.0.3, 3.0.7, 3.27.7 | Yasson has moved to the group `org.eclipse.yasson`; the old one ends at 3.0.5 |
+| Logback, SLF4J | 1.5.30, 2.0.18 | 1.6.10, 2.0.20 | 1.6 removes deprecated members; its advisories are for settings we do not use (assumed) |
 | MicroProfile OpenAPI, Health | 4.1.1, 4.0.1 | 4.2, 4.0.2 | OpenAPI with the contract tools |
 | SmallRye OpenAPI and its plugin | 4.2.0 | 4.4.1 | brings MicroProfile OpenAPI 4.2 and needs SmallRye Config 4 |
-| SmallRye Config, Jandex, JBoss Logging | 3.13.4, 3.5.0, 3.6.1 | 4.3.1, 3.6.1, 3.6.3 | only for `OpenApiFilterTest`; they follow the line above |
+| SmallRye Config, Jandex, JBoss Logging | 3.13.4, 3.5.0, 3.6.3 | 4.3.1, 3.6.1, 3.6.3 | only for `OpenApiFilterTest`; they follow the line above |
 | OpenAPI Generator | 7.26.0 | 7.29.0 | writes both generated clients |
 | Quinoa | 2.9.3 | 4.0.1 | 4.x is for Quarkus 4 only [S9]; 2.9.3 is the last for 3.40 |
 | Jackson, FitNesse in eds-testing | 2.22.3, 20260313 | 2.23.1, 20261101 | 2.22.3 has CVE-2026-142547 too |
@@ -115,7 +116,7 @@ changes two classes, read), another line is not: **Hibernate 7.4 inside Quarkus 
 
 ### The tickets, in this order
 
-**A1. HTTP and JSON ahead of the BOM (R20-LIB-3 goes in here, with R20-LIB-2). Right after R20-LIB-1.**
+**A1. HTTP and JSON ahead of the BOM (R20-LIB-3 goes in here, with R20-LIB-2). Right after R20-LIB-1. Done, with the check of the versions.**
 Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches us:
 
 | Advisory | What | Does it reach the stone? (read, **not tried**) |
@@ -134,7 +135,7 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - Size: about 95 lines of `pom.xml`.
 - R18-HTTP-4 (HTTP/1.1 only) closes the way to the first two rows on the application ports as well.
 
-**A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; Yasson 3.0.7; SLF4J 2.0.18, the version of the BOM.
+**A2. The database libraries (R20-LIB-4 and R9-OPS-3). Done.** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; Yasson 3.0.7; SLF4J 2.0.18, the version of the BOM.
 - Not in A1, as it touches the deepest layer and has another proof: the lock, race and seal tests of eds-core on PostgreSQL, which then run for the first time in the normal gate on the Hibernate we ship.
 - `FakeEntityManager` and `FakeQuery` need the methods of JPA 3.2 first (read in R20-LIB-1).
 - **H2 stays at 2.5.252.** With 2.6.260 a delete which cascades to a row and to the rows below it (`parent_id`, no cascade of its own) is refused on the
@@ -244,7 +245,7 @@ If September 2027 comes first, in this order:
 ### What can be prepared now, without a pre-release
 
 Worth it:
-1. **A1 to A4.** One Hibernate for tests and jar (A2) is the most useful step: without it the seal and lock tests would not even see Hibernate 8.
+1. **A1 to A4** (A1 and A2 are done). One Hibernate for tests and jar (A2) is the most useful step: without it the seal and lock tests would not even see Hibernate 8.
 2. **A record of the statements.** The review of R20-LIB-1 (its R2 file) logged every statement of a fixed piece of work on PostgreSQL (95 different ones). As a test which writes them down in order, it shows at once what the new flush changes.
 3. **Tests which hold what a client sees:** text after the JSON, null, unknown fields, the order of the fields.
 4. **The two decisions** on strict JSON and on PostgreSQL (chapter 7): R20-HTTP-5 and R20-LIB-8.

@@ -108,7 +108,7 @@ them.
   run is made and read as a hint (11), improvements do not create findings (12); and the sixteen rules of every fix (one branch per row of production code, the load
   test in both profiles before every merge, the deep review).
 - **`DOD-LEVELS.md`**: the order in which a ticket is worked, L0 baseline, L1 requirement (the ticket: why, scope,
-  relevance by the lens above, budget, and the discussion), L2 design reviewed before
+  relevance by the lens of `REQUIREMENTS.md`, chapter 5, budget, and the discussion), L2 design reviewed before
   any code, L3 implementation, L4 verification with a deep review, L5 closing;
   with stop rules and budgets.
 - **`ITERATIONS.md`**: the process around the levels: one topic in each iteration and up to four iterations at once, on paths which do not overlap, a branch of the fix (one row of production code per branch, branches of agents only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
@@ -145,4 +145,4 @@ not described as done. No change is exempt from the gates of rules 8 and 16 of t
 - **The Optional rule**: no `Optional` in the logic of the code; absent is `null`,
     collections are empty. Framework and JDK Optionals are converted at the boundary. (Section 6; a rule of this project's code.)
 - Documents are in plain English, say how the system is built, and refer to no
-  commit or ticket. (Section 11.)
+  commit or ticket. (Section 11 before; section 9 of `REQUIREMENTS.md` now.)

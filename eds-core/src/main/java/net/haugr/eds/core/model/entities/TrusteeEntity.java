@@ -203,8 +203,9 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     private byte[] externalKey = null;
 
     /**
-     * The retiring Circle Secret, while it is rotated (PLAN.md, Crypto C6):
-     * the objects which aren't re-encrypted yet are still on it.
+     * The retiring Circle Secret, while it is rotated (RUNTIME.md, "Rotating a
+     * Circle Secret"): the objects which aren't re-encrypted yet are still on
+     * it.
      */
     @ManyToOne(targetEntity = KeyEntity.class, fetch = FetchType.EAGER)
     @JoinColumn(name = "previous_key_id", referencedColumnName = "id")

@@ -30,10 +30,10 @@ import java.util.List;
 
 /**
  * <p>The result will depend on the request parameters, if no information was
- * set in the request, then the list of Circles will be filled with the Circles.
- * The requesting member is allowed to see. If a MemberId was given, then the
- * list of Circles which both the requesting member and the requested member
- * have in common will be returned.</p>
+ * set in the request, then all Members are returned, without Circles. If a
+ * MemberId was given, then the Circles of that Member are returned which the
+ * requesting member may see: those both have in common, or all for an
+ * administrator, or with the setting 'eds.show.trustees'.</p>
  *
  * <p>Please see {@link EDSResponse} for information about the result of the
  * processing.</p>
@@ -42,8 +42,8 @@ import java.util.List;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder({ Constants.FIELD_MEMBERS, Constants.FIELD_CIRCLES })
-@Schema(description = "The Members found. When fetching one Member, circles lists the Circles both Members share; otherwise the Circles visible to the requesting Member. "
-        + "The Circles carry no shared value.")
+@Schema(description = "The Members found. A list of all Members has no Circles. One Member comes with Circles: the requesting Member with their own; another Member with all of theirs for an administrator "
+        + "(the role ADMIN), or for everybody if eds.show.trustees is true, otherwise with those both share. The Circles carry no shared value.")
 public final class FetchMemberResponse extends EDSResponse {
 
     /** The List of Members. */

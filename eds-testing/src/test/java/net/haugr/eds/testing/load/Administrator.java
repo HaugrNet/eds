@@ -184,12 +184,12 @@ final class Administrator implements Runnable {
     }
 
     /**
-     * The Circle Secret of a shared room is rotated (PLAN.md, Crypto C6): the
-     * Stone Administrator sets it due, and the next request of a user in
-     * the room starts it, so its content is re-encrypted under the load.
-     * What the users keep is compared byte for byte at the end, as always.
-     * The first when the rooms are older than 10 minutes (a request does
-     * nothing for a younger Circle Secret), then one each
+     * The Circle Secret of a shared room is rotated (RUNTIME.md, "Rotating a
+     * Circle Secret"): the Stone Administrator sets it due, and the next
+     * request of a user in the room starts it, so its content is re-encrypted
+     * under the load. What the users keep is compared byte for byte at the end,
+     * as always. The first when the rooms are older than 10 minutes (a request
+     * does nothing for a younger Circle Secret), then one each
      * {@code eds.load.rotate.every}: a stone rotates each Circle once a year
      * by default, so a rotation all the time would load it with
      * re-encryption no stone in use has. A run shorter than that has the

@@ -36,7 +36,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The author and the owner tag of an entry (FEATURES.md), sealed with the
- * Circle Secret, and sealed anew when it is rotated (PLAN.md, Crypto C6).
+ * Circle Secret, and sealed anew when it is rotated (RUNTIME.md, "Rotating a
+ * Circle Secret").
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -84,7 +84,7 @@ public final class Crypto {
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
     private static final int DERIVED_KEY_BYTES = 32;
     // Counts the PBKDF2 derivations, so tests can prove that requests with a
-    // Session don't run PBKDF2 (PLAN.md, Crypto §2).
+    // Session don't run PBKDF2 (DATA.md, "The keys").
     private static final LongAdder PASSWORD_KEY_DERIVATIONS = new LongAdder();
     // The same, for the calling thread, as the tests of one JVM run beside
     // each other (an unknown name derives a key too).
@@ -545,10 +545,10 @@ public final class Crypto {
     // =========================================================================
 
     /**
-     * <p>Protects the Member's private keys with two layers (PLAN.md, Crypto §2):
-     * the inner layer with the given key (password key or session key), the
-     * outer layer with the MasterKey. Without the MasterKey, a copy of the
-     * database gives nothing to test password guesses against.</p>
+     * <p>Protects the Member's private keys with two layers (DATA.md, "Stored
+     * values of a Member"): the inner layer with the given key (password key or
+     * session key), the outer layer with the MasterKey. Without the MasterKey, a
+     * copy of the database gives nothing to test password guesses against.</p>
      *
      * @param innerKey Password or Session Key
      * @param innerAad AAD of the inner layer
@@ -622,7 +622,7 @@ public final class Crypto {
 
     /**
      * Derives a key from a high-entropy secret with HKDF-SHA512, e.g. the
-     * Session key from a Session token (PLAN.md, Crypto §2a). Unlike PBKDF2, this
+     * Session key from a Session token (DATA.md, "The keys"). Unlike PBKDF2, this
      * is cheap, so it may run on every request.
      *
      * @param secret High-entropy secret, at least 256 bits

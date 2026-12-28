@@ -26,9 +26,9 @@ import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>A download token for the content of one Data Object (PLAN.md, L5),
- * for clients that can't send an Authorization header, like the media
- * elements of a browser.</p>
+ * <p>A download token for the content of one Data Object (BEHAVIOUR.md,
+ * "Sessions and download tokens"), for clients that can't send an Authorization
+ * header, like the media elements of a browser.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

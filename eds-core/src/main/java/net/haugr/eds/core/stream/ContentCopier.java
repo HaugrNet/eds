@@ -41,7 +41,7 @@ import net.haugr.eds.core.services.ConflictFailures;
 
 /**
  * <p>Copies the content of a Data Object to another one, re-encrypting it
- * chunk by chunk for the target (PLAN.md, S4): for a copy, or a move to
+ * chunk by chunk for the target (RUNTIME.md, "Content in JSON"): for a copy, or a move to
  * another Circle. The plaintext never exists in full.</p>
  *
  * <p>The target is written as one streamed statement on the request's
@@ -101,8 +101,8 @@ public final class ContentCopier {
      * @param circleSecret Circle Secret of the target
      * @param context      The target Data Object
      * @param rotation     True for the same Data Object under a new Circle
-     *                     Secret (PLAN.md, Crypto C6): its header, and so its
-     *                     ETag, stays
+     *                     Secret (RUNTIME.md, "Rotating a Circle Secret"): its
+     *                     header, and so its ETag, stays
      */
     public record Target(long dataId, SecretEDSKey circleSecret, DataFormat.Context context, boolean rotation) {
 

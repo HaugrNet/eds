@@ -50,7 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * What the stones say to each other (PLAN.md, Several stones on one database),
+ * What the stones say to each other (RUNTIME.md, "The channel"),
  * with the loopback of {@link Bus} for the channel of PostgreSQL: a message
  * reaches the others and not its sender, in pieces if it is long; what isn't
  * sealed with the same key, is old, is said again or isn't complete is dropped;

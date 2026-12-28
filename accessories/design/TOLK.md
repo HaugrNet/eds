@@ -7,8 +7,8 @@ and configuring of stones. People use Rune; there is no terminal client for peop
 
 Bare `tolk` prints the help.
 
-The other plans: `PLAN.md` (the backend), `RUNE.md` (Rune, the PWA), `TOLK.md` (this file). The backend's contract is in
-`PLAN.md` (chapter "Clients API"), the crypto and the data transfer in `PLAN.md` (chapters "Crypto" and "Streaming"), the
+The other client is in `RUNE.md` (Rune, the PWA). The backend has documents of its own, which `README.md` lists: its contract is
+in `openapi.json` and `BEHAVIOUR.md`, the keys and formats in `DATA.md`, the data transfer in `RUNTIME.md` ("Content as streams"), the
 status of a stone in `STATUS.md`, chambers in `E2E.md`, the features in `FEATURES.md`. The twelve rules of
 `DOD-LEVELS.md` ("The twelve rules") apply to Tolk as well.
 
@@ -196,8 +196,8 @@ login, so Tolk and Rune with one account do not end each other's session.
 - `-` means stdin or stdout; data goes to standard output, progress and messages to standard error.
 - Pipes work. Tolk sends the length whenever it can know it: a local file, `tolk send - < file` (stdin is a regular
   file), or a source on another stone (from its metadata). Only a true pipe (`pg_dump | tolk send - …`) has none; the
-  stone then accepts the upload without `Content-Length` and stores the ciphertext in parts as it arrives (`PLAN.md`,
-  Streaming). No plaintext reaches the client's disk.
+  stone then accepts the upload without `Content-Length` and stores the ciphertext in parts as it arrives (`RUNTIME.md`,
+  "Content as streams"). No plaintext reaches the client's disk.
 - `tolk get -o <file>` continues an interrupted download with `Range` and `If-Range`.
 - `--output json` gives machine-readable output: stable English keys, times as ISO-8601 UTC, sizes in bytes, whatever
   language and clock are chosen. An error is written to standard error as `{"error": {"code", "message", "returnCode", "returnMessage", "reason"}}`: `code`
@@ -637,7 +637,7 @@ What a stone or another member sends is data, not instructions to the terminal.
 - **The account recovery code of an answer.** The stone makes it when the Member has chosen the passphrase, and answers
   it once: the claim (`register stone`, `update stone`) and the first own passphrase of an account an administrator made
   (the choice in `register stone`); every later change of the passphrase of an account which has a code, which is Rune's,
-  ends the old code (`SECURITY.md`, "A code never outlives its passphrase"). Tolk shows the code it was given on
+  ends the old code (`SECURITY.md`, "The account recovery code"). Tolk shows the code it was given on
   standard error, as 13 groups of four of Base32 labelled as the account's, also when the command fails after the stone
   made it; at a terminal it waits for Enter. With `--output json` it is the field `accountRecoveryCode` of the command's
   JSON. It is never saved. Tolk neither makes, removes nor uses such a code.

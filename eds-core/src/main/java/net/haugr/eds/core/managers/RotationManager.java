@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The steps of the rotation of a Circle Secret (PLAN.md, Crypto C6), each
+ * <p>The steps of the rotation of a Circle Secret (RUNTIME.md, "Rotating a Circle Secret"), each
  * run in a transaction of its own by the RotationBean:</p>
  *
  * <ol>

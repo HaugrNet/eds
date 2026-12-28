@@ -96,7 +96,7 @@ public final class Circle {
     private LocalDateTime added = null;
 
     /** When the current Circle Secret was made. */
-    @Schema(description = "When the current Circle Secret was made, by the creation of the Circle or the last rotation (PLAN.md, Crypto C6). "
+    @Schema(description = "When the current Circle Secret was made, by the creation of the Circle or the start of the last rotation (see rotateCircle). "
             + "In UTC, as ISO-8601 without a time-zone suffix.",
             type = SchemaType.STRING, format = "local-date-time", examples = { "2026-11-01T21:50:41.123456" })
     @JsonbProperty(value = Constants.FIELD_SECRET_ROTATED)

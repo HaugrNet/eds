@@ -327,8 +327,8 @@ public final class Settings {
     }
 
     /**
-     * Days until the next rotation of a Circle Secret (PLAN.md, Crypto C6);
-     * 0 for none but those asked for.
+     * Days until the next rotation of a Circle Secret (RUNTIME.md, "Rotating a
+     * Circle Secret"); 0 for none but those asked for.
      *
      * @return Days
      */

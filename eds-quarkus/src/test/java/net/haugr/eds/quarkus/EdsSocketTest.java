@@ -49,12 +49,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The features and the socket (FEATURES.md) in the running stone, with real
- * WebSockets: a feature is declared and switched on with the resource API,
- * two connections work with its entries, and both are told what changed,
- * whoever changed it and by which way. This is where the wiring is proven:
- * the endpoint, the transactions, and that nothing is told before it is
- * committed.</p>
+ * <p>The features (FEATURES.md) and the socket (RUNTIME.md, "The socket") in
+ * the running stone, with real WebSockets: a feature is declared and switched
+ * on with the resource API, two connections work with its entries, and both are
+ * told what changed, whoever changed it and by which way. This is where the
+ * wiring is proven: the endpoint, the transactions, and that nothing is told
+ * before it is committed.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

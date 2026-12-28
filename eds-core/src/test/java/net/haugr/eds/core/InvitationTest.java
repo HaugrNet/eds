@@ -170,8 +170,8 @@ final class InvitationTest extends DatabaseSetup {
 
     /**
      * The Circle Secret sealed in an invitation may be rotated before the
-     * invitation is accepted (PLAN.md, Crypto C6): the account is set up,
-     * but the access went with the secret.
+     * invitation is accepted (RUNTIME.md, "Rotating a Circle Secret"): the
+     * account is set up, but the access went with the secret.
      */
     @Test
     void testAnInvitationWhoseSecretWasRotatedGivesNoAccess() {

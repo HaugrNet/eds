@@ -83,9 +83,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The connections of the socket (FEATURES.md). A connection authenticates
- * with a Session token (AUTH), joins Circles, and then works with the
- * entries of their features: it adds, changes, removes and closes entries,
+ * <p>The connections of the socket (RUNTIME.md, "The socket"). A connection
+ * authenticates with a Session token (AUTH), joins Circles, and then works with
+ * the entries of their features: it adds, changes, removes and closes entries,
  * lists and counts them, and sends signals. What changed in a Circle is
  * told to every connection which joined it: an entry added, changed or
  * removed, by whichever connection or request, a feature switched, and the
@@ -186,7 +186,7 @@ public class SocketHub {
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
 
-    /** What the stones of one database say to each other (PLAN.md, Several stones on one database). */
+    /** What the stones of one database say to each other (RUNTIME.md, "The channel"). */
     static final String ANNOUNCE = "announce";
     static final String SIGNALLED = "signal";
     static final String ACCESS = "access";
@@ -705,7 +705,7 @@ public class SocketHub {
     // The other stones
     // =========================================================================
 
-    /** Listens for what the other stones say (PLAN.md, Several stones on one database). */
+    /** Listens for what the other stones say (RUNTIME.md, "The channel"). */
     private void listen() {
         if (peers == null) {
             return;

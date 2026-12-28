@@ -49,7 +49,8 @@ memory while it runs. `SECURITY.md` says what such an operator can reach.
 Goals:
 
 1. Content is always stored encrypted, under layered keys, so no single leak opens it.
-2. One baseline of algorithms which meets BSI, ANSSI and CNSA 2.0 at once: AES-256, SHA-384/512,
+2. One baseline of algorithms chosen from the advice of BSI, ANSSI, the EU and the US agencies (where it
+   falls short: `SECURITY.md`, "The baseline of the crypto"): AES-256, SHA-384/512,
    P-384, ML-KEM-1024, from the plain JDK, with no other crypto library at runtime.
 3. A simple and complete API, enough for the two clients, Rune and Tolk, and for other programs.
 4. Safe defaults for a group without an operator.

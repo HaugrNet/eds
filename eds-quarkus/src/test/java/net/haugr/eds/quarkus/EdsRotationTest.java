@@ -42,10 +42,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The rotation of a Circle Secret over HTTP (PLAN.md, Crypto C6), with the
- * runner of the stone: a Trustee is removed, a Trustee's download hands
- * the secret over, and the rotation runs in the background until every
- * Data Object is on the new secret; then a Circle administrator asks for
+ * <p>The rotation of a Circle Secret over HTTP (RUNTIME.md, "Rotating a Circle
+ * Secret"), with the runner of the stone: a Trustee is removed, a Trustee's
+ * download hands the secret over, and the rotation runs in the background until
+ * every Data Object is on the new secret; then a Circle administrator asks for
  * another one.</p>
  *
  * @author Kim Jensen

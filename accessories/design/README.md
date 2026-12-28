@@ -73,7 +73,7 @@ Not needed to build a stone.
 | `ITERATIONS.md` | the working method: branches, loops of fix and review, merging, reports |
 | `UPGRADE-PLAN.md` | the plan for the versions of the libraries |
 | `RUNE.md`, `TOLK.md` | the design of the two clients |
-| `tickets/` | working notes on single changes; not a source for the design |
+| `tickets/` | working notes on single changes; not a source for the design. They name `PLAN.md`, the older design document, which is only in the history of git |
 
 Rules for the documents above: a rule is written with its reason, what is open goes into
 `FINDINGS.md`, and no document of the set names a ticket or a commit. Comments in the code cite a

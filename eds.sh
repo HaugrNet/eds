@@ -48,7 +48,7 @@ readonly runeSbom="${targetDir}/rune-npm-cyclonedx.json"
 readonly tolkSbom="${targetDir}/tolk-go-cyclonedx.json"
 readonly sbomRecordFile="${targetDir}/sbom-gate.txt"
 # The lowest Go release from which a finding in the Go standard library of Tolk fails the build (the
-# release which closes those of 1.26.8, FINDINGS OPS-5). Below it they are recorded, not failing.
+# release which closes those of 1.26.8). Below it they are recorded, not failing.
 # Raising it keeps the gate off for the Go in between: raise it only with a dated reason here.
 readonly tolkGoFixed="1.26.9"
 readonly fitnesseDir="${scriptDir}/eds-testing"

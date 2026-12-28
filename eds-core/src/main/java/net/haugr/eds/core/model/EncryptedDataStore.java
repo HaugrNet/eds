@@ -43,7 +43,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Streamed access to the encrypted data of a Data Object via JDBC
- * (PLAN.md, Streaming). The data is stored as a row of
+ * (RUNTIME.md, "Parts"). The data is stored as a row of
  * {@code eds_data_parts} for each part of it (see {@link DataPart}): it is
  * written part by part as it arrives, and read part by part, one query for
  * each, so memory is bounded by one part. JPA reads and writes the same rows
@@ -99,8 +99,8 @@ public final class EncryptedDataStore {
     /**
      * Writes the encrypted data of an existing row as a stream of exactly
      * the given length, in parts of the default size, and stores the digest
-     * of the bytes written, with its algorithm, as the checksum (for the sanity job, PLAN.md,
-     * Crypto §4). What was stored for the row is replaced.
+     * of the bytes written, with its algorithm, as the checksum (for the sanity job, DATA.md, "The
+     * checksum"). What was stored for the row is replaced.
      *
      * @param connection      JDBC Connection, in the caller's transaction
      * @param dataId          Internal Id of the eds_data row
@@ -352,7 +352,7 @@ public final class EncryptedDataStore {
      * Opens a stream over a range of the encrypted data, which reads it
      * part by part, one query for each. The stream is only valid while the
      * connection is, and should be read in a transaction with a stable
-     * snapshot (REPEATABLE READ), see PLAN.md, Streaming.
+     * snapshot (REPEATABLE READ), see RUNTIME.md, "Download".
      *
      * @param connection JDBC Connection
      * @param dataId     Internal Id of the eds_data row

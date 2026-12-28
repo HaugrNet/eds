@@ -44,23 +44,23 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>What the stones which share a database say to each other (PLAN.md,
- * Several stones on one database): a stone says what changed in its own memory,
- * and the others, which have their own, act on it. This class is the stone's
- * side of it: it makes a message, seals it, cuts it to pieces which a
- * notification of PostgreSQL holds, and gives them to the transport; and it
- * puts together, opens and checks what the transport brings, and hands it to
- * those who listen for its type.</p>
+ * <p>What the stones which share a database say to each other (RUNTIME.md, "The
+ * channel"): a stone says what changed in its own memory, and the others, which
+ * have their own, act on it. This class is the stone's side of it: it makes a
+ * message, seals it, cuts it to pieces which a notification of PostgreSQL holds,
+ * and gives them to the transport; and it puts together, opens and checks what
+ * the transport brings, and hands it to those who listen for its type.</p>
  *
  * <p>Without a transport (a stone on H2, and a unit test which doesn't need
  * one) nothing is sent, and nothing comes: the stone is alone, as it was.</p>
  *
- * <p>What the channel is held to (SECURITY.md): a message is sealed with a key of
- * the MasterKey, so it is neither readable nor possible to make without it; it
- * holds the sender's stone ID, a number which rises with each message of the
- * sender, and the time, so a message which was said once can't be said again;
- * a message which fails any of it is dropped, and nothing is said of why but in
- * the log at debug level, as anyone with the database may fill the channel.</p>
+ * <p>What the channel is held to (RUNTIME.md, "The channel"): a message is sealed
+ * with a key of the MasterKey, so it is neither readable nor possible to make
+ * without it; it holds the sender's stone ID, a number which rises with each
+ * message of the sender, and the time, so a message which was said once can't be
+ * said again; a message which fails any of it is dropped, and nothing is said of
+ * why but in the log at debug level, as anyone with the database may fill the
+ * channel.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

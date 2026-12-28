@@ -266,9 +266,9 @@
             </build>
         </profile>
 
-        <!-- Big-data test of the rotation of a Circle Secret (PLAN.md, Crypto
-             C6): mvn -Protation verify, with EDS_DB_URL (PostgreSQL, empty)
-             in the environment, fills a Circle of a stone of its own with
+        <!-- Big-data test of the rotation of a Circle Secret (RUNTIME.md, "Rotating
+             a Circle Secret"): mvn -Protation verify, with EDS_DB_URL (PostgreSQL,
+             empty) in the environment, fills a Circle of a stone of its own with
              -Deds.rotation.size of content, rotates its secret and checks
              everything afterwards (CircleRotationIT); the report is
              target/rotation-report.txt. -->

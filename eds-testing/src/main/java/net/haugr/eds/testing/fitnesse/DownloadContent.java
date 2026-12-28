@@ -23,8 +23,9 @@ import net.haugr.eds.testing.fitnesse.callers.CallShare;
 import net.haugr.eds.testing.fitnesse.utils.Converter;
 
 /**
- * <p>FitNesse Fixture for the content download and HEAD (PLAN.md, S5).
- * The credential is the name a Session was stored under at login.</p>
+ * <p>FitNesse Fixture for the content download and HEAD (RUNTIME.md,
+ * "Download"). The credential is the name a Session was stored under at
+ * login.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

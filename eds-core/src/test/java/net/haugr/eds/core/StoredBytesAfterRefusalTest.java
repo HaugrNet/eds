@@ -52,7 +52,7 @@ import org.junit.jupiter.api.Test;
  * the container does.</p>
  *
  * <p>A write of content holds its change of the stored bytes of the Circle
- * until its Trustee rows are held (PLAN.md, The order of the locks), and a
+ * until its Trustee rows are held (RUNTIME.md, "The one order"), and a
  * refused write drops the held change with its DAO, while the parts it wrote
  * stay in the transaction until it is rolled back. So the rollback is now the
  * only thing which keeps the stored bytes equal to the sum of the parts after

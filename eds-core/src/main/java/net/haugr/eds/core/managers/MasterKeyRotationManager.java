@@ -67,7 +67,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"):
+ * <p>The replacement of the MasterKey (RUNTIME.md, "Replacing the MasterKey"):
  * the request which starts it, and the steps which the job takes, each in a
  * transaction of its own.</p>
  *

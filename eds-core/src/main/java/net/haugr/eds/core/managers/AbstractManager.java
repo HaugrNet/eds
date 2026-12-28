@@ -101,7 +101,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private static final byte[] UNKNOWN_ACCOUNT_SALT = new byte[PASSWORD_SALT_BYTES];
 
     // Labels and AAD values, which bind each protected value to its purpose
-    // (PLAN.md, Crypto). Changing any of them makes existing data unreadable.
+    // (DATA.md). Changing any of them makes existing data unreadable.
     /** HMAC label for the Session lookup checksum. */
     protected static final String SESSION_LOOKUP_LABEL = "eds/session/lookup";
     /** HKDF salt for the Session key. */
@@ -170,7 +170,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             + "it was removed from it, or given a lower trust level, meanwhile.";
     /** The answer to an Administrator whose role was taken back, or whose account was deleted, while the request ran. */
     public static final String NO_LONGER_ADMINISTRATOR = "The requesting Account is no longer permitted to do this: it is no longer an Administrator.";
-    /** The answer to a request for a Circle the Member is no Trustee of; the clients match the text (PLAN.md, "Texts clients depend on"). */
+    /** The answer to a request for a Circle the Member is no Trustee of; the clients match the text (BEHAVIOUR.md, "Texts which clients read"). */
     public static final String NOT_ALLOWED = "The current Account is not allowed to perform the given action.";
     /** The answer to a request which only an Administrator (the role ADMIN) may make. */
     public static final String ONLY_AN_ADMINISTRATOR = "Cannot complete this request, as it is only allowed for an administrator.";
@@ -350,10 +350,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * <p>Authorizes a request which comes with a download token instead of a
-     * Session token or a passphrase (PLAN.md, Crypto §2a). The token names the
-     * Session it was made with, which must still be there, and the Member of
-     * it. No key of the Member is opened: the token carries what opens its one
-     * object.</p>
+     * Session token or a passphrase (BEHAVIOUR.md, "Sessions and download tokens").
+     * The token names the Session it was made with, which must still be there, and
+     * the Member of it. No key of the Member is opened: the token carries what opens
+     * its one object.</p>
      *
      * @param sessionId The row of the Session which the token was made with
      * @param memberId  External ID of the Member, from the token
@@ -446,8 +446,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private void verifySession(final A authentication, final String circleId) {
         final byte[] token = authentication.getCredential();
         final String checksum = crypto.hmacWithMasterKey(SESSION_LOOKUP_LABEL, token);
-        // A Member may have several Sessions (PLAN.md, "Several sessions");
-        // the token finds the one of this request.
+        // A Member may have several Sessions (BEHAVIOUR.md, "Sessions and
+        // download tokens"); the token finds the one of this request.
         final SessionEntity sessionEntity = dao.findSessionByChecksum(checksum);
         final MemberEntity memberEntity;
 
@@ -457,7 +457,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
                 // The expiry of this Session is part of its key and AADs.
                 memberEntity.setSessionExpire(sessionEntity.getExpire());
                 // No PBKDF2 here: the Session key is derived from the
-                // high-entropy token with HKDF (PLAN.md, Crypto §2a).
+                // high-entropy token with HKDF (DATA.md, "The keys").
                 try {
                     final SecretEDSKey sessionKey = sessionKey(memberEntity, token);
                     keyPair = crypto.openPrivateKeys(sessionKey, sessionKeyAad(memberEntity), sessionOuterAad(memberEntity), memberPublicKeys(memberEntity), sessionEntity.getCrypto());
@@ -741,7 +741,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * account of the name exists, nor does the time of the derivation. What
      * differs is the work of the database, by milliseconds, and by one more
      * transaction where the lock of failed logins is on ({@code SECURITY.md},
-     * "Unknown names"). The derivation takes a place of the
+     * "Guessing through the API"). The derivation takes a place of the
      * {@code PassphraseLimit} as any other.
      *
      * @param credential The passphrase given
@@ -780,7 +780,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Does the work of checking a passphrase against an account which has
      * none to check it against, so the derivation of a refusal takes as long
      * as that of a wrong passphrase of an account which exists. The work of
-     * the database is not made equal ({@code SECURITY.md}, "Unknown names").
+     * the database is not made equal ({@code SECURITY.md}, "Guessing through
+     * the API").
      *
      * @param credential The passphrase given, or null
      */
@@ -968,8 +969,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * result in an invalidated account. A later passphrase which only replaces
      * another keeps the keys, see {@link #changePassphrase}.</p>
      *
-     * <p>The private keys are double wrapped (PLAN.md, Crypto §2): inside with
-     * the PBKDF2 password key, outside with the MasterKey. Any Session ends,
+     * <p>The private keys are double wrapped (DATA.md, "Stored values of a Member"): inside
+     * with the PBKDF2 password key, outside with the MasterKey. Any Session ends,
      * as its copy of the keys belongs to the old keys. So does the account
      * recovery code, which holds the old keys: the Member gets a new one by the
      * caller, if there is to be one.</p>
@@ -1251,7 +1252,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Derives the Session key from the Session token (PLAN.md, Crypto §2a), bound
+     * Derives the Session key from the Session token (DATA.md, "Sessions"), bound
      * to the Member and the expiry of the Session.
      *
      * @param entity The Member, with the Session expiry set
@@ -1268,12 +1269,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * <p>Wraps the Circle Secret for a Trustee (PLAN.md, Crypto §3), double
-     * wrapped: inside with the hybrid KEM to the Member's public keys,
-     * outside with the MasterKey. Neither the MasterKey alone nor the
-     * Member's keys alone can recover it. Both layers are bound to the
+     * <p>Wraps the Circle Secret for a Trustee (DATA.md, "Wrapping to a
+     * Member"), double wrapped: inside with the hybrid KEM to the Member's
+     * public keys, outside with the MasterKey. Neither the MasterKey alone nor
+     * the Member's keys alone can recover it. Both layers are bound to the
      * Circle, the Member and the version of the secret (its key row), so a
-     * wrapped secret can't be moved to another row (PLAN.md, Crypto C6).</p>
+     * wrapped secret can't be moved to another row (DATA.md, "Stored values of
+     * a Circle").</p>
      *
      * @param recipient The Member to wrap the Circle Secret for
      * @param circle    The Circle
@@ -1296,7 +1298,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Unwraps the Circle Secret of the Trustee, with the MasterKey and the
      * requesting Member's keys. If the Circle's secret is due to be rotated,
      * or is being rotated, the unwrapped secret is handed to the rotation
-     * (PLAN.md, Crypto C6), which can't start without it.
+     * (RUNTIME.md, "Rotating a Circle Secret"), which can't start without it.
      *
      * @param trustee The Trustee relation of the requesting Member
      * @return The Circle Secret
@@ -1312,8 +1314,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * The Circle Secret a Data Object is encrypted with: the current one,
      * or, while the Circle's secret is rotated, the retiring one for an
-     * object which isn't re-encrypted yet (PLAN.md, Crypto C6). If the row
-     * has neither, it is read again, once.
+     * object which isn't re-encrypted yet (RUNTIME.md, "Rotating a Circle
+     * Secret"). If the row has neither, it is read again, once.
      *
      * @param trustee The Trustee relation of the requesting Member
      * @param keyId   The key row of the object, {@code eds_data.key_id}
@@ -1357,7 +1359,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Gives a new Trustee the Circle Secret, wrapped to their keys, from the
      * Trustee row of the requesting Member: the current secret, and while the
      * Circle's secret is rotated also the retiring one, so the new Trustee
-     * reads the objects which aren't re-encrypted yet (PLAN.md, Crypto C6).
+     * reads the objects which aren't re-encrypted yet (RUNTIME.md, "Rotating a
+     * Circle Secret").
      *
      * @param target  The new Trustee row, with Member and Circle set
      * @param source  The requesting Member's Trustee row in the Circle
@@ -1777,7 +1780,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The Data Object, which the stored format is bound to (PLAN.md, Crypto §4).
+     * The Data Object, which the stored format is bound to (DATA.md, "Format,
+     * version 1").
      *
      * @param entity Data Entity, with Metadata and Key set
      * @return Data Format Context
@@ -2117,7 +2121,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The end of a write of content, in the order the locks are taken in (PLAN.md, The order of the locks): the Trustee
+     * The end of a write of content, in the order the locks are taken in (RUNTIME.md, "The one order"): the Trustee
      * rows the request used are confirmed and held (see {@link #confirmUsedTrustees}), then the stored bytes of the Circles
      * are written, which the request held from its first change (see {@link CommonDao#holdStoredBytes()}), and the
      * storage ceiling is confirmed last, under the lock of the schema version. A write of an entry takes the Trustee
@@ -2331,8 +2335,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Encrypts small content (PLAN.md, Crypto §4) and stores it for new Metadata,
-     * within the storage ceiling. The plain bytes are overwritten afterwards.
+     * Encrypts small content (DATA.md, "Format, version 1") and stores it for new
+     * Metadata, within the storage ceiling. The plain bytes are overwritten
+     * afterwards.
      *
      * @param dataDao  The Data DAO of the manager
      * @param trustee  Trustee of the writing Member in the Circle

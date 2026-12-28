@@ -51,8 +51,8 @@ import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
 
 /**
- * <p>Uploads the content of a Data Object as a stream (PLAN.md, S2).
- * The content is encrypted chunk by chunk in the §4 format while the
+ * <p>Uploads the content of a Data Object as a stream (RUNTIME.md, "Upload").
+ * The content is encrypted chunk by chunk in the format of DATA.md while the
  * database reads it, with the SHA-512 of the ciphertext computed on the way.
  * Any existing content is replaced; the caller's transaction decides, so a
  * failed or interrupted upload leaves the previous content in place.</p>
@@ -217,7 +217,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final SecretEDSKey circleSecret = unwrapCircleKey(trustee);
         final long circleId = metadata.getCircle().getId();
         // The stored bytes are written after the Trustee row is held, not as the content is: the Trustee row comes first
-        // (PLAN.md, The order of the locks), and nothing is held on the stored bytes while the body is streamed.
+        // (RUNTIME.md, "The one order"), and nothing is held on the stored bytes while the body is streamed.
         dao.holdStoredBytes();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), trustee.getKey().getId());
         final HashAlgorithm algorithm = settings.getHashAlgorithm();

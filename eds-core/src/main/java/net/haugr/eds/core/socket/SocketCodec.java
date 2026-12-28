@@ -36,8 +36,8 @@ import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.exceptions.EDSException;
 
 /**
- * <p>Reads and writes the JSON of the frames of the socket (FEATURES.md).
- * JSON-P is used, as it is part of Jakarta EE, so no JSON binding is
+ * <p>Reads and writes the JSON of the frames of the socket (RUNTIME.md, "The
+ * socket"). JSON-P is used, as it is part of Jakarta EE, so no JSON binding is
  * needed. Fields which a frame doesn't use are left out.</p>
  *
  * @author Kim Jensen

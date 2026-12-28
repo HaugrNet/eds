@@ -101,7 +101,8 @@ public enum Action {
      * the request was ProcessMember, then it is possible to change the Role of
      * the Member in the system, i.e., grant or revoke Administrative rights. If
      * the request was ProcessTrustee, then it is possible for a Circle
-     * Administrator to change the Trust Level for another Trustee.</p>
+     * Administrator, or the Stone Administrator, to change the Trust Level for
+     * another Trustee.</p>
      *
      * <p>Note; it is not possible for a Stone Administrator to grant someone
      * access to a Circle of Trust, unless the Stone Administrator is part of
@@ -117,8 +118,8 @@ public enum Action {
 
     /**
      * <p>This Action allows a Circle or Stone Administrator to remove a Member
-     * from a Circle. A Circle Administrator cannot remove themselves from a
-     * Circle.</p>
+     * from a Circle, and every Trustee to leave it, but for the last Trustee
+     * and the last Circle Administrator.</p>
      */
     REMOVE,
 
@@ -131,10 +132,11 @@ public enum Action {
 
     /**
      * <p>This Action allows a Circle Administrator to have the Circle Secret
-     * rotated now (PLAN.md, Crypto C6): the Circle gets a new secret, and its
-     * Data Objects are re-encrypted with it in the background. The request
-     * does nothing, and the answer says so, when a rotation is under way, the
-     * Circle is due, or its Circle Secret was made less than 10 minutes ago.</p>
+     * rotated now (RUNTIME.md, "Rotating a Circle Secret"): the Circle
+     * gets a new secret, and its Data Objects are re-encrypted with it in the
+     * background. The request does nothing, and the answer says so, when a
+     * rotation is under way, the Circle is due, or its Circle Secret was made
+     * less than 10 minutes ago.</p>
      */
     ROTATE,
 

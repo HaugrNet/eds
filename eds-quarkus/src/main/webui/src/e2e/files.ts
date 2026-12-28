@@ -4,8 +4,8 @@ import { chunkCount, contentReader, contentWriter, contextOf, E2EError, isProtec
 import { refusal, roomState } from './rooms';
 
 /**
- * Files of chambers (E2E.md, "Content"): Rune encrypts a file before the
- * stone gets it, and decrypts what comes back, chunk by chunk. With the
+ * Files of chambers (E2E.md, "Sealing content"): Rune encrypts a file before
+ * the stone gets it, and decrypts what comes back, chunk by chunk. With the
  * browser's private file storage the result goes to a staged file there,
  * so a large file needn't be in memory; without it, to memory. In a room
  * nothing happens here: the content is passed on as it is.

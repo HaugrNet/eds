@@ -15,9 +15,9 @@
  * here: https://www.apache.org/licenses/
  */
 /**
- * <p>Support for the streaming content endpoints (PLAN.md, Streaming): Range
- * handling, the prepared download, and the rules for serving untrusted
- * content safely.</p>
+ * <p>Support for the streaming content endpoints (RUNTIME.md, "Content as
+ * streams"): Range handling, the prepared download, and the rules for serving
+ * untrusted content safely.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

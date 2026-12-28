@@ -44,11 +44,11 @@ import org.junit.jupiter.api.Test;
  * ({@link CommonDao#lockMemberIfThere}). It can: a request which adds the
  * account to a Circle holds the account before it locks the Circle, so it has
  * waited there already, with no lock which the change needs, and a change of
- * the account holds the account and then locks its Circles (PLAN.md, The order
- * of the locks). The insert does not wait for the lock of the root of a chain
- * of invitations ({@link CommonDao#lockChainRootIfThere}), which changes
- * nothing. The behaviour is what is tested, not the text of the clause. It runs
- * only with a PostgreSQL test database ({@link StoreTestDatabases}).</p>
+ * the account holds the account and then locks its Circles (RUNTIME.md, "The
+ * one order"). The insert does not wait for the lock of the root of a chain of
+ * invitations ({@link CommonDao#lockChainRootIfThere}), which changes nothing.
+ * The behaviour is what is tested, not the text of the clause. It runs only
+ * with a PostgreSQL test database ({@link StoreTestDatabases}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

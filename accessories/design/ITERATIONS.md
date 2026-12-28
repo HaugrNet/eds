@@ -136,7 +136,7 @@ All of them, on the same tree. There is no exemption (rule 8 of the rules of eve
 5. `FINDINGS.md` and the product documentation are current: the summary table is
    computed from the rows, fixed findings leave the plan except as the history the
    owner wants kept, and the decisions of the iteration are written down in the
-   plans that own them (`PLAN.md`, `SECURITY.md`, `RUNNING.md`, `RUNE.md`, `TOLK.md`).
+   plans that own them (`DATA.md`, `BEHAVIOUR.md`, `RUNTIME.md`, `SECURITY.md`, `RUNNING.md`, `RUNE.md`, `TOLK.md`).
 6. The owner has the report (section 8) and the list of open questions. The owner
    does not have to approve the merge itself: rule 9 of "The twelve rules" is dropped as a blocker once
    criteria 1 to 5 are met, and the merge is made and reported.

@@ -34,10 +34,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Runs the job which replaces the MasterKey (PLAN.md, "Replacing the
+ * <p>Runs the job which replaces the MasterKey (RUNTIME.md, "Replacing the
  * MasterKey") on the thread of the runtime, a batch at a time, each in a
- * transaction of its own, so a long job holds no transaction and no
- * connection between its batches.</p>
+ * transaction of its own, so a long job holds no transaction and no connection
+ * between its batches.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

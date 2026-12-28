@@ -134,7 +134,7 @@ public class CircleService {
     }
 
     /**
-     * The REST Rotate Circle Endpoint (PLAN.md, Crypto C6).
+     * The REST Rotate Circle Endpoint (RUNTIME.md, "Rotating a Circle Secret").
      *
      * @param rotateCircleRequest Rotate Circle Request
      * @return Rotate Circle Response
@@ -173,11 +173,11 @@ public class CircleService {
     }
 
     // =========================================================================
-    // ID-based resource API (PLAN.md, L1)
+    // ID-based resource API (BEHAVIOUR.md, "Two styles of request")
     // =========================================================================
 
     /**
-     * List circles: {@code GET /circles} (ID-based resource API, PLAN.md, L1).
+     * List circles: {@code GET /circles} (ID-based resource API, BEHAVIOUR.md, "Circles").
      *
      * @param authorization Authorization header with the Session token
      * @return FetchCircleResponse
@@ -200,7 +200,7 @@ public class CircleService {
     }
 
     /**
-     * Get circle: {@code GET /circles/{circleId}} (ID-based resource API, PLAN.md, L1).
+     * Get circle: {@code GET /circles/{circleId}} (ID-based resource API, BEHAVIOUR.md, "Circles").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -228,7 +228,7 @@ public class CircleService {
     }
 
     /**
-     * Create circle: {@code POST /circles} (ID-based resource API, PLAN.md, L1).
+     * Create circle: {@code POST /circles} (ID-based resource API, BEHAVIOUR.md, "Circles").
      *
      * @param authorization Authorization header with the Session token
      * @param body          The request body
@@ -254,7 +254,7 @@ public class CircleService {
     }
 
     /**
-     * Update circle: {@code PUT /circles/{circleId}} (ID-based resource API, PLAN.md, L1).
+     * Update circle: {@code PUT /circles/{circleId}} (ID-based resource API, BEHAVIOUR.md, "Circles").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -284,7 +284,8 @@ public class CircleService {
     }
 
     /**
-     * Rotate the Circle Secret: {@code PUT /circles/{circleId}/rotation} (ID-based resource API; PLAN.md, Crypto C6).
+     * Rotate the Circle Secret: {@code PUT /circles/{circleId}/rotation} (ID-based resource API; RUNTIME.md, "Rotating a Circle
+     * Secret").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -311,7 +312,7 @@ public class CircleService {
     }
 
     /**
-     * List trustees: {@code GET /circles/{circleId}/trustees} (ID-based resource API, PLAN.md, L1).
+     * List trustees: {@code GET /circles/{circleId}/trustees} (ID-based resource API, BEHAVIOUR.md, "Trustees").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -337,7 +338,7 @@ public class CircleService {
     }
 
     /**
-     * Alter trustee: {@code PUT /circles/{circleId}/trustees/{memberId}} (ID-based resource API, PLAN.md, L1).
+     * Alter trustee: {@code PUT /circles/{circleId}/trustees/{memberId}} (ID-based resource API, BEHAVIOUR.md, "Trustees").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -372,7 +373,7 @@ public class CircleService {
     }
 
     /**
-     * Set secrets: {@code PUT /circles/{circleId}/secrets} (ID-based resource API, PLAN.md, L1; E2E.md).
+     * Set secrets: {@code PUT /circles/{circleId}/secrets} (ID-based resource API, BEHAVIOUR.md, "Trustees"; E2E.md).
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.
@@ -402,7 +403,7 @@ public class CircleService {
     }
 
     /**
-     * Remove trustee: {@code DELETE /circles/{circleId}/trustees/{memberId}} (ID-based resource API, PLAN.md, L1).
+     * Remove trustee: {@code DELETE /circles/{circleId}/trustees/{memberId}} (ID-based resource API, BEHAVIOUR.md, "Trustees").
      *
      * @param authorization Authorization header with the Session token
      * @param circleId ID of the Circle.

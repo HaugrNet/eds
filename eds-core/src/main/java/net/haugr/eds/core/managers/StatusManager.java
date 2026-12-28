@@ -291,7 +291,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     public Map<String, Double> inventory() {
         final Map<String, Double> values = new LinkedHashMap<>();
         // The storage in use is the sum of the Circles' totals, with the amount for each object, as the
-        // ceiling has it (PLAN.md, Streaming, "The storage ceiling").
+        // ceiling has it (RUNTIME.md, "The storage ceiling").
         values.put("storageUsed", (double) dao.storedBytes());
         values.put("storageCeiling", (double) dao.withConnection(connection -> SchemaManager.ceiling(settings, connection)));
         // Also as a number, which a load test reads: it must be 0.
@@ -304,7 +304,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 .createQuery("select count(s.id) from SessionEntity s where s.expire > :now", Long.class)
                 .setParameter("now", Utilities.newDate())
                 .getSingleResult());
-        // The rotation of Circle Secrets (PLAN.md, Crypto C6): those due and
+        // The rotation of Circle Secrets (RUNTIME.md, "Rotating a Circle Secret"): those due and
         // not yet started, those under way, and the objects still to go, and those of them which failed their check.
         values.put("rotationsDue", (double) dao.entityManager()
                 .createQuery("select count(c.id) from CircleEntity c where c.rotateCircleKeyDue <= :now"

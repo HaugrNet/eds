@@ -35,7 +35,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * What a claim of the stones does with its connection when it is let go of
- * (PLAN.md, Several stones on one database), with a fake connection, so it
+ * (RUNTIME.md, "Claims"), with a fake connection, so it
  * needs no database: the connection of a pool goes back with its session, so a
  * connection whose lock isn't known to be let go of is aborted, and not
  * closed.

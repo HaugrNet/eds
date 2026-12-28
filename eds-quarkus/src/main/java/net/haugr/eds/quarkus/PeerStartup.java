@@ -37,12 +37,13 @@ import net.haugr.eds.quarkus.DatabaseSelection.Database;
 import org.jboss.logging.Logger;
 
 /**
- * <p>Connects the stone to the other stones of its database (PLAN.md, Several
- * stones on one database), if the database is PostgreSQL: a connection which
- * listens and one which sends over {@code LISTEN}/{@code NOTIFY}, the claims
- * of the rotations and of the sanity job as advisory locks, and what the
- * stones tell each other about the settings and the waits of rotations. A
- * stone on H2 has no others, and is left as it is.</p>
+ * <p>Connects the stone to the other stones of its database (RUNTIME.md,
+ * "Several stones on one database"), if the database is PostgreSQL: a
+ * connection which listens and one which sends over
+ * {@code LISTEN}/{@code NOTIFY}, the claims of the rotations and of the sanity
+ * job as advisory locks, and what the stones tell each other about the settings
+ * and the waits of rotations. A stone on H2 has no others, and is left as it
+ * is.</p>
  *
  * <p>The connections are made when the stone starts, and again if the database
  * can't be reached, until it can; what the stones say needs the MasterKey, so

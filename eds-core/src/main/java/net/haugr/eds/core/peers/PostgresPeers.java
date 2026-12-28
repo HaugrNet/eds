@@ -36,7 +36,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>The channel of the stones of one database: a channel of PostgreSQL,
- * {@code LISTEN}/{@code NOTIFY} (PLAN.md, Several stones on one database). A
+ * {@code LISTEN}/{@code NOTIFY} (RUNTIME.md, "The channel"). A
  * connection from the pool of the database listens, kept for as long as the
  * stone runs; another, also kept, sends what the stone has to say, in order,
  * one thread, after the transaction of the change has ended, as the sender is

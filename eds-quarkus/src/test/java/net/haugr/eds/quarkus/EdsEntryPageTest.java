@@ -34,9 +34,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The size of a page of entries over HTTP in the running stone (FEATURES.md, Listing): a page is bounded by
- * the bytes of its content as well as by the number of its entries. A page with more content than a page may
- * hold is refused, and the same entries are read in a smaller page, without the content, and one by one.</p>
+ * <p>The size of a page of entries over HTTP in the running stone (FEATURES.md, "Reading"): a page is bounded
+ * by the bytes of its content as well as by the number of its entries. A page with more content than a page
+ * may hold is refused, and the same entries are read in a smaller page, without the content, and one by
+ * one.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

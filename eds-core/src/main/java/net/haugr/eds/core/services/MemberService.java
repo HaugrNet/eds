@@ -121,7 +121,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Login member",
-            description = "Starts a session with a session key chosen by the client, so later requests don't need the passphrase.")
+            description = "Starts a session: the stone makes its token, so later requests don't need the passphrase.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @POST
@@ -272,7 +272,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Fetch members",
-            description = "Returns all Members, or one Member with the Circles the requester may see.")
+            description = "Returns all Members, or one Member with those of its Circles which the requesting Member may see.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
     @POST
@@ -284,16 +284,16 @@ public class MemberService {
     }
 
     // =========================================================================
-    // ID-based resource API (PLAN.md, L1)
+    // ID-based resource API (BEHAVIOUR.md, "Two styles of request")
     // =========================================================================
 
     /**
-     * List members: {@code GET /members} (ID-based resource API, PLAN.md, L1).
+     * List members: {@code GET /members} (ID-based resource API, BEHAVIOUR.md, "Members").
      *
      * @param authorization Authorization header with the Session token
      * @return FetchMemberResponse
      */
-    @Operation(operationId = "getMembers", summary = "List members", description = "Returns the Members the requesting Member may see; as fetchMembers.")
+    @Operation(operationId = "getMembers", summary = "List members", description = "Returns all Members of the stone; as fetchMembers.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
@@ -310,13 +310,13 @@ public class MemberService {
     }
 
     /**
-     * Get member: {@code GET /members/{memberId}} (ID-based resource API, PLAN.md, L1).
+     * Get member: {@code GET /members/{memberId}} (ID-based resource API, BEHAVIOUR.md, "Members").
      *
      * @param authorization Authorization header with the Session token
      * @param memberId ID of the Member.
      * @return FetchMemberResponse
      */
-    @Operation(operationId = "getMemberById", summary = "Get member", description = "Returns one Member and the Circles it shares with the requesting Member; as fetchMembers with a memberId.")
+    @Operation(operationId = "getMemberById", summary = "Get member", description = "Returns one Member with those of its Circles which the requesting Member may see; as fetchMembers with a memberId.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,

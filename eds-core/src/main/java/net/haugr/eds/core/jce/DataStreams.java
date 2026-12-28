@@ -25,7 +25,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.exceptions.CryptoException;
 
 /**
- * <p>Streaming access to the Data Object format (PLAN.md, Crypto §4).
+ * <p>Streaming access to the Data Object format (DATA.md, "Format, version 1").
  * The format is the same as {@link DataFormat}; this class only processes it
  * chunk by chunk, so memory use is bounded by the chunk size, whatever the
  * size of the object.</p>
@@ -540,9 +540,9 @@ public final class DataStreams {
 
     /**
      * Re-encrypts a stored object for the rotation of its Circle Secret
-     * (PLAN.md, Crypto C6): as {@link #reencrypt}, but the header keeps its
-     * chunk size, salt and nonce prefix. The object key still changes, as
-     * it is derived from the new Circle Secret and its version (the
+     * (RUNTIME.md, "Rotating a Circle Secret"): as {@link #reencrypt}, but the
+     * header keeps its chunk size, salt and nonce prefix. The object key still
+     * changes, as it is derived from the new Circle Secret and its version (the
      * context), so no key and nonce are used twice; and as the content
      * doesn't change, neither does its ETag, which comes from the salt: a
      * client's If-Match and If-Range stay valid.

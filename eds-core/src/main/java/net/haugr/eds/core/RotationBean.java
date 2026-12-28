@@ -49,7 +49,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Rotates the Circle Secret of a Circle (PLAN.md, Crypto C6), with the
+ * <p>Rotates the Circle Secret of a Circle (RUNTIME.md, "Rotating a Circle Secret"), with the
  * secrets a Trustee's request handed over: the new secret in one short
  * transaction, then every Data Object re-encrypted in a transaction of its
  * own, {@code eds.circle.secret.rotation.threads} at a time, and the end in

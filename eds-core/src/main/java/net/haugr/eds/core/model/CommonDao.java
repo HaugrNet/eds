@@ -527,7 +527,7 @@ public class CommonDao {
      * in the persistence context already, and a request which waited for the
      * lock holds what it read before: a save of it would write the whole row
      * back, and undo what the holder of the lock committed (the external key
-     * a rotation stored; PLAN.md, Locking and stale writes). So whatever is
+     * a rotation stored; RUNTIME.md, "Rules for each write"). So whatever is
      * changed on the Circle after this call is changed on the committed row.
      * The Circle is locked before it is changed; what was changed before this
      * call is written first (only the columns changed, see
@@ -558,7 +558,7 @@ public class CommonDao {
      * too, and so does a stone which reads the settings again (alone, and with a limit on its wait). It comes
      * after the own Member row, which a change of the settings holds first (the manifest step holds
      * no Member row; the start mode takes it after the Member rows it wrote), and is a leaf: the transaction takes
-     * no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
+     * no Circle, Trustee or stored-bytes row after it (RUNTIME.md, "The one order").</p>
      *
      * @throws RecordIntegrityException if the manifest is gone, which the seal check refuses before
      */
@@ -605,10 +605,10 @@ public class CommonDao {
 
     /**
      * Locks, until the transaction ends, what only one stone of a PostgreSQL
-     * database may do at a time: the first setup of the MasterKey (PLAN.md,
-     * Several stones on one database). The stone which comes second waits for
-     * the first to commit, and finds what it stored. On H2, which has one
-     * stone, nothing is locked.
+     * database may do at a time: the first setup of the MasterKey (RUNTIME.md,
+     * "The one order"). The stone which comes second waits for the first to
+     * commit, and finds what it stored. On H2, which has one stone, nothing is
+     * locked.
      */
     public void lockSetup() {
         entityManager.unwrap(Session.class).doWork(connection -> {
@@ -902,7 +902,7 @@ public class CommonDao {
      * PostgreSQL; H2 locks in the order it finds them), until the end of the
      * transaction. A write holds its content rows, then the row of its Data
      * Object (or a key share of it, or of its folder, for a row it adds), and
-     * then its Trustee row and the stored bytes (PLAN.md, The order of the locks), so the deletion
+     * then its Trustee row and the stored bytes (RUNTIME.md, "The one order"), so the deletion
      * waits for the writes which hold some of them, and the writes which come
      * later wait for the deletion, holding none. Except for one: an add of a
      * Data Object or folder has a key share of the Circle's row, by the foreign
@@ -1033,8 +1033,7 @@ public class CommonDao {
     }
 
     // =========================================================================
-    // The stored bytes of each Circle (PLAN.md, Streaming, "The storage
-    // ceiling: a total for the stone")
+    // The stored bytes of each Circle (RUNTIME.md, "The storage ceiling")
     // -------------------------------------------------------------------------
     // eds_circle_storage.stored_bytes is the sum of part_length of the parts
     // of the Circle's objects, and object_count the number of its objects (the
@@ -1050,7 +1049,7 @@ public class CommonDao {
     // the row of eds_circles, which the delete of a Circle locks first (see
     // the schema). A request which writes content holds its changes until
     // its Trustee rows are held (the Trustee row comes before the stored
-    // bytes for every writer, PLAN.md, The order of the locks), to keep that
+    // bytes for every writer, RUNTIME.md, "The one order"), to keep that
     // wait short and after the Trustee row, and writes them in the order of
     // the Circles' IDs, so two moves between the same two Circles can't each
     // hold one and wait for the other.
@@ -1216,7 +1215,8 @@ public class CommonDao {
     }
 
     /**
-     * Ends all Sessions of a Member (PLAN.md, "Several sessions").
+     * Ends all Sessions of a Member (BEHAVIOUR.md, "Sessions and download
+     * tokens").
      *
      * @param member The Member, who may be new and not yet saved
      */

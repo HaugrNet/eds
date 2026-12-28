@@ -1,4 +1,4 @@
-# Independent implementation of the EDS data format v1 (PLAN.md, Crypto §4), from the spec only.
+# Independent implementation of the EDS data format v1 (DATA.md, "Format, version 1"), from the spec only.
 # Regenerates data-format-v1.properties next to this script: python3 -I data-format-v1.py
 import os, struct, hashlib
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -30,7 +30,7 @@ cases = {
   "exact": (32, bytes((i * 7) % 256 for i in range(64))),
   "multi": (32, bytes((i * 13) % 256 for i in range(100))),
 }
-lines = ["# EDS data format v1 test vectors (PLAN.md, Crypto §4).",
+lines = ["# EDS data format v1 test vectors (DATA.md, \"Format, version 1\").",
          "# Computed with an independent implementation (Python 'cryptography') from the spec.",
          "# Production uses chunk size 65536; small chunks keep the vectors readable.",
          f"secret = {secret.hex()}", f"salt = {salt.hex()}", f"prefix = {prefix.hex()}",

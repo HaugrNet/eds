@@ -80,12 +80,12 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An entry is a Data Object of the type {@code entry} in the folder of
  * its feature, a hidden folder of the Circle's root folder, so its content is
- * encrypted with the Circle Secret like any other content (PLAN.md, Crypto
- * §4). Beside it, the stone notes the kind, the place in the order of the
- * feature, the entry it is about, whether it is closed, and the author. The
- * author is sealed with a subkey of the Circle Secret, and the stone finds a
- * Member's own entries by a keyed value of that secret, so a copy of the
- * database doesn't show who wrote what.</p>
+ * encrypted with the Circle Secret like any other content (DATA.md, "Stored
+ * content"). Beside it, the stone notes the kind, the place in the order of the
+ * feature, the entry it is about, whether it is closed, and the author. The author
+ * is sealed with a subkey of the Circle Secret, and the stone finds a Member's own
+ * entries by a keyed value of that secret, so a copy of the database doesn't show
+ * who wrote what.</p>
  *
  * <p>Every call authenticates the Session token, like a request of the
  * resource API. What happened is collected in {@link #events()}, for those
@@ -1287,10 +1287,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * The Circle Secret, from the Trustee row as it is now: a rotation of the
-     * secret (PLAN.md, Crypto C6) may have started since the row was read,
-     * and authors and owner tags are sealed with the current secret. For a
-     * write, the Circle is locked before, so it is the secret the entry is
-     * stored with.
+     * secret (RUNTIME.md, "Rotating a Circle Secret") may have started since
+     * the row was read, and authors and owner tags are sealed with the current
+     * secret. For a write, the Circle is locked before, so it is the secret the
+     * entry is stored with.
      *
      * @param trustee The requesting Member's Trustee row
      * @return The current Circle Secret

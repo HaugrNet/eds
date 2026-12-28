@@ -191,7 +191,7 @@ public class ShareBean {
     }
 
     /**
-     * <p>Prepares a content download (PLAN.md, S3), in a short
+     * <p>Prepares a content download (RUNTIME.md, "Download"), in a short
      * transaction: everything which can fail before the response starts.</p>
      *
      * @param sessionToken The Session token from the Authorization header
@@ -211,9 +211,9 @@ public class ShareBean {
     }
 
     /**
-     * <p>Prepares a content download with a download token (PLAN.md, L5)
-     * instead of the Authorization header; the token holds the key of the one
-     * content, not the Session token.</p>
+     * <p>Prepares a content download with a download token (BEHAVIOUR.md,
+     * "Sessions and download tokens") instead of the Authorization header; the
+     * token holds the key of the one content, not the Session token.</p>
      *
      * @param downloadToken The token from the query
      * @param dataId        The Data Object
@@ -234,7 +234,7 @@ public class ShareBean {
 
     /**
      * Creates a download token for the content of one Data Object
-     * (PLAN.md, L5).
+     * (BEHAVIOUR.md, "Sessions and download tokens").
      *
      * @param sessionToken The Session token
      * @param dataId       The Data Object
@@ -251,7 +251,7 @@ public class ShareBean {
     }
 
     /**
-     * Stores the thumbnail of a Data Object (PLAN.md, L5).
+     * Stores the thumbnail of a Data Object (BEHAVIOUR.md, "Data").
      *
      * @param sessionToken The Session token
      * @param dataId       The Data Object
@@ -289,8 +289,8 @@ public class ShareBean {
     }
 
     /**
-     * <p>Streams a prepared download to the response (PLAN.md, S3), in
-     * a read-only transaction of its own with the stream timeout. If a chunk
+     * <p>Streams a prepared download to the response (RUNTIME.md, "Download"),
+     * in a read-only transaction of its own with the stream timeout. If a chunk
      * fails its check, the object is marked as failed and an IOException is
      * thrown, which aborts the response: the client never receives
      * unverified data.</p>
@@ -363,7 +363,7 @@ public class ShareBean {
     }
 
     /**
-     * <p>Uploads the content of a Data Object as a stream (PLAN.md, S2).
+     * <p>Uploads the content of a Data Object as a stream (RUNTIME.md, "Upload").
      * It runs in its own transaction with the stream timeout
      * ({@code eds.stream.transaction.timeout.seconds}), not the default one,
      * so the container's transaction is suspended. Any failure, including an
@@ -454,7 +454,8 @@ public class ShareBean {
     /**
      * <p>Processes a Data Object. It runs in its own transaction with the
      * stream timeout ({@code eds.stream.transaction.timeout.seconds}), as a
-     * copy or move of large content re-encrypts all of it (PLAN.md, S4).</p>
+     * copy or move of large content re-encrypts all of it (RUNTIME.md, "Content
+     * in JSON").</p>
      *
      * @param request The request
      * @return Response
@@ -504,7 +505,7 @@ public class ShareBean {
     /**
      * Fetches a Data Object as {@link #fetchData(FetchDataRequest)}, but
      * optionally only its metadata, without reading its content; used by
-     * {@code GET /data/{dataId}} (PLAN.md, L1).
+     * {@code GET /data/{dataId}} (RUNTIME.md, "Content in JSON").
      *
      * @param request      The request
      * @param metadataOnly True for the metadata only

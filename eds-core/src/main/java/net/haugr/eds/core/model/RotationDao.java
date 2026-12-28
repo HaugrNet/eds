@@ -33,9 +33,9 @@ import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
 /**
- * <p>The queries of the rotation of a Circle Secret (PLAN.md, Crypto C6): the
- * secrets of a Circle, its Trustees and entries, and its Data Objects by the
- * secret they are encrypted with.</p>
+ * <p>The queries of the rotation of a Circle Secret (RUNTIME.md, "Rotating a
+ * Circle Secret"): the secrets of a Circle, its Trustees and entries, and its
+ * Data Objects by the secret they are encrypted with.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -23,8 +23,8 @@ import java.sql.SQLException;
  * <p>Opens a JDBC Connection of its own, outside the transaction of the
  * request, e.g. a DataSource's {@code getConnection}. A copy of large content
  * reads the source with such a Connection while it writes the target with
- * the request's (PLAN.md, S4), as one Connection can't do both at the
- * same time. The caller closes the Connection.</p>
+ * the request's (RUNTIME.md, "Content in JSON"), as one Connection can't do
+ * both at the same time. The caller closes the Connection.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

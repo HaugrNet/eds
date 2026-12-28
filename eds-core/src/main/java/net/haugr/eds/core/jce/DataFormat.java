@@ -27,9 +27,9 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.exceptions.CryptoException;
 
 /**
- * <p>The storage format of Data Objects (PLAN.md, Crypto §4), format version 1.
- * Every Data Object, small or large, uses this one chunked format, the STREAM
- * construction with AES-256-GCM.</p>
+ * <p>The storage format of Data Objects (DATA.md, "Stored content"), format
+ * version 1. Every Data Object, small or large, uses this one chunked format,
+ * the STREAM construction with AES-256-GCM.</p>
  *
  * <p><b>Header</b> ({@value #HEADER_BYTES} bytes), at the start of the stored
  * value: {@code version (1) | chunk size (4, big-endian) | HKDF salt (32) |
@@ -247,9 +247,10 @@ public final class DataFormat {
     }
 
     /**
-     * The ETag of a stored object (PLAN.md, Streaming): the first 16 bytes of the
-     * SHA-512 of the header's HKDF salt, Base64url, quoted. The salt changes
-     * with every write, so the ETag does too, and only the header is needed.
+     * The ETag of a stored object (DATA.md, "Format, version 1"): the first 16
+     * bytes of the SHA-512 of the header's HKDF salt, Base64url, quoted. The salt
+     * changes with every write, so the ETag does too, and only the header is
+     * needed.
      *
      * @param header Header of the stored object
      * @return Quoted ETag

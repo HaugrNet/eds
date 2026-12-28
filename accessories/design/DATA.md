@@ -127,7 +127,7 @@ At its start the stone does this, in this order, and stays not ready with the re
 | 1 | A PostgreSQL older than 16 is refused. |
 | 2 | If `eds_versions` does not exist in the current schema of the connection, the script is run, in one transaction. On PostgreSQL the advisory lock of the transaction `0x4544535343484D41` is taken first and the table is looked for again. A creation which fails counts as done if the table is there afterwards. |
 | 3 | A version above the known one is refused: start the newer stone, or restore the backup. One below 4 is refused: the database must be made anew. |
-| 4 | An older version from 4 on is upgraded: one transaction for all steps, the same advisory lock, the version read again under it, a new row in `eds_versions` for each step. A failure rolls everything back. |
+| 4 | An older version from 4 on is upgraded: one transaction for all steps, the same advisory lock, the version read again under it, a new row in `eds_versions` (the version and its release) for each step. A failure rolls everything back. |
 | 5 | The names of all tables, constraints and indexes of the script are looked for in the database, ignoring case. If some lack, they are all named in one error. |
 | 6 | An `eds_versions` without a row is refused. |
 
@@ -220,7 +220,7 @@ A library which takes the password of PBKDF2 as characters can't be used here: t
 - The version is 1 to 65,535. The first is 1.
 - Each sealed value and each seal names its version and is opened with the key of that version. What is written uses the current version, or during a replacement the next one (`RUNTIME.md` says from when on).
 - Lookup values don't name a version. They are made with the current one, so Sessions and invitations end with a replacement.
-- A value from the database whose version is newer than all this stone has loaded locks the stone. A value from a client (a download token) with such a version is just wrong: a client must not be able to lock the stone.
+- A value or seal whose version isn't loaded does not open. It locks the stone only if it stands in a row of the database, its version is newer than the current one and is in `eds_masterkey` (not `RETIRED`), and the stone holds no source for a next MasterKey. A version which that table lacks, and any version in a download token or a message between stones, is just a bad value: a client must not be able to lock the stone (`RUNTIME.md`).
 
 What a replacement does to each value under the MasterKey:
 
@@ -257,7 +257,7 @@ The rows of `eds_masterkey` are not sealed, as they are read before a key is the
 - table label `eds_masterkey/state`, and no internal id;
 - fields: `version` (number), `kcv` (text), `kdf_salt` (text, the Base64), `kdf_iterations` (number), `state` (text, `ACTIVE`), and the version which replaced it (number).
 
-It counts only if the row is `ACTIVE`, its version is lower than the current, and the seal names the current version. All else is treated as no seal: the old version is then not loaded, and nothing is locked. In every other row the column is empty, and a value there is ignored.
+It counts only if the row is `ACTIVE`, its version is lower than the current, and the seal names the current version, which is compared before the MAC. All else is treated as no seal: the old version is then not loaded, the failure is counted and logged, and nothing is locked. In every other row the column is empty, and a value there is ignored.
 
 ## Members
 
@@ -331,7 +331,7 @@ It is not stored. It opens one content for one Session (`BEHAVIOUR.md`).
 | Payload | `0x02 \| expiry (8) \| eds_sessions.id (8) \| length (2), <memberId> \| eds_data.key_id (8) \| length (2), ETag with its quotes \| length (4) = 32, object key (32)` |
 | Token | `Base64url(0x02 \| eds_sessions.id (8) \| MK("eds/download\|<dataId>\|<eds_sessions.checksum>", payload))`, the sealed value as raw bytes |
 
-The id outside finds the Session, whose checksum is needed to open the rest. The two ids, the expiry and the ETag inside are compared with what the stone finds.
+The id outside finds the Session, whose checksum is needed to open the rest. Then all of this must hold: the Session id inside equals the one outside, the Session has not ended and is that of the Member inside, the expiry has not come, and the `key_id` and the ETag are those which the content has now.
 
 ## Circles
 
@@ -425,7 +425,7 @@ The last flag and the index show a content which was cut, extended or put in ano
 
 A key is 32 random bytes, given once as Base64url (43 characters). `eds_status_keys.checksum` is the lower-case hex of the SHA-512 over the 32 bytes, not over the text.
 
-The status names the server of the database by a mark which doesn't tell the address: the first 8 bytes, as 16 lower-case hex digits, of the SHA-256 of `eds/status/database|<host:port>`, the host and port being those of the JDBC URL in lower case. It isn't stored.
+The status names the server of the database by a mark which doesn't tell the address: the first 8 bytes, as 16 lower-case hex digits, of the SHA-256 of `eds/status/database|<host:port>`, the host and port as they are written in the JDBC URL, in lower case (without a port there, without one here). It isn't stored.
 
 ## Seals of rows
 
@@ -476,11 +476,14 @@ Not covered:
 | What | Why, or what follows |
 |---|---|
 | `private_key`, `circle_key` | Their AADs bind them to the Member, the Circle and the key |
-| `eds_sessions` | The AADs bind the Member and the expiry |
+| `eds_sessions` | The AADs bind the Member, the expiry and the salt; a writer can put a deleted row back, until it expires |
 | `eds_data`, `eds_data_parts` | The tags of the content decide; the checksum has no key and needs none |
+| `external_key` of `eds_trustees` and `eds_invitations` | Its label binds it to the Circle and the Member, but a writer can delete it or put an older one back |
 | `eds_metadata`: `name`, `name_lower`, `name_key`, `media_type` | A writer can exchange names of files |
 | `settings`, `external_vault`, `recovery_issued`, `invited_by`, `invited_at`, `failed_logins`, `first_failed_at`, `locked_until`, `next_position`, `changed`, `altered`, `added` | They grant nothing |
-| `eds_circle_storage`, `eds_datatypes`, `eds_status_keys`, `eds_versions`, `eds_masterkey` but for `state_seal` | The same; for the data types see below |
+| `eds_status_keys` | A writer can add a key, which reads the status and nothing else |
+| `eds_circle_storage`, `eds_datatypes`, `eds_versions` | They grant nothing; for the data types see below |
+| `eds_masterkey` but for `state_seal` | It is read before a key is there. A changed row keeps the stone locked, or lets a writer unlock it with a key of their own, which opens nothing that exists |
 
 ### The settings and their manifest
 
@@ -491,16 +494,16 @@ A deleted row must not make a setting fall back to its default unseen. So the ro
 
 The row of the manifest also has its own `row_mac`, as every row of the table. It is written anew in every transaction which adds or removes a setting, under the lock of its row; the first setup of the MasterKey writes the first one.
 
-The settings are read before the MasterKey is there. So once it is loaded, at the start or by a request, all rows and the manifest are checked under that lock, and the stone takes its settings from the checked rows, the floor of passphrases included. If one fails, the stone is not ready and lets go of the MasterKey; it never goes on with defaults. They are checked in the same way before each change and each reading anew; a running stone then keeps the settings it has.
+The settings are read before the MasterKey is there. So once it is loaded, at the start or by a request, all rows and the manifest are checked under that lock, and the stone takes its settings from the checked rows, the floor of passphrases included. If one fails, the stone is not ready and lets go of the MasterKey; it never goes on with defaults. What an unlock by request writes for an account before that (the first account, a new passphrase after a recovery) follows the checked rows too, not what was read before the key. They are checked in the same way before each change and each reading anew; a running stone then keeps the settings it has.
 
 ### Checking
 
 - A row is checked whenever it is loaded as a whole, also when it is reached through another row (an entry loads its object, an object its type).
-- A decision which rests on a sealed column must load the row. A query for a column or a count checks nothing. Such queries only count, choose whom to tell, or lock rows.
+- A decision which rests on a sealed column must load the row. A query for a column or a count checks nothing. Such queries only count, choose whom to tell, or lock rows; the rule of the last Trustee and the last Administrator when an account ends, and the sweep of expired invitations, use them too, so a column changed in the database has its effect there.
 - A sealed column is changed only together with its seal.
 - Besides the seal, a load checks two more things: the bounds of a passphrase's cost (see "The passphrase"), and that the data types with the ids 1 to 4 have their fixed names, as the seal of an object binds only the number of its type.
 - A Circle without an `ACTIVE` key fails like a row with a wrong seal.
-- A Trustee is read together with its key rows in one statement. If the retiring key vanished in between, the end of a rotation overtook the reader: the answer is "busy", not a failed seal.
+- A Trustee is read together with its key rows in one statement. If the retiring key vanished in between, the end of a rotation overtook the reader: the answer is busy, "The Circle Secret was rotated at the same moment; try again.", not a failed seal.
 
 What a failing row does:
 
@@ -511,7 +514,7 @@ What a failing row does:
 | The author of an entry which neither secret opens | The entry is shown without an author, so one damaged entry doesn't hide the rest |
 | Everywhere | Counted in the status (`integrityFailures`), and one ERROR line `row seal mismatch table=... key=...` in the log, which names the row, never a value; at most once a minute for a row |
 
-The start checks two more states and stops with `INTEGRITY_ERROR`: accounts exist but none is marked as the Stone Administrator, or the marked one isn't `ADMIN`. And a stone which has Circles but no accounts can't be claimed.
+Two states of the accounts fail in the same way: accounts exist but none is marked as the Stone Administrator, or the marked one isn't `ADMIN`. The start doesn't look for them. A request which must find the marked account does (a list of Members, a change of a role, the end of an account) and answers `INTEGRITY_ERROR`; `POST /masterKey` answers a wrong credential. And a stone which has Circles but no accounts can't be claimed.
 
 ### Sealing anew
 
@@ -600,7 +603,7 @@ The *letter form* is the plain form with these replaced: `4` `@` by a, `8` b, `(
 | `EMPTY` | No bytes. Nothing else is checked. |
 | `TOO_SHORT` | Fewer symbols than the least length, a dense one counting 2. If the secret ends as it begins (the longest proper beginning which is also its end, by plain forms, is 3 symbols or more), that end isn't counted. |
 | `TOO_FEW_DISTINCT` | Fewer than 8 different plain forms, a dense one counting 2 |
-| `BLOCKLISTED` | The letter forms of the whole secret, or of one of its other readings below, are a word. Only looked at for up to 512 symbols. |
+| `BLOCKLISTED` | The letter forms of the whole secret, or of one of its other readings below (the rest without what is left out, each stream alone, the shortened runs), are a word. Only looked at for up to 512 symbols. |
 | `INSUFFICIENT_ENTROPY` | The estimate is below the least bits |
 
 *Words* are those of the blocklist and the context. Each line of the blocklist (not empty, no `#` in front), and each term of the context, gives the letter forms of its visible symbols, without spaces at both ends, and, if a space is left inside, the same without any spaces. Forms of at least 4 symbols are kept from the blocklist, of at least 3 from the context. `W` is the number of different blocklist forms plus that of context forms, at least 2; the shipped list has 145.
@@ -617,7 +620,7 @@ The *letter form* is the plain form with these replaced: `4` `@` by a, `8` b, `(
 | Two sequences taking turns: each symbol is the one two before it plus a constant step of its own, from -2 to 2 | 6 | literals of the first two + 2 log 5 + log n |
 | Run: plain forms which follow each other in one of the runs below, forwards or backwards | 4 | log 1086 + log n + v |
 | Walk: plain forms on keys which touch, on one keyboard, where the steps repeat after p = 1, 2 or 3 | 4 | log 131 + p log 6 + log n + v |
-| Repeat to the side: an earlier part, each key moved by one to the left, or each to the right, on one keyboard | 3 | 1 + log 6 + log i + log n + v |
+| Repeat to the side: a part which begins earlier (the two may overlap), each key moved by one to the left, or each to the right, on one keyboard | 3 | 1 + log 6 + log i + log n + v |
 | Word: the letter forms are a word | the word | log W + v, + 1 if a letter form in it differs from the plain form |
 | Word of the blocklist backwards | the word | the same + 1; the context isn't read backwards |
 
@@ -646,7 +649,7 @@ aoeuidhtns qjkxbmwvz qwfpgjluy arstdhneio абвгдеёжзийклмнопрс
 いろはにほへとちりぬるをわかよたれそつねならむうゐのおくやまけふこえてあさきゆめみしゑひもせす
 ```
 
-**Keyboards** (131 keys). Each row lies half a key to the right of the one above it, so a key touches six: left, right, above, above right, below left, below; in rows and columns (0,-1), (0,1), (-1,0), (-1,1), (1,-1), (1,0). A symbol of `!@#$%^&*()_+{}|:"<>?` is first replaced by the one at the same place of `1234567890-=[]\;',./`, on every keyboard. A symbol on no key ends a walk.
+**Keyboards** (131 keys). Each row lies half a key to the right of the one above it, so a key touches six: left, right, above, above right, below left, below; in rows and columns (0,-1), (0,1), (-1,0), (-1,1), (1,-1), (1,0). A symbol of `!@#$%^&*()_+{}|:"<>?` is first replaced by the one at the same place of `1234567890-=[]\;',./`, on every keyboard. A symbol on no key ends a walk, and a repeat to the side. The keys are the symbols as they stand here, not their plain forms: `ü` in a secret has the plain form `u` and is on the key `u`, and nothing reaches the key `ü`.
 
 ```
 1234567890-= qwertyuiop[] asdfghjkl;' zxcvbnm,./

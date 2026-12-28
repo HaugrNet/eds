@@ -110,7 +110,7 @@ public final class Constants {
     /** Names starting with this prefix are hidden: listings skip them, unless asked for. A data request which gives such a name is refused: the stone makes them itself. */
     public static final String HIDDEN_PREFIX = ".";
 
-    /** Thumbnail TypeName, the Data Type of the thumbnail of a Data Object (PLAN.md, L5). */
+    /** Thumbnail TypeName, the Data Type of the thumbnail of a Data Object (BEHAVIOUR.md, "Data"). */
     public static final String THUMBNAIL_TYPENAME = "thumbnail";
 
     /** Name prefix of a thumbnail, followed by the ID of its Data Object; hidden. */
@@ -364,7 +364,7 @@ public final class Constants {
     /** Field :: Present, the Members who are present in a Circle. */
     public static final String FIELD_PRESENT = "present";
 
-    /** Max length of a signal (FEATURES.md). */
+    /** Max length of a signal (RUNTIME.md, "The socket"). */
     public static final int MAX_SIGNAL_LENGTH = 32768;
     /**
      * The longest content, Base64-encoded, which an announcement of an entry carries, and the answer of the resource
@@ -459,7 +459,7 @@ public final class Constants {
     public static final String FIELD_ADDED = "added";
     /** Field :: Changed. */
     public static final String FIELD_CHANGED = "changed";
-    /** Field :: When the current Circle Secret was made (PLAN.md, Crypto C6). */
+    /** Field :: When the current Circle Secret was made (RUNTIME.md, "Rotating a Circle Secret"). */
     public static final String FIELD_SECRET_ROTATED = "secretRotated";
     /** Field :: When the Circle Secret is to be rotated next. */
     public static final String FIELD_ROTATION_DUE = "rotationDue";
@@ -509,7 +509,7 @@ public final class Constants {
     // General requests from the Management Interface
     /** REST endpoint for the Version Service. */
     public static final String REST_VERSION = "/version";
-    /** Path of the OpenAPI specification (PLAN.md, L2). */
+    /** Path of the OpenAPI specification (BEHAVIOUR.md, "Rules of the contract"). */
     public static final String REST_SPECIFICATION = "/openapi.json";
     /** REST endpoint for the Settings Service. */
     public static final String REST_SETTINGS = "/settings";
@@ -605,13 +605,13 @@ public final class Constants {
     public static final String PATH_DATA_ID = "dataId";
     /** REST resource for the content of a Data Object (upload and download). */
     public static final String REST_DATA_CONTENT = "/{" + PATH_DATA_ID + "}/content";
-    /** REST resource for a download token of a Data Object (PLAN.md, L5). */
+    /** REST resource for a download token of a Data Object (BEHAVIOUR.md, "Sessions and download tokens"). */
     public static final String REST_DATA_TOKEN = "/{" + PATH_DATA_ID + "}/token";
-    /** REST resource for the thumbnail of a Data Object (PLAN.md, L5). */
+    /** REST resource for the thumbnail of a Data Object (BEHAVIOUR.md, "Data"). */
     public static final String REST_DATA_THUMBNAIL = "/{" + PATH_DATA_ID + "}/thumbnail";
     /** Query parameter with a download token, for clients that can't send headers. */
     public static final String QUERY_TOKEN = "token";
-    /** WebSocket endpoint of the stone (FEATURES.md): the features of the Circles, and what changes in them. */
+    /** WebSocket endpoint of the stone (RUNTIME.md, "The socket"): the features of the Circles, and what changes in them. */
     public static final String WS_SOCKET = REST_API + "/socket";
 
     // =========================================================================

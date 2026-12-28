@@ -153,7 +153,15 @@ The account key of a chamber is kept in the browser and can't be exported from i
 
 ## The baseline of the crypto
 
-AES-256, SHA-384/512, P-384 and ML-KEM-1024, one baseline which meets BSI TR-02102, ANSSI and NSA CNSA 2.0 at once (`DATA.md`, "The keys").
+AES-256, SHA-384/512, P-384 and ML-KEM-1024 (`DATA.md`, "The keys"). The strengths are chosen so that the advice of BSI (TR-02102), ANSSI, the EU (Agreed Cryptographic Mechanisms) and the US agencies (NIST, NSA) agrees with them. EDS falls short of that advice in these points:
+
+| Point | The advice | EDS |
+|---|---|---|
+| Passphrases | BSI: Argon2id. ANSSI: a function which needs much memory, PBKDF2 where that is difficult. EU: Argon2id recommended, PBKDF2 admissible. NIST: PBKDF2 is approved. | PBKDF2-HMAC-SHA512, for the reason below |
+| Login | All: a second factor where much is at stake | the passphrase alone |
+| Keys of a chamber | BSI: P-384 alone until the end of 2031, earlier for very high needs. EU and ANSSI: together with a post-quantum algorithm where a later quantum computer matters. | P-384 alone; rooms have the hybrid |
+| TLS groups | BSI and NSA: hybrids with P-256 or P-384, or ML-KEM-1024 | the same first, and `X25519MLKEM768` too, as browsers need it |
+| Wrong passphrases | NIST: a login is disabled after 100 in a row at most | delays; the lock is off by default, as a stranger could lock people out |
 
 | Rule | Reason |
 |---|---|
@@ -466,14 +474,14 @@ Operators, backups and database users read and write the database besides the st
 | The due date of a rotation is sealed. | Nulling it would keep the secret a removed Member knows. |
 | The author of an entry is sealed twice: with the Circle Secret, bound to the entry, and by the row. | Every Member has the Circle Secret and could seal any author; the MasterKey, which they don't have, stops that. |
 
-**A failing row costs availability, by design.** It lasts until the row is repaired with SQL or a start in the reseal mode; no request can remove the row. The log names it, the status counts it.
+**A failing row costs availability, by design.** It lasts until the row is repaired with SQL or by a start in the reseal mode; no request repairs it. The log names it, the status counts it.
 
 | Failing row | Who is hit | What fails with `INTEGRITY_ERROR` | What still works |
 |---|---|---|---|
-| A Circle, or a key row its Trustees use | Each of its Trustees | The login, and every request which names no Circle, as it reads all of the Member's: logout, a new passphrase, the lists of Members and Circles, a new Circle, AUTH of the socket, any Data Object by its ID alone, upload and download, also in other Circles | With a Session: requests which name another Circle (its entries, Trustees, folders). For a Stone Administrator who is a Trustee there also the settings, Data Types, the status and the MasterKey |
+| A Circle, or a key row its Trustees use | Each of its Trustees | The login, and every request which names no Circle, as it reads all of the Member's: logout, a new passphrase, the lists of Members and Circles, a new Circle, AUTH of the socket, any Data Object by its ID alone, upload and download, also in other Circles | Requests which name another Circle (its entries, Trustees, folders), with a Session from before or the passphrase. For a Stone Administrator who is a Trustee there also the settings, Data Types, the status and the MasterKey |
 | The same, or a key row somebody put in | Whoever lists all Circles: administrators, the Stone Administrator, everybody with `eds.show.all.circles` | The list | Everything else, if they aren't a Trustee there |
 | A Circle | Whoever would change it, the Stone Administrator included | Renaming, rotating and deleting it, and removing a Trustee, as each loads the row | |
-| A Member | Everybody | The list of Members | Everything else, but for that Member, who can't log in |
+| A Member | Everybody | The list of Members, and the lists of Trustees of that Member's Circles | The rest, but for that Member, who can't log in |
 | The Stone Administrator, or their mark | Everybody | Every answer about Members, changes of roles, deleting an account, an unlock by request | Logins, content |
 | A Data Object | The Trustees of its Circle | The object, the listing of its folder, and deleting it | It goes with its Circle |
 

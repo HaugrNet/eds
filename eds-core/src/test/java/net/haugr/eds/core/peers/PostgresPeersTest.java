@@ -59,14 +59,14 @@ import org.postgresql.PGConnection;
 import org.postgresql.ds.PGSimpleDataSource;
 
 /**
- * Two stones on one PostgreSQL database (PLAN.md, Several stones on one
- * database): what one says reaches the other over {@code NOTIFY}, a long
- * message too, and a listening connection which the database ends is made
- * again, with the gap told, and the channel works afterwards. A network which
- * is cut without a reset, with a proxy which keeps the sockets and drops what
- * comes, is found within the time limit: the channel is made again with a gap,
- * and a text said during the cut is sent on a fresh connection. It runs only
- * with a PostgreSQL test database ({@link StoreTestDatabases}).
+ * Two stones on one PostgreSQL database (RUNTIME.md, "The channel"): what one
+ * says reaches the other over {@code NOTIFY}, a long message too, and a
+ * listening connection which the database ends is made again, with the gap
+ * told, and the channel works afterwards. A network which is cut without a
+ * reset, with a proxy which keeps the sockets and drops what comes, is found
+ * within the time limit: the channel is made again with a gap, and a text said
+ * during the cut is sent on a fresh connection. It runs only with a PostgreSQL
+ * test database ({@link StoreTestDatabases}).
  *
  * @author Kim Jensen
  * @since EDS 2.0

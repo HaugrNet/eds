@@ -130,13 +130,14 @@ final class SanityDigestTest extends DatabaseSetup {
 
     /** The entity manager, but its connection fails at the read of a part of the content. */
     private EntityManager withFailingPartReads() {
-        final Session session = entityManager.unwrap(Session.class);
-        final Session failing = proxy(Session.class, session, arguments -> {
+        return proxy(EntityManager.class, entityManager, arguments -> withFailingPartReads(entityManager.unwrap(Session.class)), "unwrap");
+    }
+
+    private static Session withFailingPartReads(final Session session) {
+        return proxy(Session.class, session, arguments -> {
             final ReturningWork<?> work = (ReturningWork<?>) arguments[0];
             return session.doReturningWork(connection -> work.execute(failingPartReads(connection)));
         }, "doReturningWork");
-
-        return proxy(EntityManager.class, entityManager, arguments -> failing, "unwrap");
     }
 
     private interface Answer {

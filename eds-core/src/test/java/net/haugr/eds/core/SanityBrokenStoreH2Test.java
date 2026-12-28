@@ -40,16 +40,16 @@ public final class SanityBrokenStoreH2Test extends AbstractSanityBrokenStoreTest
     }
 
     @Override
-    protected void breakTheLast(final long id) throws SQLException {
-        execute("CREATE ALIAS IF NOT EXISTS broken_part FOR '" + SanityBrokenStoreH2Test.class.getName() + ".brokenPart'");
-        execute("ALTER TABLE eds_data_parts RENAME TO sound_parts");
-        execute("CREATE VIEW eds_data_parts AS SELECT data_id, part_offset, part_length, CASE WHEN data_id = " + id + " THEN broken_part() ELSE part END AS part FROM sound_parts");
+    protected void breakTheLast() throws SQLException {
+        execute(SanitySql.H2_BROKEN_PART);
+        execute(SanitySql.H2_HIDE_PARTS);
+        execute(SanitySql.H2_VIEW_WITH_BROKEN_PARTS);
     }
 
     @Override
     protected void mend() throws SQLException {
-        execute("DROP VIEW eds_data_parts");
-        execute("ALTER TABLE sound_parts RENAME TO eds_data_parts");
+        execute(SanitySql.H2_DROP_VIEW);
+        execute(SanitySql.H2_SHOW_PARTS);
     }
 
     @Override

@@ -18,7 +18,6 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
@@ -26,6 +25,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import org.junit.jupiter.api.AfterAll;
@@ -47,7 +47,6 @@ import org.junit.jupiter.api.BeforeAll;
 final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest {
 
     private static final String LOGIN = "eds_it";
-    private static final int PAGE_SIZE = 8192;
 
     private static final String SESSIONS = "eds-damaged-page";
 
@@ -56,8 +55,8 @@ final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest 
 
     @BeforeAll
     static void openDatabase() throws SQLException, IOException, InterruptedException {
-        final String shared = StoreTestDatabases.postgresqlUrl();
-        assumeTrue((shared != null) && !Boolean.parseBoolean(System.getenv("EDS_IT_PG_SKIP")), "No PostgreSQL container is to be started");
+        final String shared = Objects.requireNonNullElse(StoreTestDatabases.postgresqlUrl(), "");
+        assumeTrue(!shared.isBlank() && !Boolean.parseBoolean(System.getenv("EDS_IT_PG_SKIP")), "No PostgreSQL container is to be started");
         port = URI.create(shared.replaceFirst("^jdbc:", "")).getPort() + 1;
         assertEquals(0, container("start"));
         open(LockDatabase.postgresql(url(), SESSIONS));
@@ -105,20 +104,15 @@ final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest 
 
     /** The last page of the index holds the pieces of the value which was written last, and of no other one. */
     @Override
-    protected void breakTheLast(final long id) throws SQLException {
-        final String index = text("SELECT i.indexrelid::regclass::text FROM pg_class c JOIN pg_index i ON i.indrelid = c.reltoastrelid WHERE c.oid = 'eds_data_parts'::regclass");
-        final long pages = count("SELECT pg_relation_size('" + index + "') / " + PAGE_SIZE);
-        assertTrue(pages > 4, "the index has pages of its own for the last value: " + pages);
-        final String file = text("SELECT current_setting('data_directory') || '/' || pg_relation_filepath('" + index + "')");
-
-        execute("CHECKPOINT");
-        execute("COPY (SELECT 1) TO PROGRAM 'cat > /dev/null; head -c " + PAGE_SIZE + " /dev/zero | tr \"\\000\" \"\\377\" | dd of=" + file + " bs=" + PAGE_SIZE + " seek=" + (pages - 1) + " conv=notrunc'");
+    protected void breakTheLast() throws SQLException {
+        execute(SanitySql.POSTGRESQL_CHECKPOINT);
+        execute(SanitySql.POSTGRESQL_DAMAGE_LAST_PAGE);
         restart();
     }
 
     @Override
     protected void mend() throws SQLException {
-        execute("REINDEX TABLE eds_data_parts");
+        execute(SanitySql.POSTGRESQL_REINDEX_PARTS);
     }
 
     @Override

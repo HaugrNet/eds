@@ -66,7 +66,7 @@ abstract class AbstractSanityBrokenStoreTest {
 
     @BeforeEach
     void open() throws SQLException {
-        execute("DELETE FROM eds_data");
+        execute(SanitySql.DELETE_ALL_DATA);
         connect();
         bean.sanitize();
         assertEquals(0, SanityReport.current().failedTotal());
@@ -88,7 +88,7 @@ abstract class AbstractSanityBrokenStoreTest {
     protected abstract String lockTimeout();
 
     /** Makes the content of one Data Object, the last which was added, unreadable. The database may be another one after it ({@link #use}), and nothing is connected to it here. */
-    protected abstract void breakTheLast(long id) throws SQLException;
+    protected abstract void breakTheLast() throws SQLException;
 
     /** Mends it as RUNNING.md says. */
     protected abstract void mend() throws SQLException;
@@ -100,7 +100,7 @@ abstract class AbstractSanityBrokenStoreTest {
     void testContentWhichCannotBeReadRaisesTheAlarmUntilItIsMended() throws SQLException {
         final List<Long> ids = List.of(add(1), add(2), add(3));
         entityManager.close();
-        breakTheLast(ids.getLast());
+        breakTheLast();
         connect();
 
         // A read which fails is no verdict, such as a gap: nothing is marked.
@@ -117,7 +117,7 @@ abstract class AbstractSanityBrokenStoreTest {
         assertEquals(1, SanityReport.current().uncheckable());
         assertEquals(2, SanityReport.current().run().checked(), "the others are checked");
         assertEquals(0, SanityReport.current().failedTotal());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_data WHERE sanity_status = 'OK' AND sanity_checked < TIMESTAMP '2002-01-01 00:00:00' AND id = " + ids.getLast()));
+        assertEquals(1, count(SanitySql.COUNT_STILL_DUE, broken));
 
         mend();
         bean.sanitize();
@@ -125,7 +125,7 @@ abstract class AbstractSanityBrokenStoreTest {
         assertEquals(0, SanityReport.current().uncheckable());
         assertEquals(1, SanityReport.current().run().checked());
         assertEquals(0, SanityReport.current().failedTotal());
-        assertEquals(3, count("SELECT COUNT(*) FROM eds_data WHERE sanity_status = 'OK' AND sanity_checked > TIMESTAMP '2002-01-01 00:00:00'"));
+        assertEquals(3, count(SanitySql.COUNT_CHECKED));
     }
 
     /** A damaged index can also leave parts out without an error: the check can't tell that from a gap, so what it marked is checked again. */
@@ -133,29 +133,30 @@ abstract class AbstractSanityBrokenStoreTest {
     void testWhatWasMarkedIsCheckedAgainAfterTheStatementOfTheManual() throws SQLException, IOException {
         final long mended = add(1);
         final long damaged = add(2);
-        execute("CREATE TABLE kept_part AS SELECT * FROM eds_data_parts WHERE part_offset = 0 AND data_id = " + mended);
-        execute("DELETE FROM eds_data_parts WHERE part_offset = 0");
+        execute(SanitySql.KEEP_FIRST_PARTS);
+        execute(SanitySql.DELETE_FIRST_PARTS);
         bean.sanitize();
         assertEquals(2, SanityReport.current().failedTotal());
 
-        execute("INSERT INTO eds_data_parts SELECT * FROM kept_part");
-        execute("DROP TABLE kept_part");
+        execute(SanitySql.PUT_FIRST_PART_BACK, mended);
+        execute(SanitySql.DROP_KEPT_PARTS);
         bean.sanitize();
         assertEquals(2, SanityReport.current().failedTotal(), "a run doesn't look at what is marked");
 
-        execute(statementOfTheManual());
+        assertEquals(SanitySql.CHECK_FAILED_AGAIN.text() + ";", statementOfTheManual());
+        execute(SanitySql.CHECK_FAILED_AGAIN);
         bean.sanitize();
 
         assertEquals(1, SanityReport.current().failedTotal());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_data WHERE sanity_status = 'OK' AND id = " + mended));
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_data WHERE sanity_status = 'FAILED' AND id = " + damaged));
+        assertEquals(1, count(SanitySql.COUNT_OK, mended));
+        assertEquals(1, count(SanitySql.COUNT_FAILED, damaged));
     }
 
     private static String statementOfTheManual() throws IOException {
         try (Stream<String> lines = Files.lines(Path.of("..", "RUNNING.md"))) {
             final List<String> found = lines.map(String::trim).filter(line -> line.startsWith("UPDATE eds_data SET sanity_status = 'OK'")).toList();
             assertEquals(1, found.size());
-            return found.getFirst().replace(";", "");
+            return found.getFirst();
         }
     }
 
@@ -173,22 +174,27 @@ abstract class AbstractSanityBrokenStoreTest {
         }
     }
 
-    protected static void execute(final String sql) throws SQLException {
-        try (Connection connection = database.dataSource().getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.execute();
+    protected static void execute(final SanitySql statement, final long... ids) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection(); PreparedStatement prepared = connection.prepareStatement(statement.text())) {
+            setIds(prepared, ids);
+            prepared.execute();
         }
     }
 
-    protected static long count(final String sql) throws SQLException {
-        return Long.parseLong(text(sql));
+    private static long count(final SanitySql statement, final long... ids) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection(); PreparedStatement prepared = connection.prepareStatement(statement.text())) {
+            setIds(prepared, ids);
+            try (ResultSet result = prepared.executeQuery()) {
+                final boolean row = result.next();
+                assertTrue(row);
+                return result.getLong(1);
+            }
+        }
     }
 
-    protected static String text(final String sql) throws SQLException {
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet result = statement.executeQuery()) {
-            assertTrue(result.next());
-            return result.getString(1);
+    private static void setIds(final PreparedStatement prepared, final long... ids) throws SQLException {
+        for (int i = 0; i < ids.length; i++) {
+            prepared.setLong(i + 1, ids[i]);
         }
     }
 }

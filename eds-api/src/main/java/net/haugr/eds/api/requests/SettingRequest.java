@@ -21,13 +21,13 @@ import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
  * <p>This request Object may only be used by the Stone Administrator to alter
- * or add/delete custom settings. Standard settings cannot be deleted.</p>
+ * settings, or add/delete custom settings. Standard settings cannot be deleted.
+ * With an empty map, every administrator reads the settings.</p>
  *
  * <p>The Settings field is mandatory but can be left empty.</p>
  *
@@ -41,14 +41,10 @@ import java.util.Map;
 @Schema(description = "Request to read or change settings. An empty map only reads them (every administrator); a map with settings changes them (Stone Administrator only).")
 public final class SettingRequest extends Authentication {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
-
     /** The Map of Settings. */
     @Schema(description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "
             + "not as the stone remembers them. A value equal to the stored one changes nothing; an empty value deletes a custom setting, and one which is not there changes nothing; "
-            + "standard settings can't be deleted.")
+            + "standard settings can't be deleted. Without the map the settings are only read.")
     @JsonbProperty(value = Constants.FIELD_SETTINGS)
     @JsonbNillable
     private HashMap<String, String> settings = HashMap.newHashMap(0);

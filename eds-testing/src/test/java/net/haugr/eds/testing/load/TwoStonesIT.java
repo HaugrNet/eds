@@ -55,16 +55,16 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Two stones on one PostgreSQL database (PLAN.md, Several stones on one
- * database), as processes, with the same MasterKey: what happens through one
- * reaches the connections of the socket of the other, a rotation which one
- * has isn't started by the other, a setting changed on one is seen on the
- * other, a Session made on one is good on the other, and a listening
- * connection which the database ends is made again. It needs PostgreSQL:
- * {@code mvn -Pit verify} gives it ({@code EDS_DB_URL}); without, the test is
- * skipped. The stones use a database of their own, made for the test on the
- * same server (its user must be allowed to create one) and dropped after it,
- * so they start on an empty one.</p>
+ * <p>Two stones on one PostgreSQL database (RUNTIME.md, "Several stones on one
+ * database"), as processes, with the same MasterKey: what happens through one
+ * reaches the connections of the socket of the other, a rotation which one has
+ * isn't started by the other, a setting changed on one is seen on the other, a
+ * Session made on one is good on the other, and a listening connection which
+ * the database ends is made again. It needs PostgreSQL: {@code mvn -Pit verify}
+ * gives it ({@code EDS_DB_URL}); without, the test is skipped. The stones use a
+ * database of their own, made for the test on the same server (its user must be
+ * allowed to create one) and dropped after it, so they start on an empty
+ * one.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

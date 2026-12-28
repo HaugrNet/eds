@@ -32,8 +32,8 @@ import net.haugr.eds.core.jce.DataStreams;
 import net.haugr.eds.core.model.EncryptedDataStore;
 
 /**
- * <p>Streams a prepared download (PLAN.md, S3) from the database to the
- * client: batched reads, chunk by chunk decryption, and trimming to the
+ * <p>Streams a prepared download (RUNTIME.md, "Download") from the database to
+ * the client: batched reads, chunk by chunk decryption, and trimming to the
  * range. A chunk is never written before its tag has been verified.</p>
  *
  * <p>On PostgreSQL the transaction is set to {@code REPEATABLE READ READ

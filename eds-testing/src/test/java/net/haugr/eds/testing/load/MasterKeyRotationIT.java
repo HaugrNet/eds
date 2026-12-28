@@ -70,8 +70,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The replacement of the MasterKey (PLAN.md, Replacing the MasterKey) with two
- * stones on one PostgreSQL database, as processes: the job runs on one of them
+ * <p>The replacement of the MasterKey (RUNTIME.md, "Replacing the MasterKey") with
+ * two stones on one PostgreSQL database, as processes: the job runs on one of them
  * while requests, writes and logins go on through both, the new MasterKey takes
  * over, and every stored value opens with it. A stone which only has the old
  * source locks itself, and one which is started with the old source alone after the

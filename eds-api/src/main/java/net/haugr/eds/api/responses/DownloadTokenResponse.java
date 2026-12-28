@@ -19,7 +19,6 @@ package net.haugr.eds.api.responses;
 import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.time.LocalDateTime;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -27,9 +26,9 @@ import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>A download token for the content of one Data Object (PLAN.md, L5),
- * for clients that can't send an Authorization header, like the media
- * elements of a browser.</p>
+ * <p>A download token for the content of one Data Object (BEHAVIOUR.md,
+ * "Sessions and download tokens"), for clients that can't send an Authorization
+ * header, like the media elements of a browser.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -37,10 +36,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @JsonbPropertyOrder({ Constants.FIELD_TOKEN, Constants.FIELD_EXPIRES })
 @Schema(description = "A download token for the content of one Data Object.")
 public final class DownloadTokenResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     @Schema(description = "The token, URL-safe; append it as ?token= to GET or HEAD /data/{dataId}/content of this Data Object. "
             + "It reads only this content, and ends at its expiry, when the Session ends, or when the MasterKey changes.",
@@ -52,9 +47,6 @@ public final class DownloadTokenResponse extends EDSResponse {
             type = SchemaType.STRING, format = "local-date-time", examples = { "2026-11-07T15:30:00" })
     @JsonbProperty(Constants.FIELD_EXPIRES)
     @JsonbDateFormat
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime expires = null;
 
     /**

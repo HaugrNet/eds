@@ -24,7 +24,6 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -41,19 +40,20 @@ import java.util.Map;
  *
  * <p>Action <b>CREATE</b>; request requires a name for the Circle, which must
  * be unique, have a length between 1 &amp; 75 characters. If a Member Id is
- * also provided, then this will be the initial Circle Administrator. If no
- * Member Id has been provided, then the requesting Member will be the initial
- * Circle Administrator. It is also possible to set the Circle Key, which is
- * an external Key, shared by the members of the Circle, it will be stored
- * internally encrypted, but not used.</p>
+ * also provided by the Stone Administrator, then this will be the initial
+ * Circle Administrator. Otherwise, the requesting Member will be the initial
+ * Circle Administrator. A chamber needs the Circle Key, which is an external
+ * Key, shared by the members of the Circle, it will be stored internally
+ * encrypted, but not used. A room takes none.</p>
  *
  * <p>Action <b>UPDATE</b>; request requires the Circle Id, and optionally a
  * new, unique, name for the Circle, with a length between 1 &amp; 75
- * characters. It is also possible to update the (external) Circle Key, which
- * means that the existing Circle Key will be replaced.</p>
+ * characters. The (external) Circle Key is not changed this way, but together
+ * with the secrets of the Trustees.</p>
  *
  * <p>Action <b>DELETE</b>; request requires a Circle Id, and may be performed
- * by anyone who has Administrative right in the Circle.</p>
+ * by anyone who has Administrative right in the Circle, and by the Stone
+ * Administrator.</p>
  *
  * <p>For more details, please see the 'processCircle' request in the Management
  * interface: {@link Management#processCircle(ProcessCircleRequest)}</p>
@@ -73,9 +73,6 @@ import java.util.Map;
 @Schema(description = "Request to create, update or delete a Circle. Which fields are used depends on the endpoint.")
 public final class ProcessCircleRequest extends Authentication implements CircleIdRequest, ActionRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     private static final String CHARACTERS = " characters.";
 
     /** The Action. */
@@ -106,7 +103,8 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     private String avatar = null;
 
     /** The MemberId. */
-    @Schema(description = "When creating: ID of the Member who becomes the Circle's first administrator.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "When creating, and only for the Stone Administrator: ID of the Member who becomes the Circle's first administrator (another Member only for a "
+            + "room). Ignored if anybody else gives it.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_MEMBER_ID)
     @JsonbNillable
     private String memberId = null;

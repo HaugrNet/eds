@@ -19,8 +19,6 @@ package net.haugr.eds.api.dtos;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -36,11 +34,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_MEMBER_ID,
         Constants.FIELD_SECRET })
 @Schema(description = "The secret of one Trustee of a Circle, for a request which sets several at once.")
-public final class TrusteeSecret implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class TrusteeSecret {
 
     /** MemberId. */
     @Schema(description = "ID of the Member, who must be a Trustee of the Circle.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
@@ -50,7 +44,7 @@ public final class TrusteeSecret implements Serializable {
 
     /** Secret. */
     @Schema(description = "The Trustee's secret: text which EDS stores without looking inside, e.g. "
-            + "a key of the Circle wrapped for this Member by a client. An empty value removes it.",
+            + "a key of the Circle wrapped for this Member by a client. An entry without it is refused; an empty value removes the secret.",
             maxLength = Constants.MAX_SECRET_LENGTH)
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbNillable

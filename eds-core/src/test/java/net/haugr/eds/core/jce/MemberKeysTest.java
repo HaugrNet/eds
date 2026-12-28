@@ -33,7 +33,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>Tests for the Member keys (ML-KEM-1024 + P-384), their double wrapped
- * storage, and the hybrid KEM (PLAN.md, Crypto §2 and §3).</p>
+ * storage, and the hybrid KEM (DATA.md, "Stored values of a Member" and
+ * "Wrapping to a Member").</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -111,8 +112,8 @@ final class MemberKeysTest extends DatabaseSetup {
 
     /**
      * A copy of the database without the MasterKey can't be used to test a
-     * password guess (PLAN.md, Crypto §2): even with the correct passphrase and
-     * the salt, the stored private keys can't be opened, as the outer layer
+     * password guess (DATA.md, "The keys"): even with the correct passphrase
+     * and the salt, the stored private keys can't be opened, as the outer layer
      * is the MasterKey.
      */
     @Test

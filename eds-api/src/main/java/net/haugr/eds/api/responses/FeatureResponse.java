@@ -19,7 +19,6 @@ package net.haugr.eds.api.responses;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,10 +37,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_FEATURES })
 @Schema(description = "The features which the stone offers.")
 public final class FeatureResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The features. */
     @Schema(description = "The features.")

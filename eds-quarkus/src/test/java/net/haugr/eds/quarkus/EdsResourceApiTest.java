@@ -40,7 +40,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The ID-based resource API over HTTP (PLAN.md, L1): session
+ * <p>The ID-based resource API over HTTP (BEHAVIOUR.md, "Two styles of request"): session
  * authentication with the Authorization header, IDs in the path, and the
  * HTTP status of the Return Code.</p>
  *
@@ -469,7 +469,7 @@ final class EdsResourceApiTest {
 
     /**
      * The served specification is the checked-in contract, byte for byte
-     * (PLAN.md, L2), without authentication.
+     * (BEHAVIOUR.md, "Rules of the contract"), without authentication.
      */
     @Test
     void testSpecificationIsTheContract() throws IOException {

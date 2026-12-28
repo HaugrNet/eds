@@ -59,14 +59,14 @@ import org.postgresql.PGConnection;
 import org.postgresql.ds.PGSimpleDataSource;
 
 /**
- * Two stones on one PostgreSQL database (PLAN.md, Several stones on one
- * database): what one says reaches the other over {@code NOTIFY}, a long
- * message too, and a listening connection which the database ends is made
- * again, with the gap told, and the channel works afterwards. A network which
- * is cut without a reset, with a proxy which keeps the sockets and drops what
- * comes, is found within the time limit: the channel is made again with a gap,
- * and a text said during the cut is sent on a fresh connection. It runs only
- * with a PostgreSQL test database ({@link StoreTestDatabases}).
+ * Two stones on one PostgreSQL database (RUNTIME.md, "The channel"): what one
+ * says reaches the other over {@code NOTIFY}, a long message too, and a
+ * listening connection which the database ends is made again, with the gap
+ * told, and the channel works afterwards. A network which is cut without a
+ * reset, with a proxy which keeps the sockets and drops what comes, is found
+ * within the time limit: the channel is made again with a gap, and a text said
+ * during the cut is sent on a fresh connection. It runs only with a PostgreSQL
+ * test database ({@link StoreTestDatabases}).
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -117,6 +117,8 @@ final class PostgresPeersTest {
             final String long_ = "z".repeat(Peers.PIECE * 3);
             assertTrue(one.publish(NOTE, long_));
             assertEquals(long_, heard.poll(WAIT_SECONDS, TimeUnit.SECONDS).body());
+
+            assertFalse(two.alone());
 
             // The database ends the listening connection of the second stone.
             final int backend = second.listeningConnection().unwrap(PGConnection.class).getBackendPID();
@@ -211,6 +213,7 @@ final class PostgresPeersTest {
             terminate(database, channel.listeningConnection().unwrap(PGConnection.class).getBackendPID());
 
             assertTrue(gap.await(WAIT_SECONDS, TimeUnit.SECONDS), "the channel is made again");
+            assertTrue(peers.alone(), "a stone which hears only itself is alone, also after a break");
             assertEquals(0, pool.deadHandedOut.get(), "the connection which the database ended was not given out again");
         } finally {
             pool.closeFree();

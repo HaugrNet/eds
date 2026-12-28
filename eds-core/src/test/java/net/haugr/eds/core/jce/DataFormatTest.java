@@ -39,9 +39,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the Data Object format (PLAN.md, Crypto §4), including the published
- * test vectors in {@code test-vectors/data-format-v1.properties}, which were
- * computed independently from the specification.</p>
+ * <p>Tests for the Data Object format (DATA.md, "Format, version 1"), including the
+ * published test vectors in {@code test-vectors/data-format-v1.properties}, which
+ * were computed independently from the specification.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

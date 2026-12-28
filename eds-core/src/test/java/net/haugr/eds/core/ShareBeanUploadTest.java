@@ -65,7 +65,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * <p>Tests for the streamed content upload (PLAN.md, S2), via the
+ * <p>Tests for the streamed content upload (RUNTIME.md, "Upload"), via the
  * ShareBean. The HTTP layer is tested in eds-quarkus.</p>
  *
  * @author Kim Jensen

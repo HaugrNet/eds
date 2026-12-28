@@ -84,7 +84,7 @@ public final class Crypto {
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
     private static final int DERIVED_KEY_BYTES = 32;
     // Counts the PBKDF2 derivations, so tests can prove that requests with a
-    // Session don't run PBKDF2 (PLAN.md, Crypto §2).
+    // Session don't run PBKDF2 (DATA.md, "The keys").
     private static final LongAdder PASSWORD_KEY_DERIVATIONS = new LongAdder();
     // The same, for the calling thread, as the tests of one JVM run beside
     // each other (an unknown name derives a key too).
@@ -206,6 +206,22 @@ public final class Crypto {
         } finally {
             Arrays.fill(decoded.array(), (char) 0);
         }
+    }
+
+    /**
+     * Tells if a passphrase has a code point which the Unicode version of this runtime doesn't assign. The normal form of an
+     * assigned one never changes, but a later version may give this one a form, and the same passphrase then derives another
+     * key. A secret which is no UTF-8 is not normalised, so it has none. The secret is not changed, the copy made here is wiped.
+     *
+     * @param secret The secret, not null
+     * @return True if one of its code points is not assigned
+     */
+    public static boolean hasUnassignedCharacter(final byte[] secret) {
+        final CharBuffer decoded = CharBuffer.allocate(secret.length);
+        final boolean unassigned = decodeUtf8(secret, decoded) && !decoded.flip().codePoints().allMatch(Character::isDefined);
+        Arrays.fill(decoded.array(), (char) 0);
+
+        return unassigned;
     }
 
     /**
@@ -529,10 +545,10 @@ public final class Crypto {
     // =========================================================================
 
     /**
-     * <p>Protects the Member's private keys with two layers (PLAN.md, Crypto §2):
-     * the inner layer with the given key (password key or session key), the
-     * outer layer with the MasterKey. Without the MasterKey, a copy of the
-     * database gives nothing to test password guesses against.</p>
+     * <p>Protects the Member's private keys with two layers (DATA.md, "Stored
+     * values of a Member"): the inner layer with the given key (password key or
+     * session key), the outer layer with the MasterKey. Without the MasterKey, a
+     * copy of the database gives nothing to test password guesses against.</p>
      *
      * @param innerKey Password or Session Key
      * @param innerAad AAD of the inner layer
@@ -606,7 +622,7 @@ public final class Crypto {
 
     /**
      * Derives a key from a high-entropy secret with HKDF-SHA512, e.g. the
-     * Session key from a Session token (PLAN.md, Crypto §2a). Unlike PBKDF2, this
+     * Session key from a Session token (DATA.md, "The keys"). Unlike PBKDF2, this
      * is cheap, so it may run on every request.
      *
      * @param secret High-entropy secret, at least 256 bits

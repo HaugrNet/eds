@@ -370,7 +370,7 @@ the passphrase, so a stolen Session ends when it expires.
 |null        |session_key      |SESSION        |UPDATE    |null      |null      |null            |null          |null       |null      |null             |${AUTHENTICATION_WARNING}|No Session could be found.                                                         |
 |admin       |${ADMIN_PASSPHRASE}|null           |DELETE    |member1_id|null      |null            |null          |null       |null      |null             |${SUCCESS}               |The Member 'member1' has successfully been deleted.                                |
 |admin       |${ADMIN_PASSPHRASE}|null           |INVITE    |null      |null      |invitee         |null          |null       |invitee_id|invitee_invitation|${SUCCESS}               |An invitation was successfully issued for 'invitee'.                               |
-|invitee     |invitee_invitation|INVITATION     |UPDATE    |null      |null      |invitee         |${INVITEE_PASSPHRASE}|null       |invitee_id|null             |${SUCCESS}               |The invitation was successfully processed for 'invitee'.                           |
+|invitee     |invitee_invitation|INVITATION     |UPDATE    |null      |null      |invitee         |${INVITEE_PASSPHRASE}|null       |invitee_id|null             |${SUCCESS}               |The invitation was successfully processed for 'invitee'. The account is in no Circle yet; ask an Administrator of a Circle to add it.                           |
 |invitee     |invitee_invitation|INVITATION     |UPDATE    |null      |null      |invitee         |${INVITEE_PASSPHRASE}|null       |null      |null             |${AUTHENTICATION_WARNING}|The given invitation is invalid.                                                    |
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |DELETE    |invitee_id|null      |null            |null          |null       |null      |null             |${SUCCESS}               |The Member 'invitee' has successfully been deleted.                                |
 
@@ -797,7 +797,7 @@ Another !-MasterKey-! is refused with Members, Circles and Data in place, and no
 Large content is sent and received as a raw stream, outside the JSON requests. The Data Object is registered first (without
 data), then its content is uploaded. A download can ask for a byte range, so media can be played and seeked without loading
 the whole object. Both authenticate with the Session token from a login (''Authorization: Bearer''), and answer with real
-HTTP status codes. The content is encrypted in chunks (PLAN.md, Crypto §4), and only the chunks of a range are read and decrypted.
+HTTP status codes. The content is encrypted in chunks (DATA.md, "Format, version 1"), and only the chunks of a range are read and decrypted.
 
  * Upload Content - Replaces the content of a Data Object
    * REST (PUT) request is: ${REST_ROOT}/data/{dataId}/content

@@ -66,10 +66,10 @@ final class CommonService {
     }
 
     /**
-     * <p>Runs a request of a streaming endpoint (PLAN.md, Streaming). Unlike the
-     * other endpoints, which always answer HTTP 200, these answer with the
-     * HTTP status of the Return Code, as the plans decide for the streaming
-     * endpoints. The body is the JSON response.</p>
+     * <p>Runs a request of a streaming endpoint (RUNTIME.md, "Content as
+     * streams"). Unlike the other endpoints, which always answer HTTP 200, these
+     * answer with the HTTP status of the Return Code. The body is the JSON
+     * response.</p>
      *
      * @param settings EDS Settings
      * @param action   The request
@@ -86,7 +86,7 @@ final class CommonService {
     }
 
     /**
-     * <p>Runs a request of the ID-based resource API (PLAN.md, L1). These
+     * <p>Runs a request of the ID-based resource API (BEHAVIOUR.md, "Two styles of request"). These
      * endpoints authenticate only with the Session token from the
      * {@code Authorization: Bearer} header, like the content endpoints;
      * credentials in the body are replaced by it. They answer with the HTTP

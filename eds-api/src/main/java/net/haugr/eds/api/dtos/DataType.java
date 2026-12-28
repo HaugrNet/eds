@@ -22,8 +22,6 @@ import net.haugr.eds.api.common.Constants;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 
 /**
  * <p>All data in EDS must have a designated DataType, this can be either of the
@@ -44,11 +42,7 @@ import java.io.Serializable;
  */
 @JsonbPropertyOrder({ Constants.FIELD_TYPENAME, Constants.FIELD_TYPE })
 @Schema(description = "A Data Type, describing how to interpret Data Objects of this type. `data`, `folder`, `thumbnail` and `entry` (an entry of a feature) always exist.")
-public final class DataType implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class DataType {
 
     /** Type Name. */
     @Schema(description = "Name of the Data Type, e.g. `data` or `folder`.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "data" })

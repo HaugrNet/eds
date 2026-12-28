@@ -19,7 +19,6 @@ package net.haugr.eds.api.responses;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -39,10 +38,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_COUNT })
 @Schema(description = "Entries of a feature in a Circle: the entry added, changed or asked for, a page of a listing, or a count.")
 public final class EntryResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The entries. */
     @Schema(description = "The entries. In the answer to a delete of the resource API it is null if the answer would be over 48 KiB. "

@@ -33,13 +33,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Runs the job which replaces the MasterKey in the background (PLAN.md,
+ * <p>Runs the job which replaces the MasterKey in the background (RUNTIME.md,
  * "Replacing the MasterKey"): when the Stone Administrator's request is
- * committed, and again each minute while a replacement is under way, so a
- * job which stopped (a failure, a restart, or the death of the stone which
- * ran it) is taken up by a stone of the database. The same check brings the
- * MasterKeys of the stone to what the database says, if a message of another
- * stone was missed.</p>
+ * committed, and again each minute while a replacement is under way, so a job
+ * which stopped (a failure, a restart, or the death of the stone which ran it)
+ * is taken up by a stone of the database. The same check brings the MasterKeys
+ * of the stone to what the database says, if a message of another stone was
+ * missed.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

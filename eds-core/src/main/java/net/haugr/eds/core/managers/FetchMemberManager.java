@@ -106,14 +106,14 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
 
     /**
      * <p>When requesting to see information about a different Member, a set of
-     * rules must be applied. Generally, the Stone Administrator can always see
-     * all Accounts - however, for other Members, the rules to apply must follow
-     * the rules defined via the Settings.</p>
+     * rules must be applied. Generally, an administrator can always see all
+     * Circles of an Account - however, for other Members, the rules to apply
+     * must follow the rules defined via the Settings.</p>
      *
      * <p>If the {@link StandardSetting#SHOW_TRUSTEES}
      * flag is set, then the Member may view all Circles, which the Other Member
-     * belongs to, and not just the ones both Members share. By default, these
-     * Settings are set to True.</p>
+     * belongs to, and not just the ones both Members share. By default, this
+     * Setting is off.</p>
      *
      * @param response  Response Object to fill
      * @param requested Requested Member to see if it may be viewed

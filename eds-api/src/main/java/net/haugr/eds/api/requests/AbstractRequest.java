@@ -16,8 +16,6 @@
  */
 package net.haugr.eds.api.requests;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -45,13 +43,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  */
 // Only holds validation helpers and no fields, so it isn't part of the API schema.
 @Schema(hidden = true)
-public abstract class AbstractRequest implements Serializable {
-
-    /**
-     * {@link Constants#SERIAL_VERSION_UID}.
-     */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public abstract class AbstractRequest {
 
     /** The answer to an account name which isn't plain, see {@link #isPlainAccountName(String)}. */
     public static final String ACCOUNT_NAME_NOT_PLAIN = "An account name has no invisible character (no format character, variation selector, "

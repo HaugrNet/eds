@@ -1,109 +1,81 @@
 # The EDS design documents
 
-This folder holds the documents that say what the EDS stone (the backend) must do,
-how it is built, how work on it is done, and what is still open. The code refers to
-them by name (for example `PLAN.md, Crypto C6` or `SECURITY.md`), so a name in a code
-comment points here.
+EDS (Encrypted Data Share) is a server, the **stone**, which stores data encrypted and lets a small
+group of people share it. People form a **Circle**, a shared space whose content only its members
+can read. The stone opens a Circle's content only while it handles a request of a member. A copy of
+its database, or the key of its operator (the **MasterKey**) alone, opens nothing.
 
-To use or run EDS, read `README.md` and `RUNNING.md` in the project root. Read these
-to understand why EDS is built the way it is, and to change it.
+A Circle is made either a **room** or a **chamber**, and the choice is final. In a room the stone
+encrypts and decrypts. In a chamber the members' own devices do it first, so the stone never sees
+the content.
 
-## What EDS is, in one breath
+These documents, with the files below, are enough to build a stone which has the same features,
+speaks the same contract and keeps the same stored data. They describe the system as it is; each
+rule stands in one file, and the others point to it.
 
-EDS (Encrypted Data Share) is a server, the **stone**, that stores data encrypted and
-lets a group of people share it. People form a **Circle** (a shared, locked room);
-what is put in a Circle can be read only by its members. The stone opens a locked
-box only while it handles a request of a member of it, and the content in a dump of
-its database is ciphertext (names of rooms, sizes, times and who is in which room are not hidden), and a copy of the database or the MasterKey alone does not open it. A Circle is
-made either a room or a **chamber**, and the choice is final: in a chamber the members' own devices hold the keys and
-encrypt the content before it is sent. The stone still encrypts what it receives, but it takes
-no part in the end-to-end layer and never sees the content in the clear.
+## The documents, in the order to read them
 
-## Scope
+| | File | What it owns |
+|---|---|---|
+| 1 | `REQUIREMENTS.md` | why EDS exists and for whom; its promises, limits, invariants and requirements |
+| 2 | `openapi.json` | the contract: every operation, field, limit of a field, return code and text of the REST API |
+| 3 | `BEHAVIOUR.md` | what each operation does beyond the contract: who may, the order of checks, refusals, effects; roles, logins, sessions, claiming, invitations, recovery; names and values; the settings of the stone |
+| 4 | `DATA.md` | what is stored: the model, every encrypted, sealed or hashed format byte by byte, the keys, passphrases, versions and migrations, test values |
+| 5 | `RUNTIME.md` | how the stone runs: technology, start and health, streaming, the socket, limits, transactions and locks, background jobs, several stones on one database |
+| 6 | `FEATURES.md` | what a Circle holds besides files (chat, calendar, plans, tickets, location, calls, documents): declarations, entries, and the clients' forms |
+| 7 | `E2E.md` | chambers: what the stone stores and checks, and the convention of the clients |
+| 8 | `STATUS.md` | what a stone tells about its load and inventory, status keys, calls from other origins |
+| 9 | `SECURITY.md` | threats, what is protected and what is not, why each defence is as it is, accepted limits |
 
-These documents describe the backend: `eds-api`, `eds-core`, `eds-quarkus`, `eds-cli`'s
-build, the stone's scripts, its container and its tests. `RUNE.md` (the web app) and
-`TOLK.md` (the command line client) are the plans of the two clients; they are kept
-here but are outside this scope, and the backend documents describe only the stone's
-side of what they use.
+`RUNNING.md` in the root of the project is the administrator's handbook. It lists every setting of
+the environment and says what an administrator can expect of a stone.
 
-## Requirements and the Definition of done
+## Words
 
-What the stone must be, and when work on it is finished.
+| Word | Means |
+|---|---|
+| stone | one running server of EDS |
+| Member | an account of a stone |
+| Circle | a shared space with its own key; a room or a chamber |
+| Trustee | a Member in a Circle, with a trust level there |
+| Circle Administrator | a Trustee with the trust level `ADMIN` |
+| administrator | an account with the role `ADMIN` |
+| Stone Administrator | the one account which claimed the stone and carries that mark |
+| Data Object | a file or folder, and also an entry of a feature or a thumbnail |
+| Rune, Tolk | the two clients of EDS: a web app and a command line program |
 
-- **`REQUIREMENTS.md`**: why EDS exists, the audience, the promise, goals and
-  non-goals, the threat model and the likelihood lens used to weigh findings, the
-  invariants the backend must keep, the functional and non-functional requirements,
-  the acceptance checklist for the 2.0 release (including the model finalisation at
-  go-live), and the Definition of done on one page. The open points that wait for the
-  owner (operational aspects such as servers, certificates and where TLS ends) are
-  listed there.
-- **`DOD-LEVELS.md`, "The twelve rules"**: the rules every change meets (build,
-  tests, coverage, SonarQube, review, tests for fixes, claims checked, decisions
-  written down, branches, documents, SBOM, no new findings from improvements).
-  "The rules of every fix" in the same file are the sixteen rules which each fix
-  of a finding also meets (a test which fails first, the siblings searched, a
-  deep review, new code covered to 98 percent).
-- **`DOD-LEVELS.md`** also holds the order in which a ticket is worked (baseline, requirement,
-  design reviewed before any code, implementation, verification, closing), with the
-  gates, stop rules and budgets.
+## Files which belong to the set
 
-## How work is done
+They are part of the specification as they are. Paths start at the root of the project.
 
-- **`ITERATIONS.md`**: the owner's working method around that: one topic in each iteration and up to four
-  iterations at once, a branch of the fix with a branch per agent (for documents and tests only; production code has one branch per row, see `DOD-LEVELS.md`), the loop of fix, verification and review
-  rounds, the criteria for merging into `feature/refactor`, the load test and the
-  report to the owner. It is a process document, not a design of the stone.
+| File | What it is |
+|---|---|
+| `eds-api/src/main/resources/openapi.json` | the contract |
+| `eds-core/src/main/resources/META-INF/eds-schema.sql` | the database, with the names of all constraints and indexes |
+| `eds-core/src/main/resources/net/haugr/eds/core/jce/entropy-blocklist.txt`, `fixed-unicode.txt` | the tables of the passphrase estimate (`DATA.md`) |
+| `eds-core/src/test/resources/net/haugr/eds/core/jce/entropy-vectors.txt` | passphrases with their estimate |
+| `eds-api/src/main/resources/net/haugr/eds/api/common/name-confusables.txt` | the letters which look alike (`DATA.md`); stored values depend on it |
+| `eds-core/src/test/resources/test-vectors/*` | test values of the stored content and of the key wrapping |
+| `eds-core/src/test/resources/META-INF/data.sql` | a whole small database, to test the stored formats together (`DATA.md`) |
+| `eds-quarkus/src/main/webui/src/features/declarations/*.json` | the seven declarations of features which the clients bring (`FEATURES.md`) |
+| `eds-quarkus/src/main/webui/src/e2e/vectors.json` | test values of the chambers' formats (`E2E.md`); `eds-quarkus/src/main/webui/vectors/e2e-v1.py` makes them |
+| `eds-quarkus/src/main/webui/src/e2e/name-vectors.txt` | names which the rule of names takes and refuses |
+| `eds-quarkus/src/main/webui/src/features/plans-examples.json`, `share-examples.json` | who owes whom, and valid shares; `eds-quarkus/src/main/webui/vectors/plans-v1.py` makes the first |
 
-## The design
+## This project's own work
 
-How the stone is built. Each document describes the system as it is, with the reason
-for the decisions and the limits that are accepted.
+Not needed to build a stone.
 
-- **`PLAN.md`**: the foundation: modules and build, the key hierarchy and algorithms,
-  accounts, sessions, streaming of content, the API contract, several stones on one
-  database, the schema and its migrations, authenticated rows, limits against
-  anonymous load, and replacing the MasterKey. The biggest document, and the one the
-  code cites most.
-- **`SECURITY.md`**: the adversary's view: what each layer protects against and what
-  it does not, the safe defaults, what someone who only has the database can do, and
-  the limits that are accepted.
-- **`FEATURES.md`**: what a room can hold besides files (chat, calendar, plans,
-  tickets, location, calls, documents). A feature is a declaration; the stone guards and stores entries
-  without knowing what they mean.
-- **`E2E.md`**: chambers, the Circles whose content the clients encrypt, and what the
-  stone still sees.
-- **`STATUS.md`**: the status of a stone (load and inventory) for those who look
-  after several stones, and the status keys which read it and nothing else.
+| File | What it is |
+|---|---|
+| `FINDINGS.md` | the faults, improvements and checks which are open |
+| `RELEASE.md` | what must be true before 2.0 goes live, the quality gates, the Definition of done, the owner's open points |
+| `DOD-LEVELS.md` | the rules every change meets, and the order in which a ticket is worked |
+| `ITERATIONS.md` | the working method: branches, loops of fix and review, merging, reports |
+| `UPGRADE-PLAN.md` | the plan for the versions of the libraries |
+| `RUNE.md`, `TOLK.md` | the design of the two clients |
+| `tickets/` | working notes on single changes; not a source for the design. They name `PLAN.md`, the older design document, which is only in the history of git |
 
-## The open issues
-
-- **`FINDINGS.md`**: the bugs, improvements and checks still open, with their severity,
-  scope and relevance for 2.0.
-
-## Clients (out of scope)
-
-- **`RUNE.md`**: Rune, the web app, served by the stone.
-- **`TOLK.md`**: Tolk, the command line client for the terminal and for scripts.
-
-## Working material
-
-- **`tickets/`**: working notes on single changes. Not a source for the design: the design
-  is in the documents above.
-
-## Reading order
-
-To understand the stone well enough to rebuild it: `REQUIREMENTS.md`, `PLAN.md`,
-`SECURITY.md`, `E2E.md`, `FEATURES.md`, `STATUS.md`, then `RUNNING.md` in the project root.
-
-## Rules for these documents
-
-They describe the system as it is. What is open is in `FINDINGS.md`; a rule is written
-with its reason.
-
-## Where the rest lives
-
-- `README.md` (project root): what EDS is and how to build it.
-- `RUNNING.md` (project root): how to run and operate a stone.
-- `eds-api/src/main/resources/openapi.json`: the API contract.
-- The code is in the `eds-*` folders; the web app is in `eds-quarkus/src/main/webui`.
+Rules for the documents above: a rule is written with its reason, what is open goes into
+`FINDINGS.md`, and no document of the set names a ticket or a commit. Comments in the code cite a
+document by its file and chapter.

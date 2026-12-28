@@ -23,7 +23,6 @@ import net.haugr.eds.api.dtos.DataType;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 
 /**
  * <p>When a DataType has been processed, it is not having an Id, thus the
@@ -39,10 +38,6 @@ import java.io.Serial;
 @JsonbPropertyOrder(Constants.FIELD_DATATYPE)
 @Schema(description = "Result of processing a Data Type.")
 public final class ProcessDataTypeResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The DataType. */
     @Schema(description = "The Data Type as stored.")

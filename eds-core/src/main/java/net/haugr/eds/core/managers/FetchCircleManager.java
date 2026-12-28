@@ -59,7 +59,7 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
     @Override
     public FetchCircleResponse perform(final FetchCircleRequest request) {
         // Pre-checks, & destruction of credentials
-        verifyRequest(request, Permission.FETCH_CIRCLE, (request != null) ? request.getCircleId() : null);
+        verifyRequest(request, Permission.FETCH_CIRCLE, circleIdOf(request));
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final FetchCircleResponse response = new FetchCircleResponse();
@@ -73,6 +73,11 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
         }
 
         return response;
+    }
+
+    /** The Circle which the request names, null if there is none; that there is a request is checked with its account. */
+    private static String circleIdOf(final FetchCircleRequest request) {
+        return (request != null) ? request.getCircleId() : null;
     }
 
     private List<Circle> fetchCirclesForAdmin() {
@@ -104,8 +109,8 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
 
     /**
      * Adds what the Circles tell about the rotation of their Circle Secrets
-     * (PLAN.md, Crypto C6): when the current secret was made, when the next
-     * rotation is due, and the rotation under way.
+     * (RUNTIME.md, "Rotating a Circle Secret"): when the current secret was
+     * made, when the next rotation is due, and the rotation under way.
      *
      * @param entities The Circles
      * @param circles  Their DTOs, in the same order

@@ -20,8 +20,6 @@ import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -42,11 +40,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_TIME,
         Constants.FIELD_VALUES })
 @Schema(description = "The numbers of a stone at one time, by their names. Numbers which a client doesn't know are passed over.")
-public final class StatusSample implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class StatusSample {
 
     /** The sequence of the sample. */
     @Schema(description = "The place of the sample in its series; it grows with every sample.", examples = { "1234" })
@@ -60,9 +54,6 @@ public final class StatusSample implements Serializable {
     @JsonbProperty(value = Constants.FIELD_TIME)
     @JsonbDateFormat
     @JsonbNillable
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime time = null;
 
     /** The numbers by their names. */

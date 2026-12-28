@@ -19,7 +19,7 @@ package net.haugr.eds.core.enums;
 import static net.haugr.eds.api.common.Constants.SUN_JCE;
 
 /**
- * <p>The Algorithms EDS uses (PLAN.md, Crypto, "Algorithm baseline"). The set is
+ * <p>The Algorithms EDS uses (DATA.md, "The keys"). The set is
  * deliberately small, so it meets BSI TR-02102, ANSSI and NSA CNSA 2.0 at the
  * same time:</p>
  * <ul>
@@ -46,7 +46,7 @@ public enum KeyAlgorithm {
     PBE_GCM_256(Type.PASSWORD, "AES", Transformation.PBE, 256, SUN_JCE, AES_GCM_256),
 
     // Asymmetric Algorithms; the Member keys are a hybrid of ML-KEM-1024 and
-    // ECDH P-384, see HybridKem (PLAN.md, Crypto §2 and §3).
+    // ECDH P-384, see HybridKem (DATA.md, "Wrapping to a Member").
     MLKEM1024_P384(Type.ASYMMETRIC, "ML-KEM-1024+P-384", Transformation.HYBRID_KEM, 1024, SUN_JCE, null);
 
     /**

@@ -24,7 +24,7 @@ import java.util.List;
 
 /**
  * <p>A part of the encrypted data of a Data Object, a row of
- * {@code eds_data_parts} (PLAN.md, Streaming). The data is stored as a row
+ * {@code eds_data_parts} (RUNTIME.md, "Parts"). The data is stored as a row
  * for each part, as no database reads a range of one large value the same
  * way, and some read all of it to give a part. A part is a range of the
  * bytes and nothing more: where one ends and the next starts says nothing

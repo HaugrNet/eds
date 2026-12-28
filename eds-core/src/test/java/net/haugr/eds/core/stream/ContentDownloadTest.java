@@ -32,7 +32,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the prepared download (PLAN.md, Streaming): the response
+ * <p>Tests for the prepared download (RUNTIME.md, "Download"): the response
  * headers of full, partial and failed downloads, and which Circle Secret
  * the content is read with while the secret is rotated.</p>
  *

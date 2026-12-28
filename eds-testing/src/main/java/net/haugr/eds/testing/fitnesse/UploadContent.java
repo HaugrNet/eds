@@ -21,7 +21,7 @@ import net.haugr.eds.testing.fitnesse.callers.CallShare;
 import net.haugr.eds.testing.fitnesse.utils.Converter;
 
 /**
- * <p>FitNesse Fixture for the content upload (PLAN.md, S5). The
+ * <p>FitNesse Fixture for the content upload (RUNTIME.md, "Upload"). The
  * credential is the name a Session was stored under at login.</p>
  *
  * @author Kim Jensen

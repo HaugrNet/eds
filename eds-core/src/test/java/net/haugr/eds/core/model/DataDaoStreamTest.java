@@ -29,7 +29,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The bridge from JPA to the streamed access (PLAN.md, S1): the
+ * <p>The bridge from JPA to the streamed access (RUNTIME.md, "Parts"): the
  * JDBC work runs in the EntityManager's transaction and sees its changes.</p>
  *
  * @author Kim Jensen

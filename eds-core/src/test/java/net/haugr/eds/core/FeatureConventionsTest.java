@@ -47,9 +47,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>The declarations which Rune and Tolk bring along (FEATURES.md, "The
- * features"): the stone accepts them, and the chat's declaration lets a
- * client do what the chat of the stone did, with the stone knowing nothing
- * of a chat.</p>
+ * shipped features"): the stone accepts them, and the chat's declaration lets a
+ * client do what the chat of the stone did, with the stone knowing nothing of a
+ * chat.</p>
  *
  * <p>The declarations are Rune's files; without Rune's sources these tests
  * are skipped.</p>
@@ -134,7 +134,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // What the chat of the stone did (PLAN.md, L4 and "After L5"), with the
+    // What the chat of the stone did (FEATURES.md, "Chat"), with the
     // chat's declaration: sending, the history in pages, editing and
     // deleting by the author only, reactions, read markers and unread
     // messages, and typing.

@@ -50,7 +50,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * <p>The JSON data path for large content, and copy/move of streamed content
- * (PLAN.md, S4).</p>
+ * (RUNTIME.md, "Content in JSON").</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -96,9 +96,9 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
     }
 
     /**
-     * The Metadata gives the size of the content (PLAN.md, L1): of a
-     * small object, of a large one, and in a folder listing; a folder has
-     * no size.
+     * The Metadata gives the size of the content (RUNTIME.md, "Content in
+     * JSON"): of a small object, of a large one, and in a folder listing; a
+     * folder has no size.
      */
     @Test
     void testMetadataHasContentSize() {

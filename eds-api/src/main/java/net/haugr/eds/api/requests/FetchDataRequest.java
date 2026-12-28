@@ -22,7 +22,6 @@ import net.haugr.eds.api.Share;
 import net.haugr.eds.api.common.Constants;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -47,10 +46,6 @@ import java.util.Map;
         Constants.FIELD_INCLUDE_HIDDEN })
 @Schema(description = "Request for Data Objects: one Data Object (by dataId or dataName) including its content, or a page of the metadata in a Circle (by circleId).")
 public final class FetchDataRequest extends Authentication implements CircleIdRequest {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** CircleId. */
     @Schema(description = "ID of the Circle to list, when fetching a page of metadata. "

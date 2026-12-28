@@ -32,9 +32,10 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The double wrapping of the Circle Secret (PLAN.md, Crypto §3): neither the
- * MasterKey alone nor a Member's keys alone can recover it. The tests use
- * the stored test data (data.sql) for {@code member1} in {@code circle1}.</p>
+ * <p>The double wrapping of the Circle Secret (DATA.md, "Stored values of a
+ * Circle"): neither the MasterKey alone nor a Member's keys alone can recover
+ * it. The tests use the stored test data (data.sql) for {@code member1} in
+ * {@code circle1}.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

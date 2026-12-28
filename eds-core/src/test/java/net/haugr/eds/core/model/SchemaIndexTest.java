@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -32,7 +33,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -49,8 +52,13 @@ import org.junit.jupiter.api.Test;
  * <p>The column name_lower, which a lookup reads alone, has an index which
  * starts with it in every table which has it.</p>
  *
+ * <p>And what the start of a stone compares a database with is what the script
+ * makes: every table and constraint has a name which the {@link SchemaManager}
+ * reads from the script. {@code PostgresSchemaTest} asks the catalogue of
+ * PostgreSQL the same, with the indexes.</p>
+ *
  * <p>The first two tests read the script itself, so they need no PostgreSQL;
- * the third makes an H2 database with it.</p>
+ * the others make an H2 database with it.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -59,6 +67,7 @@ final class SchemaIndexTest {
 
     private static final Pattern CREATE_TABLE = Pattern.compile("^CREATE TABLE (\\w+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern CREATE_INDEX = Pattern.compile("^CREATE (?:UNIQUE )?INDEX \\w+ ON (\\w+) \\(([^)]+)\\)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern INDEX_NAME = Pattern.compile("^CREATE (?:UNIQUE )?INDEX\\s+(\\w+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern FOREIGN_KEY = Pattern.compile("CONSTRAINT (\\w+)\\s+FOREIGN KEY \\(([^)]+)\\)", Pattern.CASE_INSENSITIVE);
     private static final Pattern NAME_LOWER_COLUMN = Pattern.compile("[(,]\\s*name_lower\\s+\\w");
     private static final Pattern INDEXED = Pattern.compile("(?:PRIMARY KEY|UNIQUE) \\(([^)]+)\\)", Pattern.CASE_INSENSITIVE);
@@ -141,6 +150,31 @@ final class SchemaIndexTest {
                     .anyMatch(index -> index.size() >= 2 && "name_lower".equals(index.get(0)) && "id".equals(index.get(1)));
             assertTrue(found, "eds_metadata should have an index on (name_lower, id), found " + indexes);
         }
+    }
+
+    @Test
+    void testTheNamesOfTheScriptAreTheTablesAndConstraintsOfTheDatabaseOfH2() throws SQLException, IOException {
+        final DataSource database = StoreTestDatabases.h2("schema_names_h2");
+        StoreTestDatabases.freshSchema(database);
+
+        final Set<String> made = new TreeSet<>();
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT table_name FROM information_schema.tables WHERE table_schema = 'PUBLIC' "
+                     + "UNION SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'PUBLIC'");
+             ResultSet names = statement.executeQuery()) {
+            while (names.next()) {
+                made.add(names.getString(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        for (final String statement : SqlScript.split(readSchema())) {
+            // H2 makes indexes of its own for the constraints, so those of the script are counted by their statements.
+            final Matcher index = INDEX_NAME.matcher(statement);
+            if (index.find()) {
+                made.add(index.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        assertEquals(made, SchemaManager.scriptNames());
     }
 
     private static Map<String, List<List<String>>> readIndexes() throws IOException {

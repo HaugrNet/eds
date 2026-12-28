@@ -21,17 +21,15 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 
 /**
- * <p>The rotation of a Circle Secret under way (PLAN.md, Crypto C6): the
- * Circle has a new secret, and its Data Objects are re-encrypted with it in
- * the background.</p>
+ * <p>The rotation of a Circle Secret under way (RUNTIME.md, "Rotating a
+ * Circle Secret"): the Circle has a new secret, and its Data Objects are
+ * re-encrypted with it in the background.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -41,12 +39,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_OBJECTS,
         Constants.FIELD_OBJECTS_DONE })
 @Schema(description = "The rotation of the Circle Secret under way: the Circle has a new secret, and its Data Objects are re-encrypted with it.")
-public final class CircleRotation implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}, as all DTOs of the API have. */
-    @Serial
-    @SuppressWarnings("java:S4926")
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class CircleRotation {
 
     /** When it started. */
     @Schema(description = "When the rotation started. In UTC, as ISO-8601 without a time-zone suffix.",
@@ -54,8 +47,6 @@ public final class CircleRotation implements Serializable {
     @JsonbProperty(value = Constants.FIELD_STARTED)
     @JsonbDateFormat
     @JsonbNillable
-    // JSON-B leaves out transient fields, so it can't be one.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime started = null;
 
     /** The Data Objects of the Circle. */

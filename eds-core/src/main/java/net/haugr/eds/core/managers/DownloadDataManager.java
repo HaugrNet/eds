@@ -36,7 +36,7 @@ import net.haugr.eds.core.stream.ByteRange;
 import net.haugr.eds.core.stream.ContentDownload;
 
 /**
- * <p>Prepares a content download (PLAN.md, S3): authenticates the
+ * <p>Prepares a content download (RUNTIME.md, "Download"): authenticates the
  * Session, checks the access, reads the header and size of the stored
  * content (not the content), and resolves Range and If-Range. Everything
  * that can fail before the response starts fails here; the streaming itself
@@ -77,9 +77,10 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
 
     /**
      * Prepares the download of a request which came with a download token
-     * (PLAN.md, Crypto §2a): the Session of the token must still be there, the
-     * Member must still read the Circle, and the content must still be the
-     * one which the token was made for. No key of the Member is opened.
+     * (BEHAVIOUR.md, "Sessions and download tokens"): the Session of the token
+     * must still be there, the Member must still read the Circle, and the
+     * content must still be the one which the token was made for. No key of the
+     * Member is opened.
      *
      * @param grant       What the token holds
      * @param dataId      The Data Object
@@ -200,7 +201,8 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         final TrusteeEntity trustee = access.trustee();
         final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId)).byMember(member.getId());
         // Content on the retiring secret may be re-encrypted before it is
-        // streamed (PLAN.md, Crypto C6), so the new secret goes with it.
+        // streamed (RUNTIME.md, "Rotating a Circle Secret"), so the new secret
+        // goes with it.
         return (trustee.getKey().getId() == keyId) ? download : download.rotating(new ContentDownload.Rotated(trustee.getKey().getId(), unwrapCircleKey(trustee)));
     }
 

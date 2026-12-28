@@ -64,9 +64,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The content upload over HTTP (PLAN.md, S2): Bearer authentication,
- * the HTTP status codes, the ETag header, and the stream transaction in the
- * Quarkus runtime.</p>
+ * <p>The content upload over HTTP (RUNTIME.md, "Upload"): Bearer
+ * authentication, the HTTP status codes, the ETag header, and the stream
+ * transaction in the Quarkus runtime.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -585,9 +585,9 @@ final class EdsStreamingTest {
     }
 
     /**
-     * The media support of the PWA (PLAN.md, L5): a download token reads
-     * one content without the Authorization header, with ranges, and a
-     * thumbnail is stored and found in the Metadata.
+     * The media support of the PWA (BEHAVIOUR.md, "Sessions and download
+     * tokens"): a download token reads one content without the Authorization
+     * header, with ranges, and a thumbnail is stored and found in the Metadata.
      */
     @Test
     void testDownloadTokenAndThumbnailOverHttp() {
@@ -657,7 +657,8 @@ final class EdsStreamingTest {
     }
 
     /**
-     * The sanity health group (S4) is served on the management port.
+     * The sanity health group (RUNTIME.md, "Checking the content") is served on
+     * the management port.
      */
     @Test
     void testSanityHealthGroup() throws IOException, InterruptedException {
@@ -673,7 +674,8 @@ final class EdsStreamingTest {
     /**
      * A copy and a move of content above the inline limit (10 MiB), which
      * read the source on a second connection of the pool while the copy is
-     * written (PLAN.md, S4), with the JTA transactions of Quarkus.
+     * written (RUNTIME.md, "Content in JSON"), with the JTA transactions of
+     * Quarkus.
      */
     @Test
     void testLargeCopyAndMoveOverHttp() {

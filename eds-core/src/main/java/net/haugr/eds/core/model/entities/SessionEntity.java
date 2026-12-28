@@ -26,10 +26,10 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 /**
- * <p>A Session of a Member (PLAN.md, Crypto §2a and "Several sessions"). A
- * Member may have several, one per login: the keyed hash of the Session
- * token for the lookup, the Session copy of the Member's private keys, and
- * the expiry, which is part of the AADs of that copy.</p>
+ * <p>A Session of a Member (DATA.md, "Sessions"; BEHAVIOUR.md, "Sessions and
+ * download tokens"). A Member may have several, one per login: the keyed hash
+ * of the Session token for the lookup, the Session copy of the Member's private
+ * keys, and the expiry, which is part of the AADs of that copy.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -38,6 +38,7 @@ import java.time.LocalDateTime;
 @NamedQuery(name = "session.findByChecksum",
         query = "select s " +
                 "from SessionEntity s " +
+                "join fetch s.member " +
                 "where s.checksum = :checksum")
 @NamedQuery(name = "session.findByMember",
         query = "select s " +

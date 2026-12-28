@@ -187,7 +187,7 @@
                             <infoLicenseName>Apache License 2.0</infoLicenseName>
                             <infoLicenseUrl>https://www.apache.org/licenses/LICENSE-2.0</infoLicenseUrl>
                             <!-- OpenAPI 3.0.x for now, for the widest generator
-                                 support (PLAN.md, OpenAPI). -->
+                                 support (BEHAVIOUR.md, "Rules of the contract"). -->
                             <openApiVersion>3.0.3</openApiVersion>
                             <!-- The contract's paths stay relative to the API root
                                  (/api/v1, the @ApplicationPath of EDSApplication);

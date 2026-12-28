@@ -108,8 +108,8 @@ def content(room_key, version, circle_id, context, chunk, salt, prefix, plain):
 
     header = "EDSE" | format 0x01 | suite 0x01 | room key version (4, BE)
              | 0x01 | chunk size (4, BE) | salt (32) | nonce prefix (7)
-    Then the chunks as in PLAN.md, Crypto §4: AES-256-GCM, the nonce is
-    prefix | chunk index (4, BE) | 1 for the last chunk, else 0.
+    Then the chunks as in DATA.md, "Format, version 1": AES-256-GCM, the nonce
+    is prefix | chunk index (4, BE) | 1 for the last chunk, else 0.
     """
     header = MAGIC + bytes([1, 1]) + struct.pack(">I", version) + bytes([1]) + struct.pack(">I", chunk) + salt + prefix
     key = hkdf(room_key, salt, PREFIX + "content|" + circle_id + "|" + str(version))
@@ -187,7 +187,8 @@ vectors = {
 }
 
 # The content of a file in a chamber is sealed for its Data Object, the context is "file|<id>", and the
-# thumbnail of a file "thumbnail|<id of the FILE>" (E2E.md, "Content"); the id in lower case. The ids are chosen, nothing is derived.
+# thumbnail of a file "thumbnail|<id of the FILE>" (E2E.md, "Sealing content"); the id in lower case. The ids are chosen, nothing
+# is derived.
 FILE_A = "5a1f3c7e-2b4d-4e6a-9c8b-0d1e2f3a4b5c"
 FILE_B = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4"
 CIRCLE2 = "1c0f4b9e-6a52-4d3a-8e71-5b2c9d4e7f10"

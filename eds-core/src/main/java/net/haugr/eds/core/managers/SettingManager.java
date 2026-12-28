@@ -283,7 +283,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     /**
      * Reads the settings from the database again, as another stone of the
-     * database changed them (PLAN.md, Several stones on one database): what is
+     * database changed them (RUNTIME.md, "The channel"): what is
      * stored is set, a standard setting which is no longer stored goes back to
      * its default, and one which isn't standard goes. A floor of a passphrase
      * is only raised: a lower one which is stored counts from the next start,

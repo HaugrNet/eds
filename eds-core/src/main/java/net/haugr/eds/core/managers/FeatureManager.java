@@ -80,12 +80,12 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An entry is a Data Object of the type {@code entry} in the folder of
  * its feature, a hidden folder of the Circle's root folder, so its content is
- * encrypted with the Circle Secret like any other content (PLAN.md, Crypto
- * §4). Beside it, the stone notes the kind, the place in the order of the
- * feature, the entry it is about, whether it is closed, and the author. The
- * author is sealed with a subkey of the Circle Secret, and the stone finds a
- * Member's own entries by a keyed value of that secret, so a copy of the
- * database doesn't show who wrote what.</p>
+ * encrypted with the Circle Secret like any other content (DATA.md, "Stored
+ * content"). Beside it, the stone notes the kind, the place in the order of the
+ * feature, the entry it is about, whether it is closed, and the author. The author
+ * is sealed with a subkey of the Circle Secret, and the stone finds a Member's own
+ * entries by a keyed value of that secret, so a copy of the database doesn't show
+ * who wrote what.</p>
  *
  * <p>Every call authenticates the Session token, like a request of the
  * resource API. What happened is collected in {@link #events()}, for those
@@ -475,6 +475,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             }
         }
 
+        // What the new entry displaces goes first, so neither its bytes nor its name are in the way; if the add is refused after it, the rollback undoes it.
+        // Entries of an earlier declaration can be about each other the other way round, so what the new one is about can be among them.
+        final List<Entry> displaced = makeRoom(circleFeature, kind, circleId, circleSecret);
+        throwConditionalException(displaced.stream().anyMatch(gone -> gone.getEntryId().equals(given.getAbout())),
+                ReturnCode.ILLEGAL_ACTION, "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
+                        + "remove the older one first, or add the entry about another.");
+
         final MetadataEntity metadata = new MetadataEntity();
         metadata.setCircle(trustee.getCircle());
         metadata.setParentId(circleFeature.getFolderId());
@@ -497,10 +504,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final Entry added = convert(entry, circleId, circleSecret);
         events.add(new FeatureEvent(FeatureEvent.Change.ADDED, circleId, feature, added));
-        // Entries of an earlier declaration can be about each other the other way round: refused, the prune is undone too.
-        throwConditionalException(prune(circleFeature, kind, circleId, circleSecret).stream().anyMatch(gone -> gone.getEntryId().equals(added.getEntryId())),
-                ReturnCode.ILLEGAL_ACTION, "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
-                        + "remove the older one first, or add the entry about another.");
         StorageCeiling.confirm(settings, dao);
 
         final EntryResponse response = new EntryResponse("The entry was successfully added.");
@@ -1003,18 +1006,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
     }
 
-    /** True if no Trustee of the Circle has the owner tag of the entry, with the current or the retiring secret. */
+    /**
+     * True if the author of the entry is no Trustee of the Circle. It is decided on the opened author, never on the
+     * owner tag, as the rotation does (RotationManager.removeLeft): an author which can't be opened has not left.
+     */
     private boolean authorHasLeft(final EntryEntity entry, final SecretEDSKey circleSecret, final String circleId) {
-        final SecretEDSKey previous = retiringSecret();
-        for (final TrusteeEntity other : dao.findTrusteesByCircle(circleId)) {
-            final String memberId = other.getMember().getExternalId();
-            if (entry.getOwnerTag().equals(EntrySeals.ownerTag(circleSecret, circleId, memberId))
-                    || ((previous != null) && entry.getOwnerTag().equals(EntrySeals.ownerTag(previous, circleId, memberId)))) {
-                return false;
-            }
-        }
+        final String author = EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entry);
 
-        return true;
+        return (author != null) && dao.findTrusteesByCircle(circleId).stream().noneMatch(trustee -> author.equals(trustee.getMember().getExternalId()));
     }
 
     private static byte[] content(final String encoded, final FeatureDeclaration.Kind kind, final boolean required) {
@@ -1099,13 +1098,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return response;
     }
 
-    /** Removes what a kind no longer keeps: entries past their age, or beyond their number. Returns them, with what was about them. */
-    private List<Entry> prune(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
+    /** Removes what a kind doesn't keep beside a new entry: entries past their age, or beyond their number less one. Returns them, with what was about them. */
+    private List<Entry> makeRoom(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone;
         if (kind.keep() == FeatureDeclaration.Keep.AGE) {
             gone = dao.findEntriesOlderThan(circleFeature, kind.name(), Utilities.newDate().minusSeconds(kind.keepValue()));
         } else if (kind.keep() == FeatureDeclaration.Keep.COUNT) {
-            gone = dao.findEntriesBeyond(circleFeature, kind.name(), (int) Math.min(Integer.MAX_VALUE, kind.keepValue()));
+            gone = dao.findEntriesBeyond(circleFeature, kind.name(), (int) Math.min(Integer.MAX_VALUE, kind.keepValue() - 1));
         } else {
             gone = List.of();
         }
@@ -1288,10 +1287,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * The Circle Secret, from the Trustee row as it is now: a rotation of the
-     * secret (PLAN.md, Crypto C6) may have started since the row was read,
-     * and authors and owner tags are sealed with the current secret. For a
-     * write, the Circle is locked before, so it is the secret the entry is
-     * stored with.
+     * secret (RUNTIME.md, "Rotating a Circle Secret") may have started since
+     * the row was read, and authors and owner tags are sealed with the current
+     * secret. For a write, the Circle is locked before, so it is the secret the
+     * entry is stored with.
      *
      * @param trustee The requesting Member's Trustee row
      * @return The current Circle Secret
@@ -1461,8 +1460,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 encoded = Base64.getEncoder().encodeToString(content);
                 Arrays.fill(content, (byte) 0);
             } catch (RuntimeException e) {
-                // A damaged entry mustn't hide the others; the sanity check
-                // reports the damage.
+                // A damaged entry mustn't hide the others. The sanity check reports it only if the checksum of the
+                // stored bytes is wrong too: it has no key, so this line is all that tells of one which only fails to decrypt.
                 LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
             }
         }

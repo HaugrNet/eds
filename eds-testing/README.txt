@@ -198,11 +198,11 @@ and EDS_DB_PASSWORD in the environment do the same for a test started by hand.)
 Rotation test
 -------------
 
-The big-data test of the rotation of a Circle Secret (PLAN.md, Crypto C6),
-CircleRotationIT in the same package, starts the stone without Rune on a
-PostgreSQL database of its own: EDS_DB_URL (with EDS_DB_USERNAME and
-EDS_DB_PASSWORD) must name an empty database, which the test claims. From the
-project root, after building eds-quarkus with -Dstone:
+The big-data test of the rotation of a Circle Secret (RUNTIME.md, "Rotating
+a Circle Secret"), CircleRotationIT in the same package, starts the stone
+without Rune on a PostgreSQL database of its own: EDS_DB_URL (with
+EDS_DB_USERNAME and EDS_DB_PASSWORD) must name an empty database, which the
+test claims. From the project root, after building eds-quarkus with -Dstone:
 
 $ ./mvnw -Protation verify -pl eds-testing -Deds.rotation.size=25GiB
 

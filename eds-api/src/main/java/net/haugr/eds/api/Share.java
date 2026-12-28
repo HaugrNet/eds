@@ -54,11 +54,11 @@ public interface Share {
      * <p>Allowed Actions include the following:</p>
      * <ul>
      *   <li><b>{@link Action#PROCESS}</b> to either
-     *   add or update an existing Data type, note that the two default types
+     *   add or update an existing Data type, note that the four default types
      *   cannot be updated.</li>
      *   <li><b>{@link Action#DELETE}</b> to remove
      *   an unused Data Type from the system. If a Type is still being used,
-     *   then it cannot be removed. The two default types also cannot be
+     *   then it cannot be removed. The four default types also cannot be
      *   removed.</li>
      * </ul>
      *

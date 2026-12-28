@@ -23,7 +23,6 @@ import net.haugr.eds.api.dtos.Sanity;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -49,10 +48,6 @@ import java.util.List;
 @JsonbPropertyOrder(Constants.FIELD_SANITIES)
 @Schema(description = "The Data Objects that failed the sanity check. Any entry means the storage can't be trusted.")
 public final class SanityResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The List of failed Sanity Records. */
     @Schema(description = "The failed Data Objects.")

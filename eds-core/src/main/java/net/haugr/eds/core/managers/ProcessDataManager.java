@@ -109,7 +109,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         Arrays.fill(request.getCredential(), (byte) 0);
         // Every action writes, and may wait for a row which a long upload holds: counted before the first lock.
         enterWrite();
-        // The stored bytes of every action are held until the Trustee rows are (PLAN.md, The order of the locks), and written then.
+        // The stored bytes of every action are held until the Trustee rows are (RUNTIME.md, "The one order"), and written then.
         dao.holdStoredBytes();
         // The Circle the Data Object is in now, for the announcement of the change: read here, as DELETE and MOVE remove the
         // object, and after the count, as a query may flush and take a row before the count is made. Nothing is read for
@@ -383,9 +383,9 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     /**
      * Copies the content to a new Data Object in the target Circle,
-     * re-encrypted chunk by chunk (PLAN.md, S4), so large content is
-     * never held in memory as a whole. A move removes the source afterwards,
-     * so only a copy counts against the storage ceiling.
+     * re-encrypted chunk by chunk (RUNTIME.md, "Content in JSON"), so large
+     * content is never held in memory as a whole. A move removes the source
+     * afterwards, so only a copy counts against the storage ceiling.
      */
     private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
@@ -572,7 +572,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final SecretEDSKey circleSecret = unwrapCircleKey(trustee);
 
             // A new object key (random HKDF salt) on every write, see
-            // DataFormat and PLAN.md, Crypto §4.
+            // DataFormat and DATA.md, "Format, version 1".
             try {
                 final DataEntity toSave = new DataEntity();
                 toSave.setMetadata(metadataEntity);

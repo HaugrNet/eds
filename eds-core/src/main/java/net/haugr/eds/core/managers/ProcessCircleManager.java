@@ -185,7 +185,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      */
     private ProcessCircleResponse createCircle(final MemberEntity circleAdmin, final String name, final boolean chamber, final String externalCircleKey, final String avatar, final String secret) {
         final KeyAlgorithm algorithm = settings.getSymmetricAlgorithm();
-        // The Circle Secret: random 256 bits (PLAN.md, Crypto §3).
+        // The Circle Secret: random 256 bits (DATA.md, "The keys").
         final SecretEDSKey key = Crypto.generateSymmetricKey(algorithm);
 
         // The Circle is saved first, as its ID is part of the AADs.
@@ -195,7 +195,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         circle.setChamber(chamber);
         circle.setAvatar(isEmpty(avatar) ? null : avatar);
         // The first rotation of the Circle Secret is due a period from now
-        // (PLAN.md, Crypto C6).
+        // (RUNTIME.md, "Rotating a Circle Secret").
         circle.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         // Written at once: a name which another request took at the same
         // moment (the database holds Circle names unique, ignoring case) is
@@ -327,7 +327,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     /**
-     * <p>Rotates the Circle Secret now (PLAN.md, Crypto C6), unless that is
+     * <p>Rotates the Circle Secret now (RUNTIME.md, "Rotating a Circle Secret"), unless that is
      * not needed (see below): the rotation is set due, and starts in the background with the secret of the
      * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
@@ -441,7 +441,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // The rows which the writes of the Circle hold (its content, its
         // Data Objects and folders) are locked before the Trustee rows are
         // deleted: a write holds them, then its Trustee row, and only then
-        // the stored bytes (PLAN.md, The order of the locks), so the two
+        // the stored bytes (RUNTIME.md, "The one order"), so the two
         // don't wait for each other; an add can, see lockRowsOfCircle.
         dao.lockRowsOfCircle(entity);
         // Before deleting the Circle, all associated Trustees must be deleted.

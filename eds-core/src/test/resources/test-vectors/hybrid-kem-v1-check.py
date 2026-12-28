@@ -1,4 +1,4 @@
-# Independent check of the hybrid KEM combiner, ECDH and seal (PLAN.md, Crypto §3, HybridKem v1).
+# Independent check of the hybrid KEM combiner, ECDH and seal (DATA.md, "Wrapping to a Member", HybridKem v1).
 # Checks hybrid-kem-v1.properties next to this script: python3 -I hybrid-kem-v1-check.py
 import os, struct, hashlib
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF

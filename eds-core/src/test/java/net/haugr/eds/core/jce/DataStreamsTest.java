@@ -41,10 +41,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * <p>Tests for the streaming crypto API (PLAN.md, Crypto §4): streamed round
- * trips with bounded memory, range decryption at and around chunk boundaries,
- * rejection of tampered chunk sequences, re-encryption, and the C4 test
- * vectors.</p>
+ * <p>Tests for the streaming crypto API (DATA.md, "Format, version 1"):
+ * streamed round trips with bounded memory, range decryption at and around
+ * chunk boundaries, rejection of tampered chunk sequences, re-encryption, and
+ * the test vectors.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -288,7 +288,7 @@ final class DataStreamsTest extends DatabaseSetup {
     /**
      * The rotation of a Circle Secret keeps the header, and so the ETag, of
      * the same content, while the key changes with the secret and its
-     * version (PLAN.md, Crypto C6).
+     * version (DATA.md, "Format, version 1").
      */
     @ParameterizedTest
     @ValueSource(ints = { 0, 10, 65536, 200_000 })

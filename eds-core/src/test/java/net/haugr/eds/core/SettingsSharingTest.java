@@ -37,11 +37,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The settings of several stones on one database (PLAN.md, Several stones on
- * one database): a change made through one stone is told to the others once
- * it is made, and the others read the settings again; a change which was
- * refused is told to nobody. Two {@link Settings} on the one test database
- * are the two stones.
+ * The settings of several stones on one database (RUNTIME.md, "The channel"): a
+ * change made through one stone is told to the others once it is made, and the
+ * others read the settings again; a change which was refused is told to nobody.
+ * Two {@link Settings} on the one test database are the two stones.
  *
  * @author Kim Jensen
  * @since EDS 2.0

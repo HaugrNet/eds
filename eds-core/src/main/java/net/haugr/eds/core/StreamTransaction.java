@@ -31,7 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Runs a streaming request (PLAN.md, Streaming, "Transactions") in its own JTA
+ * <p>Runs a streaming request (RUNTIME.md, "Transactions") in its own JTA
  * transaction, with its own timeout, as streaming may take much longer than
  * the default transaction timeout. The work is committed, unless it marked
  * the transaction rollback-only or threw an exception or an error.</p>

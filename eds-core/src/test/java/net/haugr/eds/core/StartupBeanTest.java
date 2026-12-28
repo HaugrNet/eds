@@ -68,6 +68,21 @@ final class StartupBeanTest extends DatabaseSetup {
         assertNull(bean.getLastConnectionError());
     }
 
+    /** A schema which is whole, but whose version row is missing, is refused, and the log says why. */
+    @Test
+    void testStartupWithoutAVersionRow() {
+        // The transaction of the test is rolled back.
+        entityManager.createNativeQuery("DELETE FROM eds_versions").executeUpdate();
+        final StartupBean bean = new StartupBean(entityManager, prepareSanitizerBean(), settings);
+
+        try (LogCapture log = LogCapture.of(StartupBean.class)) {
+            assertEquals(Outcome.FAILED, bean.startup());
+            assertEquals(1, log.errors().size(), log.errors().toString());
+            assertTrue(log.errors().getFirst().contains("eds_versions has no row"), log.errors().toString());
+        }
+        assertFalse(Boolean.parseBoolean(settings.get(StandardSetting.IS_READY.getKey())));
+    }
+
     @Test
     void testStartupWithUnreachableDatabase() {
         // The startup must stop before verifying the database, so the

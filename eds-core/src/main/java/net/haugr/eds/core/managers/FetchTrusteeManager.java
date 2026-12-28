@@ -35,6 +35,7 @@ import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.TrusteeDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
 /**
@@ -100,10 +101,11 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
             throwConditionalException(trustees.isEmpty(),
                     ReturnCode.IDENTIFICATION_WARNING, "Unable to find any relation between given Circle & Member Id's.");
         } else {
-            trustees = dao.findTrusteesByCircle(circleId);
-            // A Circle whose last Trustee was deleted has none: an administrator, who needs no Trustee row to ask, is told so.
-            throwConditionalException(trustees.isEmpty() && (dao.find(CircleEntity.class, circleId) == null),
+            // Read first, as the list names its Circle only by the ID. A Circle whose last Trustee was deleted has an empty list.
+            final CircleEntity circle = dao.find(CircleEntity.class, circleId);
+            throwConditionalException(circle == null,
                     ReturnCode.IDENTIFICATION_WARNING, "The requested Circle cannot be found.");
+            trustees = dao.findTrusteesByCircle(circleId);
         }
 
         return trustees;
@@ -115,8 +117,10 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
         if (member.getMemberRole() == MemberRole.ADMIN) {
             // If information about a specific member is inquired,
             // then it is only permitted to be made by an
-            // administrator.
-            trustees = dao.findTrusteesByMember(memberId);
+            // administrator. The Member is read first, as the list
+            // names them only by the ID.
+            final MemberEntity requested = dao.find(MemberEntity.class, memberId);
+            trustees = (requested == null) ? List.of() : dao.findTrusteesByMember(memberId);
             throwConditionalException(trustees.isEmpty(),
                     ReturnCode.IDENTIFICATION_WARNING, "Unable to find any Trustee information for the given Member Id.");
         } else if (memberId.equals(member.getExternalId())) {
@@ -136,7 +140,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
      * administrator of the Circle all. That takes the requesting Member's own
      * Trustee record of the Circle, which the authorization has found; one who
      * has none, as the Stone Administrator, sees no secret. The Circle Secret
-     * is unwrapped once, and only if there is a secret to open.
+     * is unwrapped once (twice beside a rotation), and only if there is a secret to open.
      *
      * @param found The Trustees of the requested Circle which are returned
      * @return The secrets by the external MemberId
@@ -151,8 +155,10 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
                     .filter(entity -> administrator || Objects.equals(entity.getMember().getExternalId(), member.getExternalId()))
                     .toList();
             if (!readable.isEmpty()) {
-                final SecretEDSKey circleKey = unwrapCircleKey(own);
+                // By the key of each row: a rotation which began since the own row was read has sealed the others with the next secret.
+                final Map<Long, SecretEDSKey> circleKeys = new HashMap<>();
                 for (final TrusteeEntity entity : readable) {
+                    final SecretEDSKey circleKey = circleKeys.computeIfAbsent(entity.getKey().getId(), keyId -> unwrapCircleKey(own, keyId));
                     secrets.put(entity.getMember().getExternalId(), openTrusteeSecret(circleKey, entity));
                 }
             }

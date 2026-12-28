@@ -23,6 +23,8 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -59,6 +61,8 @@ import org.slf4j.LoggerFactory;
 public class FeatureBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FeatureBean.class);
+    /** The most entries of one request which are told as removed one by one. */
+    static final int MAX_REMOVED_TOLD = 200;
 
     private final EntityManager entityManager;
     private final Settings settings;
@@ -254,7 +258,7 @@ public class FeatureBean {
         try {
             final R response = call.apply(manager);
             if (changes != null) {
-                for (final FeatureEvent event : manager.events()) {
+                for (final FeatureEvent event : toTell(manager.events())) {
                     changes.accept(event);
                 }
             }
@@ -264,5 +268,22 @@ public class FeatureBean {
             LOGGER.debug("The request failed.", e);
             return failure.apply(e.getReturnCode(), e.getMessage());
         }
+    }
+
+    /**
+     * What is told of the changes of one request. Past a number of removed entries the change of the feature is told in
+     * their place, on which a client reads the entries again: a frame for each of thousands is more than may wait for a
+     * connection, which would be closed. All entries of a request are of one feature of one Circle.
+     */
+    private static List<FeatureEvent> toTell(final List<FeatureEvent> events) {
+        final List<FeatureEvent> others = events.stream().filter(event -> event.change() != FeatureEvent.Change.REMOVED).toList();
+        List<FeatureEvent> told = events;
+        if ((events.size() - others.size()) > MAX_REMOVED_TOLD) {
+            told = new ArrayList<>(others);
+            // The removals come first in an add which displaces entries, and so does what stands for them.
+            told.addFirst(new FeatureEvent(FeatureEvent.Change.FEATURE, events.getFirst().circleId(), events.getFirst().feature(), null));
+        }
+
+        return told;
     }
 }

@@ -64,9 +64,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The MasterKey is the kill-switch of EDS (PLAN.md, Crypto §1). Its input is
- * read from an external high-entropy source, and the derived keys are only
- * kept in memory. Removing the source makes every stored secret unreadable.</p>
+ * <p>The MasterKey is the kill-switch of EDS (DATA.md, "The MasterKey"). Its
+ * input is read from an external high-entropy source, and the derived keys are
+ * only kept in memory. Removing the source makes every stored secret
+ * unreadable.</p>
  *
  * <p>The raw input is never used directly. It is stretched once, when it is
  * given (at the start of a stone and at the MasterKey request), with
@@ -90,7 +91,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  *
  * <p>More than one version can be loaded at the same time, while the
- * MasterKey is being replaced (PLAN.md, "Replacing the MasterKey"): a value
+ * MasterKey is being replaced (RUNTIME.md, "Replacing the MasterKey"): a value
  * names the version which sealed it, and opens with it; what is sealed
  * is sealed with the current version, or, a while after the stone learned of
  * it, with the one which replaces it ({@link #writeNewer}).</p>
@@ -270,8 +271,8 @@ public final class MasterKey {
      * @param newer     The version which replaces the current one and seals what is written from {@code newerFrom} on;
      *                  the current one when there is none
      * @param newerFrom From when ({@link System#nanoTime()}) the newer version seals what is written
-     * @param next      The secret of the MasterKey which is to replace the current one (PLAN.md, "Replacing the
-     *                  MasterKey"), or null if the stone holds none
+     * @param next      The secret of the MasterKey which is to replace the current one (RUNTIME.md, "Replacing the
+     * MasterKey"), or null if the stone holds none
      */
     record Installed(Map<Integer, Material> versions, int current, int newer, long newerFrom, NextSecret next) {
 
@@ -903,7 +904,7 @@ public final class MasterKey {
 
     /**
      * Seals what the stones which share a database say to each other
-     * (PLAN.md, Several stones on one database), with a subkey of its own
+     * (RUNTIME.md, "The channel"), with a subkey of its own
      * for each message, derived from the MasterKey: only a stone with the
      * MasterKey can read it, or make it.
      *

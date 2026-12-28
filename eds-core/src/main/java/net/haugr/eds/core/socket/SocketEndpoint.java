@@ -38,7 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The WebSocket of the stone (FEATURES.md), {@code /api/v1/socket}, e.g.
+ * <p>The WebSocket of the stone (RUNTIME.md, "The socket"), {@code /api/v1/socket}, e.g.
  * {@code ws://localhost:8080/api/v1/socket}. It sits beside the REST API,
  * not below its application path, so its path names the API root itself.
  * Frames are JSON text frames, see
@@ -170,6 +170,8 @@ public class SocketEndpoint {
     @OnError
     public void error(final Session session, final Throwable cause) {
         LOGGER.debug("Socket connection {} failed: {}", session.getId(), cause.getMessage());
+        partial = null;
+        hub().failed(session.getId());
     }
 
     private SocketHub hub() {

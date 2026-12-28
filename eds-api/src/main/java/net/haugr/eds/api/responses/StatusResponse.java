@@ -20,7 +20,6 @@ import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.time.LocalDateTime;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -51,10 +50,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @Schema(description = "The status of the stone: its load, how busy it is, and its inventory, what it holds. Only general numbers.")
 public final class StatusResponse extends EDSResponse {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
-
     /** The name of the stone. */
     @Schema(description = "The name of the stone, as its Stone Administrator set it; null without one.", maxLength = Constants.MAX_STONE_NAME_LENGTH, examples = { "north" })
     @JsonbProperty(value = Constants.FIELD_NAME)
@@ -78,9 +73,6 @@ public final class StatusResponse extends EDSResponse {
     @JsonbProperty(value = Constants.FIELD_TIME)
     @JsonbDateFormat
     @JsonbNillable
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime time = null;
 
     /** The time the stone started. */
@@ -88,9 +80,6 @@ public final class StatusResponse extends EDSResponse {
     @JsonbProperty(value = Constants.FIELD_STARTED)
     @JsonbDateFormat
     @JsonbNillable
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime started = null;
 
     /** The kind of database. */

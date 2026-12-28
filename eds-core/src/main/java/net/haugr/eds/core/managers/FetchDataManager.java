@@ -87,8 +87,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * @param settings      EDS Settings
      * @param entityManager Entity Manager
      * @param metadataOnly  True to return only the metadata of a Data Object,
-     *                      without reading its content (PLAN.md, L1);
-     *                      folders are listed as usual
+     *                      without reading its content (RUNTIME.md, "Content in
+     *                      JSON"); folders are listed as usual
      */
     public FetchDataManager(final Settings settings, final EntityManager entityManager, final boolean metadataOnly) {
         this(settings, entityManager, metadataOnly, NAME_SCAN_PAGE);
@@ -207,13 +207,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      */
     private MetadataEntity findRootMetadata(final FetchDataRequest request) {
         final String circleId = request.getCircleId();
-        final String dataId = request.getDataId();
         final String dataName = (request.getDataName() != null) ? labelOf(request.getDataName()) : null;
 
         if (isByName(request)) {
             return findByName(circleId, CaseFolding.of(dataName));
         }
 
+        final String dataId = request.getDataId();
         final MetadataEntity found = (dataId != null)
                 ? dao.findMetadataByMemberAndExternalId(member.getId(), dataId)
                 : dao.findRootByMemberCircle(member.getId(), circleId);
@@ -272,10 +272,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * request asks for is looked up again ({@link #lookUpAgain}), which can be another Data Object, or a folder, if it asks by name.
      *
      * <p>The first look is for small content; more than that is announced to who gives the answer before it is loaded
-     * ({@link ContentGate}), and looked for again. Large content is not loaded into the JSON response (PLAN.md, Streaming, S4):
-     * the statement gives the content only if it is no longer than content of the inline limit is as stored, in chunks of the
-     * default size. The size of longer content follows from its length and header; if that is within the limit all the same, as
-     * its chunks are smaller, it is looked for with the length it has.</p>
+     * ({@link ContentGate}), and looked for again. Large content is not loaded into the JSON response (RUNTIME.md, "Content in
+     * JSON"): the statement gives the content only if it is no longer than content of the inline limit is as stored, in chunks of
+     * the default size. The size of longer content follows from its length and header; if that is within the limit all the same,
+     * as its chunks are smaller, it is looked for with the length it has.</p>
      *
      * @param request The request
      * @param found   The Data Object, as it was looked up

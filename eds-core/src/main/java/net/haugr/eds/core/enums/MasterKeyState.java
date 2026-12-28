@@ -17,11 +17,11 @@
 package net.haugr.eds.core.enums;
 
 /**
- * <p>Where a MasterKey of the database is in its life (PLAN.md, "Replacing the
- * MasterKey"): the current one is {@link #ACTIVE}; the one which replaces it
- * is {@link #NEXT} while the stored values are sealed anew; once it has taken
- * over, the one it replaced is {@link #RETIRED} when nothing of the database
- * is sealed with it any more.</p>
+ * <p>Where a MasterKey of the database is in its life (RUNTIME.md, "Replacing
+ * the MasterKey"): the current one is {@link #ACTIVE}; the one which replaces
+ * it is {@link #NEXT} while the stored values are sealed anew; once it has
+ * taken over, the one it replaced is {@link #RETIRED} when nothing of the
+ * database is sealed with it any more.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

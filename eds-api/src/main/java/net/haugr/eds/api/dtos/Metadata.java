@@ -21,8 +21,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
@@ -50,11 +48,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_THUMBNAIL_ID,
         Constants.FIELD_ADDED })
 @Schema(description = "The metadata of a Data Object (data or folder), without its content.")
-public final class Metadata implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class Metadata {
 
     /** DataId. */
     @Schema(description = "ID of the Data Object.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
@@ -117,8 +111,6 @@ public final class Metadata implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ADDED)
     @JsonbDateFormat
     @JsonbNillable
-    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime added = null;
 
     // =========================================================================

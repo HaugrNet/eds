@@ -57,7 +57,7 @@ and the last 720 are kept.
 
 | Value | Meaning |
 |---|---|
-| `storageUsed`, `storageCeiling` | The stored, encrypted bytes plus the amount the stone counts for each object (file, folder, thumbnail, entry; a Circle counts as several; the amount is `SchemaManager.OBJECT_BYTES`), and the ceiling for them (`eds.data.max.total.size`). The data which fits is somewhat less than the ceiling. Not counted: accounts, keys, the Trustee rows of further members, indexes and the overhead of the database. |
+| `storageUsed`, `storageCeiling` | The stored, encrypted bytes plus the amount the stone counts for each object (file, folder, thumbnail, entry; the amount is 1024 bytes; a new Circle counts as 5 objects, its root folder included), and the ceiling for them (`eds.data.max.total.size`). The data which fits is somewhat less than the ceiling. Not counted: accounts, keys, the Trustee rows of further members, indexes and the overhead of the database. |
 | `storedBytesDrift` | The Circles whose stored bytes differ from the sum of the parts of their objects, or whose object count differs from the rows of their objects. It should always be 0; the stone also warns in its log, once for each Circle, and corrects nothing. |
 | `accounts`, `circles` | Accounts without the pending invitations, and Circles. |
 | `files`, `entries` | Files, and entries of features. |

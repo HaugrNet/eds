@@ -734,7 +734,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     /**
-     * Requests with a Session don't run PBKDF2 (PLAN.md, Crypto §2a), only the
+     * Requests with a Session don't run PBKDF2 (DATA.md, "The keys"), only the
      * login with the passphrase does.
      */
     @Test

@@ -58,8 +58,8 @@ public interface Management {
     VersionResponse version();
 
     /**
-     * <p>This request allows the Stone Administrator to read and alter the
-     * Settings of this EDS system. Please be aware that some fields cannot
+     * <p>This request allows every administrator to read, and the Stone
+     * Administrator to alter, the Settings of this EDS system. Please be aware that some fields cannot
      * be altered once the system is started, as it may have fatal consequences
      * for running the system.</p>
      *
@@ -193,8 +193,8 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.cors.value</b> - default value: '' (no other origin)<br>
-     *     Allowed Values: The origins, separated by commas or blanks, or *
-     *     for all; see <a href="https://enable-cors.org/">enable-cors</a><br>
+     *     Allowed Values: The origins, separated by commas or blanks, never *;
+     *     see <a href="https://enable-cors.org/">enable-cors</a><br>
      *     <i>The Cross Origin Resource Sharing value, which determines which
      *     pages of other origins may invoke the EDS. Empty, none may. It is
      *     required for JavaScript-based Clients served from elsewhere than the
@@ -215,8 +215,8 @@ public interface Management {
      * useless.</p>
      *
      * <p>There is no default Master Key: it is set by the Stone Administrator
-     * when the stone is first set up, and is never changed. Without it, the
-     * stone is locked, and nothing stored can be read.</p>
+     * when the stone is first set up, and is never changed by this request.
+     * Without it, the stone is locked, and nothing stored can be read.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message
@@ -267,7 +267,7 @@ public interface Management {
     /**
      * <p>Allows the retrieval of existing Member Accounts from the System if
      * a specific Account is requested, then a list of Circles where the Account
-     * is also a Trustee is returned. These Circles carry no shared value.</p>
+     * is also a Trustee, and which the requesting Member may see, is returned. These Circles carry no shared value.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message
@@ -275,13 +275,11 @@ public interface Management {
     FetchMemberResponse fetchMembers(FetchMemberRequest request);
 
     /**
-     * <p>When a fresh installation is made, the Database contains one account,
-     * which is the Stone Administrator (admin). This account does not contain
-     * any pre-defined security settings, i.e., no Asymmetric Key. Rather, the
-     * first invocation will set the Key on the account, based on the security
-     * credentials provided. This is done to avoid that the Stone Administrator
-     * account remains unchanged, i.e., that the default information is still
-     * present.</p>
+     * <p>When a fresh installation is made, the Database contains no account.
+     * The first login or MasterKey request with the one-time claim code of the
+     * stone makes the Stone Administrator, with the name and the credentials it
+     * gives. This is done to avoid that there is any default information, which
+     * could remain unchanged.</p>
      *
      * <p>Any following ProcessMember request made must be one of the
      * following:</p>
@@ -300,12 +298,14 @@ public interface Management {
      * preparation to adding the Member to one or more Circles being
      * administrated by the Circle Administrator.</i></p>
      *
-     * <p><b>Alter Member:</b> <i>It is possible for a Stone Administrator to
+     * <p><b>Alter Member:</b> <i>It is possible for the Stone Administrator to
      * alter Accounts and change the Role - which may allow someone else to
-     * become Stone Administrator, or simply revoke the role.</i></p>
+     * become an administrator, or simply revoke the role. Nobody else can
+     * become the Stone Administrator.</i></p>
      *
      * <p>A special variant for creating new Accounts is via Invitations, where
-     * an administrator can issue an invitation to a potential Member.
+     * an administrator, or a Circle Administrator into the Circle, can issue an
+     * invitation to a potential Member.
      * The Response then contains a one-time invitation token, which the
      * Member uses to set their own credentials.</p>
      *
@@ -334,13 +334,13 @@ public interface Management {
      * either by the Member (to remove themselves, with the PassPhrase, not a
      * Session) or by the Stone Administrator. A Circle Administrator cannot remove a Member from the
      * system. Removal of a Member will automatically remove all Data belonging
-     * to the Member, i.e., the Circle relations and the Member details.</i></p>
+     * to the Member, i.e., the Circle relations and the Member details, but not
+     * what the Member stored in the Circles.</i></p>
      *
      * <p>It is also possible, via this request, to invalidate the account,
-     * meaning that the account will appear correct, but it is not possible to
-     * either read or write data in any Circles. The Account can be later
-     * corrected by replacing all existing Trustee records. Invalidating needs
-     * the PassPhrase, not a Session.</p>
+     * meaning that the account stays, but it leaves its Circles, and nobody can
+     * log in with it again. Invalidating needs the PassPhrase, not a Session,
+     * and is refused for every Account with the role ADMIN.</p>
      *
      * @param request Request Object with details for the Processing
      * @return Response Object with the result of the Processing
@@ -348,8 +348,9 @@ public interface Management {
     ProcessMemberResponse processMember(ProcessMemberRequest request);
 
     /**
-     * <p>This request will fetch a list of all Circles in the system. A list
-     * carries no shared value. With a Circle ID in the request, the answer is
+     * <p>This request will fetch a list of the Circles which the requesting
+     * Member may see: the own, or all for an administrator, or with the setting
+     * 'eds.show.all.circles'. A list carries no shared value. With a Circle ID in the request, the answer is
      * that one Circle, with its shared value if the requester is a Trustee of
      * it.</p>
      *
@@ -393,8 +394,8 @@ public interface Management {
      *
      * <p>If no MemberId or CircleId is provided, a listing of the requesting
      * Member's Trustee information is being returned. If both MemberId and
-     * CircleId are set, then a list with either one or zero records is being
-     * returned.</p>
+     * CircleId are set, then a list with one record is being returned, or an
+     * error if there is none.</p>
      *
      * <p>The secret of a Trustee is only returned if a CircleId is given: to
      * the Member themselves, and to the administrators of the Circle. Without
@@ -418,8 +419,7 @@ public interface Management {
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#ADD}</b> a new Trustee
-     *   to the Circle, i.e., an Account other than the Stone Administrator with
-     *   a specific Trust level.</li>
+     *   to the Circle, i.e., an Account with a specific Trust level.</li>
      *   <li><b>{@link Action#ALTER}</b> the level of
      *   trust for a given Trustee towards the Circle.</li>
      *   <li><b>{@link Action#REMOVE}</b> a Trustee
@@ -427,9 +427,9 @@ public interface Management {
      *   access any data belonging to the Circle.</li>
      * </ul>
      *
-     * <p>The Stone Administrator is not allowed to be a Trustee of a Circle,
-     * as this may pose as a conflict of interest or potentially as a Security
-     * issue.</p>
+     * <p>The Stone Administrator may change the level of a Trustee and remove
+     * one in any Circle, but add one only as a Circle Administrator of it, as
+     * this needs the Circle Key.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message

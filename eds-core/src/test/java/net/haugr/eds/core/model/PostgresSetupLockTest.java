@@ -48,7 +48,7 @@ import net.haugr.eds.core.managers.MasterKeyManager;
 import org.junit.jupiter.api.Test;
 
 /**
- * The lock of the first setup (PLAN.md, Several stones on one database): while
+ * The lock of the first setup (RUNTIME.md, "The one order"): while
  * one stone's transaction holds it, a second can't take it, and when the
  * transaction ends it can. On H2, which has one stone, taking it is nothing.
  * The PostgreSQL part runs only with a PostgreSQL test database

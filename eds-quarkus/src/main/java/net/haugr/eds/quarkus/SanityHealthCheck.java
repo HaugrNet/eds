@@ -24,7 +24,7 @@ import org.eclipse.microprofile.health.HealthCheckResponse;
 import org.eclipse.microprofile.health.HealthCheckResponseBuilder;
 
 /**
- * <p>Reports the outcome of the sanity checks (PLAN.md, S4) as the
+ * <p>Reports the outcome of the sanity checks (RUNTIME.md, "Checking the content") as the
  * health group {@value #GROUP}, on the management port:
  * {@code /q/health/group/sanity}. It is DOWN while any Data Object is marked
  * as failed, so monitoring raises an alarm, while a good backup still

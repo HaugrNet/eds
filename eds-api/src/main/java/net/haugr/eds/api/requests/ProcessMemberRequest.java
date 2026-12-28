@@ -32,7 +32,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -76,16 +75,14 @@ import java.util.Map;
  *
  * <p>Action <b>UPDATE</b>; This request can be invoked by any Member and will
  * allow that the Account name, to a new <i>unique</i> and credentials is being
- * updated. It should be noted that the Stone Administrator cannot alter the
- * Account Name, as this name is specifically used several internal operations.</p>
+ * updated. The Stone Administrator may change the Account Name too, as it is
+ * known by a mark of its Account, never by the name.</p>
  *
  * <p>Action <b>INVALIDATE</b>; This request does not take any parameters, as
  * it will only work on the requesting Member, by re-generating the internal
- * Asymmetric Key, used for accessing Circles. By re-issuing it but not updating
- * the Circle access, the Account will appear to be working, but any request for
- * data will result in errors. The Account can be restored by having the access
- * to each Circle re-created, but this must be done by the Circle Administrators
- * of each Circle where the Member has access.</p>
+ * Asymmetric Key under a random passphrase, which nobody has. The Account
+ * stays, but it leaves its Circles, and nobody can log in with it again. An
+ * Account with the role ADMIN is refused.</p>
  *
  * <p>Action <b>UPDATE</b> with the credential type RECOVERY; a Member who forgot
  * the passphrase gives the account name, the account recovery code as the
@@ -135,9 +132,6 @@ import java.util.Map;
 @Schema(description = "Request to create, invite, update, alter, invalidate or delete a Member, or to log in and out. Which fields are used depends on the endpoint.")
 public final class ProcessMemberRequest extends Authentication implements ActionRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     private static final String CHARACTERS = " characters.";
 
     /** The Action. */
@@ -147,13 +141,14 @@ public final class ProcessMemberRequest extends Authentication implements Action
     private Action action = null;
 
     /** The MemberId. */
-    @Schema(description = "ID of the Member to alter, invalidate or delete.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "ID of the Member to alter or delete. The other requests ignore it, also the one which invalidates: that is for the own "
+            + "account only.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_MEMBER_ID)
     @JsonbNillable
     private String memberId = null;
 
     /** The Member Role. */
-    @Schema(description = "The new role, when altering a Member.")
+    @Schema(description = "The new role, when altering a Member, or the role of the new Member, when creating one (default STANDARD). When inviting, ADMIN is refused.")
     @JsonbProperty(value = Constants.FIELD_MEMBER_ROLE)
     @JsonbNillable
     private MemberRole memberRole = null;
@@ -161,7 +156,9 @@ public final class ProcessMemberRequest extends Authentication implements Action
     // The Public Key is an optional value which may or may not be provided,
     // hence it is only stored but not used for anything.
     /** The Public Key. */
-    @Schema(description = "Optional external public key to register for the Member.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
+    @Schema(description = "Optional external public key to register for the Member, when updating the own account or accepting an invitation. "
+            + "It may only hold letters (A to Z, a to z), digits and the characters . _ : + / = -, or the request is refused (VERIFICATION_WARNING). Null leaves it as it "
+            + "is.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable
     private String publicKey = null;
@@ -184,7 +181,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
     private byte[] newCredential = null;
 
     /** The Display Name. */
-    @Schema(description = "The Member's display name, shown to the people who share a Circle with the Member; not unique, never empty. "
+    @Schema(description = "The Member's display name, shown to every other Member; not unique, never empty. "
             + "When creating an account (optional, the default is the account name), when updating the own account, and when accepting an invitation: "
             + "1 to 100 characters after trimming, something visible, no invisible characters but the parts of an emoji sequence, "
             + "no combining mark without a character before it, at most 4 marks on one character; every space in it is written as one plain space; null leaves it as it is.",
@@ -219,7 +216,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
     /** The secret of the invited Member in the Circle. */
     @Schema(description = "When inviting into a Circle: the secret of the invited Member in that Circle, text which "
             + "EDS stores without looking inside. It is kept with the invitation and becomes the Trustee's "
-            + "secret when the invitation is accepted, or at once for an account which exists already.",
+            + "secret when the invitation is accepted, or at once for an account which exists already. It needs a circleId.",
             maxLength = Constants.MAX_SECRET_LENGTH)
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbNillable

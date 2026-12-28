@@ -30,10 +30,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The job which replaces the MasterKey (PLAN.md, "Replacing the MasterKey"):
- * it seals every stored value and every seal of a row anew with the version
- * which replaces the current one, a batch at a time, each batch in a
- * transaction of its own. What is left is the database itself (the rows which
+ * <p>The job which replaces the MasterKey (RUNTIME.md, "Replacing the
+ * MasterKey"): it seals every stored value and every seal of a row anew with
+ * the version which replaces the current one, a batch at a time, each batch in
+ * a transaction of its own. What is left is the database itself (the rows which
  * hold another version), so a job which stops, by a failure or a restart, is
  * started again and goes on from there. When nothing is left, the new MasterKey
  * takes over; the job then seals what a writer which didn't know yet made, and

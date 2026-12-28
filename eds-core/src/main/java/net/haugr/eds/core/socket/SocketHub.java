@@ -83,9 +83,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The connections of the socket (FEATURES.md). A connection authenticates
- * with a Session token (AUTH), joins Circles, and then works with the
- * entries of their features: it adds, changes, removes and closes entries,
+ * <p>The connections of the socket (RUNTIME.md, "The socket"). A connection
+ * authenticates with a Session token (AUTH), joins Circles, and then works with
+ * the entries of their features: it adds, changes, removes and closes entries,
  * lists and counts them, and sends signals. What changed in a Circle is
  * told to every connection which joined it: an entry added, changed or
  * removed, by whichever connection or request, a feature switched, and the
@@ -186,7 +186,7 @@ public class SocketHub {
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
 
-    /** What the stones of one database say to each other (PLAN.md, Several stones on one database). */
+    /** What the stones of one database say to each other (RUNTIME.md, "The channel"). */
     static final String ANNOUNCE = "announce";
     static final String SIGNALLED = "signal";
     static final String ACCESS = "access";
@@ -488,6 +488,21 @@ public class SocketHub {
     }
 
     /**
+     * The library says the connection failed, for instance as it refused a frame which is larger than it takes. It
+     * tells the peer why by itself, but leaves the transport of a peer which doesn't read open, and says nothing
+     * more. So the connection is closed here as for any limit: what waits for it is given back, and its transport is
+     * forced shut after the grace.
+     *
+     * @param connectionId The ID of the connection
+     */
+    void failed(final String connectionId) {
+        final Client client = clients.get(connectionId);
+        if (client != null) {
+            refuse(client, SocketConnection.TRY_AGAIN_LATER, "The connection failed", "An error ended", false);
+        }
+    }
+
+    /**
      * The library says the connection is closed. Every close which the hub makes removes the connection first, and
      * schedules the forced close of its transport itself; what is found here was ended by the peer (a Close frame, or
      * a transport which broke), and the library answers a Close frame only behind what the peer does not read. So the
@@ -690,7 +705,7 @@ public class SocketHub {
     // The other stones
     // =========================================================================
 
-    /** Listens for what the other stones say (PLAN.md, Several stones on one database). */
+    /** Listens for what the other stones say (RUNTIME.md, "The channel"). */
     private void listen() {
         if (peers == null) {
             return;
@@ -734,18 +749,28 @@ public class SocketHub {
      * read what they show again, as after any failure of the stone. What the
      * other stones have shown as present is forgotten: they tell it anew when
      * they hear the hello which follows.
+     *
+     * <p>A stone which never heard another has nobody it lost, so its
+     * connections stay. But a stone may have been started during the break,
+     * and have ended an access, so every access is checked again before
+     * anything more is sent. What else such a stone told is not told here:
+     * the clients see it at their next read.</p>
      */
     private void lostTheOthers() {
         synchronized (presenceLock) {
             remote.clear();
         }
-        for (final Client client : List.copyOf(clients.values())) {
-            if (clients.remove(client.connection.id()) != null) {
-                stopWaiting(client);
-                leave(client);
-                gone(client);
-                client.discardUnsent();
-                closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+        if (peers.alone()) {
+            applyAccess(AccessChange.EVERYONE);
+        } else {
+            for (final Client client : List.copyOf(clients.values())) {
+                if (clients.remove(client.connection.id()) != null) {
+                    stopWaiting(client);
+                    leave(client);
+                    gone(client);
+                    client.discardUnsent();
+                    closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+                }
             }
         }
     }

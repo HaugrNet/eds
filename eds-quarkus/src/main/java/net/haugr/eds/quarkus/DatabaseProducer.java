@@ -101,7 +101,8 @@ public class DatabaseProducer {
 
     /**
      * Opens Connections of the active datasource outside the request's
-     * transaction, for reading the source of a large copy (PLAN.md, S4).
+     * transaction, for reading the source of a large copy (RUNTIME.md, "Content
+     * in JSON").
      *
      * @return ConnectionSource for the selected database
      */

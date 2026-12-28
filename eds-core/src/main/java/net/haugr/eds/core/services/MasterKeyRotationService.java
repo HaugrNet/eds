@@ -36,7 +36,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 /**
- * <p>The replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"):
+ * <p>The replacement of the MasterKey (RUNTIME.md, "Replacing the MasterKey"):
  * the Stone Administrator starts it, and it runs in the background.</p>
  *
  * @author Kim Jensen

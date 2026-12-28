@@ -26,7 +26,6 @@ import net.haugr.eds.api.dtos.TrusteeSecret;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -70,10 +69,6 @@ import java.util.Set;
         Constants.FIELD_SECRETS })
 @Schema(description = "Request to add, alter or remove a Trustee, i.e. a Member's membership of a Circle, or to set the secrets of Trustees.")
 public final class ProcessTrusteeRequest extends Authentication implements CircleIdRequest, ActionRequest {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Action. */
     @Schema(description = "Set by the endpoint; a value sent in the request is ignored.")
@@ -125,7 +120,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     private Integer keyVersion = null;
 
     /** The secrets of several Trustees. */
-    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle, at most 500, one for each Member. Either all are set or none.",
+    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle, at most 500. A Member may be named once only, and every entry needs a secret (an "
+            + "empty one removes it), or the request is refused (VERIFICATION_WARNING). Either all are set or none.",
             maxItems = Constants.MAX_SECRETS_PER_REQUEST)
     @JsonbProperty(value = Constants.FIELD_SECRETS)
     @JsonbNillable

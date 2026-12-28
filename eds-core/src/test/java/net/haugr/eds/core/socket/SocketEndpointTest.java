@@ -50,10 +50,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The WebSocket of the stone (FEATURES.md), which passes its sessions to the
- * hub. The sessions of these tests are in memory, and the hub is the one CDI
- * gives, here a hub without features: a connection which doesn't start with
- * AUTH is answered and closed without them.
+ * The WebSocket of the stone (RUNTIME.md, "The socket"), which passes its
+ * sessions to the hub. The sessions of these tests are in memory, and the hub
+ * is the one CDI gives, here a hub without features: a connection which doesn't
+ * start with AUTH is answered and closed without them.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -421,13 +421,53 @@ final class SocketEndpointTest {
     }
 
     @Test
-    void testAnErrorOfASessionIsOnlyNoted() {
+    void testAnErrorOfASessionWhichTheHubDoesNotKnowDoesNothing() {
         final SocketEndpoint endpoint = new SocketEndpoint();
         final FakeSession fake = new FakeSession(true, false);
 
         assertDoesNotThrow(() -> endpoint.error(fake.session(), new IOException("The network is gone.")));
         assertTrue(fake.sent.isEmpty());
         assertNull(fake.closeReason.get());
+    }
+
+    @Test
+    void testAFailedConnectionIsNoLongerOneOfTheHub() throws InterruptedException, IOException {
+        final SocketHub own = new SocketHub(null, 200);
+        final FakeSession fake = new FakeSession(true, false);
+        try (Session session = fake.session()) {
+            withHub(own, () -> {
+                final SocketEndpoint endpoint = new SocketEndpoint();
+                endpoint.open(session);
+                assertEquals(1, own.connections());
+
+                endpoint.error(session, new IOException("The frame is too large."));
+
+                assertEquals(0, own.connections());
+                // The library says it is closed as well: there is nothing left to do.
+                assertDoesNotThrow(() -> endpoint.close(session));
+            });
+            assertTrue(fake.closing.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(SocketConnection.TRY_AGAIN_LATER, fake.closeReason.get().getCloseCode().getCode());
+        } finally {
+            own.shutdown();
+        }
+    }
+
+    @Test
+    void testTheFragmentsOfAFailedConnectionAreNotKept() throws IOException {
+        final ProbeHub probe = new ProbeHub(100);
+        try (Session session = new FakeSession(true, false).session()) {
+            withHub(probe, () -> {
+                final SocketEndpoint endpoint = new SocketEndpoint();
+                endpoint.message(session, "a".repeat(60), false);
+                endpoint.error(session, new IOException("The network is gone."));
+                endpoint.message(session, "b".repeat(30), true);
+            });
+        } finally {
+            probe.shutdown();
+        }
+
+        assertEquals(List.of("b".repeat(30)), probe.received);
     }
 
     // =========================================================================

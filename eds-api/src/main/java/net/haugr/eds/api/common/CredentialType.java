@@ -20,8 +20,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * <p>This is the types of credentials allowed for the Authentication Process.
- * It can be a Passphrase, a Session, or an Invitation token issued by the
- * Stone Administrator.</p>
+ * It can be a Passphrase, a Session, an Invitation token issued by an
+ * administrator of the stone or of a Circle, or the account recovery code.</p>
  *
  * <p>Regardless of the type, the information given will be used to decrypt the
  * Asymmetric Key, which was generated and stored with the Account. The Private
@@ -31,8 +31,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-@Schema(description = "How the credential in a request is to be used. Values: PASSPHRASE (default; the credential is the Member's "
-        + "passphrase), SESSION (the credential is a session key from a login; the account name is omitted), "
+@Schema(description = "How the credential in a request is to be used. Values: PASSPHRASE (the default if an accountName is given; the credential is the Member's "
+        + "passphrase), SESSION (the default without an accountName; the credential is a session key from a login), "
         + "INVITATION (the credential is the invitation token from an invite; used once to set the new Member's passphrase), "
         + "RECOVERY (the credential is the Member's account recovery code, 32 bytes; used with the update request to choose a new passphrase "
         + "when the old one is forgotten, and in the MasterKey request by the Stone Administrator).")
@@ -61,9 +61,9 @@ public enum CredentialType {
 
     /**
      * If the Invitation is chosen, it is because a Member has been invited to
-     * create their own Account. The invitation token is returned once to the
-     * Stone Administrator, who passes it on to the potential Member. The
-     * Member then uses it once to set their own Credentials.
+     * create their own Account. The invitation token is returned once to
+     * whoever invites, who passes it on to the potential Member. The Member
+     * then uses it once to set their own Credentials.
      */
     INVITATION,
 

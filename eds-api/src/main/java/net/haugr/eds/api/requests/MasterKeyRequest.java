@@ -26,7 +26,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.Arrays;
 import java.util.Map;
 
@@ -34,8 +33,8 @@ import java.util.Map;
  * <p>The MasterKey Request Object is needed to set the internally used
  * MasterKey when a stone is first set up, and to give it again to
  * &quot;unlock&quot; the stone when it is started. The MasterKey is not
- * persisted. It is never changed: an unlocked stone refuses a secret which
- * isn't its own MasterKey.</p>
+ * persisted. This request never changes it: an unlocked stone refuses a secret
+ * which isn't its own MasterKey.</p>
  *
  * <p>The MasterKey is used to encrypt/decrypt the &quot;salt&quot; of a member,
  * which is a piece of static information used to check the member credentials.
@@ -46,7 +45,7 @@ import java.util.Map;
  *
  * <p>Either the secret or a URL to a secret must be given. This is mandatory
  * information, which must be provided to set or give the MasterKey. A stone
- * can't take another MasterKey later, since the keys of the Member Accounts
+ * can't take another MasterKey by this request, as the keys of the Accounts
  * are stored encrypted with it. Beside the secret, never beside a URL, the
  * secret of the MasterKey which is to replace it may be given
  * ({@code nextSecret}), which the stone keeps in memory only, for the
@@ -60,12 +59,9 @@ import java.util.Map;
  */
 @JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEXT_SECRET,
         Constants.FIELD_NEW_CREDENTIAL })
-@Schema(description = "Request to set the MasterKey from a secret or a URL (Stone Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
+@Schema(description = "Request to give the MasterKey as a secret or a URL (Stone Administrator only): it unlocks a stone, or sets the MasterKey when a stone is first set "
+        + "up, and never changes it. The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Secret as Bytes. */
     @Schema(description = "The MasterKey secret, Base64-encoded. Must meet the entropy rules (at "

@@ -15,8 +15,8 @@
  * here: https://www.apache.org/licenses/
  */
 /**
- * <p>The rotation of Circle Secrets (PLAN.md, Crypto C6): how a request
- * hands an unwrapped secret to the job which rotates it.</p>
+ * <p>The rotation of Circle Secrets (RUNTIME.md, "Rotating a Circle Secret"):
+ * how a request hands an unwrapped secret to the job which rotates it.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

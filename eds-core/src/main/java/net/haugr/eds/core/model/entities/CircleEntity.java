@@ -38,8 +38,8 @@ import org.hibernate.annotations.DynamicUpdate;
  * <p>An update writes the changed columns only ({@code @DynamicUpdate}), so
  * a change of one column, e.g. the name, never writes back another which a
  * rotation of the Circle Secret stored (the external key) in the meantime;
- * the row lock and its reload are the rule (PLAN.md, Locking and stale
- * writes), this is the second line behind it.</p>
+ * the row lock and its reload are the rule (RUNTIME.md, "Rules for each
+ * write"), this is the second line behind it.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -92,8 +92,8 @@ public class CircleEntity extends Externable implements Sealed {
     private Integer chamber = 0;
 
     /**
-     * When the Circle Secret is to be rotated next (PLAN.md, Crypto C6); null
-     * when it isn't due at all.
+     * When the Circle Secret is to be rotated next (RUNTIME.md, "Rotating a
+     * Circle Secret"); null when it isn't due at all.
      */
     @Column(name = "rotate_circle_key_due")
     private LocalDateTime rotateCircleKeyDue = null;

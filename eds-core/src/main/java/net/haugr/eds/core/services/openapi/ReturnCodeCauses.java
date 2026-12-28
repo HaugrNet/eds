@@ -64,14 +64,15 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.NETWORK_ERROR, "EDS could not read from a network resource, e.g. the MasterKey URL.");
         CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or an upload sent If-None-Match: * and the Data Object has content already, "
                 + "or the keyVersion of a request of secrets isn't the version of the Circle's stored key, "
-                + "or a new shared value of a chamber is of neither the stored version nor the next.");
+                + "or a new shared value of a chamber is of neither the stored version nor the next, "
+                + "or another request stored a thumbnail of the Data Object at the same moment.");
         CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size, or a page of " +
                 "entries whose content is more than a page may hold (16 MiB as it is stored); returnMessage then says to ask for " +
                 "fewer entries, or without the content.");
         CAUSES.put(ReturnCode.RANGE_NOT_SATISFIABLE, "A content download with a Range outside the content.");
         CAUSES.put(ReturnCode.PASSPHRASE_CHANGE_REQUIRED, "The account was made by an administrator, who knows its passphrase, "
                 + "and its Member hasn't chosen their own yet (mustChangePassphrase in the Member). Only login, "
-                + "updateMember with a new passphrase, fetchMember of the own account and logout are allowed until then.");
+                + "updateMember with a new passphrase, fetchMembers of the own account and logout are allowed until then.");
         CAUSES.put(ReturnCode.SERVICE_BUSY, "As many passphrases are being checked as eds.auth.concurrent.passphrases allows, "
                 + "and no place came free within eds.auth.passphrase.wait.millis, or the source of the request has its share of them; "
                 + "or the source has used its whole share of the memory for request bodies, or the pool of that memory is full; or a content download would exceed the downloads at once "
@@ -89,7 +90,7 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.INTEGRITY_ERROR, "Stored data failed its integrity check (corrupted), or the Circle's " +
                 "folder structure is broken. Needs an administrator.");
         CAUSES.put(ReturnCode.SETTING_ERROR, "Never raised; the code is kept in the contract (meant: a stored setting could not be read).");
-        CAUSES.put(ReturnCode.DATABASE_ERROR, "The database is not ready or not valid, or a database operation failed.");
+        CAUSES.put(ReturnCode.DATABASE_ERROR, "The database is not ready or not valid, or a read of it failed (a write which fails is ERROR).");
         CAUSES.put(ReturnCode.CONSTRAINT_ERROR, "A unique value already exists: the account name of an invitation, or " +
                 "a new account name when renaming.");
         CAUSES.put(ReturnCode.ILLEGAL_SERVICE, "Never raised; the code is kept in the contract. Only methods which no request reaches throw it.");

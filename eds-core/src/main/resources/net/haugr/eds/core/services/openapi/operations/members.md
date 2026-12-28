@@ -1,9 +1,8 @@
 ## POST /members/createMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't an administrator, or `memberRole` is `ADMIN` and the requester isn't the Stone Administrator (the account which claimed the stone).
 - IDENTIFICATION_WARNING: An account with the name already exists, or has a name which looks like it (see `newAccountName`).
 - ILLEGAL_ACTION: The name is `admin` (ignoring case), or looks like it (`аdmin` with a Cyrillic `а`, `adm1n`), which is only ever the Stone Administrator's.
-- AUTHORIZATION_WARNING: `memberRole` is `ADMIN`, and the requester isn't the Stone Administrator (the account which claimed the stone).
 - VERIFICATION_WARNING: The name or credential is missing, the name is too long or breaks the rule of an account name, the display name breaks its rule, or the credential is too weak. Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
@@ -23,7 +22,7 @@ choose their own at once: the account has `mustChangePassphrase` until they have
 until then only a login, `updateMember` with a new passphrase, `fetchMembers` of the
 own account and a logout are allowed; every other request answers
 PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, except that whoever knows the first
-passphrase of an account which has not chosen can make the first choice himself (see "Accepted: whoever makes the first choice owns the account" in SECURITY.md), and the
+passphrase of an account which has not chosen can make the first choice himself (SECURITY.md, "A passphrase is the Member's alone"), and the
 administrator never sees the account recovery code: the stone makes it when the Member
 has chosen their own passphrase, and returns it in the answer of that `updateMember`
 (`recoveryKey`). Nothing of a Circle is wrapped to the keys of an account which has not
@@ -33,8 +32,8 @@ makes for it, or be added to a Circle by its name (`ILLEGAL_ACTION`), until its 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't an administrator (the role `ADMIN`) and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
-- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case) or looks like it, which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then. Or an invitation of a new name is into a Circle whose Circle Secret is being rotated (a retiring secret exists): the invitation holds one secret and the invited Member could not read what is still on the other, so it is refused until the rotation has ended; an existing account is added at once with both secrets and is not concerned.
-- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name. Or the request is made with a Session, not the passphrase of the requester: an invitation needs the passphrase, and it is asked for before the right to invite is tested (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
+- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case) or looks like it, which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then. Or an invitation of a new name is into a Circle whose Circle Secret is being rotated (a retiring secret exists): the invitation holds one secret and the invited Member could not read what is still on the other, so it is refused until the rotation has ended; an existing account is added at once with both secrets and is not concerned. Or an invitation of a new name would pass the limit of pending ones (`eds.invitation.max.pending`) or of those made in an hour (`eds.invitation.max.per.hour`), counted for the requester together with everybody invited by them and by those; an administrator (the role `ADMIN`) is not limited.
+- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or a `secret` is given without a `circleId`, or the name breaks the rule of an account name. Or the request is made with a Session, not the passphrase of the requester: an invitation needs the passphrase, and it is asked for before the right to invite is tested (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending, or another account or invitation has a name which looks like it (one whose invitation has expired is replaced).
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
 - SERVICE_BUSY: The name became an account while the invitation into the Circle was made. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.
@@ -54,7 +53,9 @@ administer. Returns the new account's ID in `memberId` and a one-time invitation
 token in `invitation`. EDS stores only a keyed hash of the token, so it can't be
 fetched again. The invitation expires after `eds.invitation.timeout.hours` (default
 168), and becomes void if the MasterKey changes. While it is pending, the name can't
-be invited again; once it has expired, a new invitation for the name replaces it. A
+be invited again; once it has expired, a new invitation for the name, or for one which looks
+like it, replaces it at once (`createMember` and a rename find the name taken until the stone
+has removed the expired invitation, which it does each hour). A
 pending invitation is an account: only the Stone Administrator can delete it
 (`deleteMember`), so an administrator who is not the Stone Administrator can't withdraw
 the invitation they mistyped.
@@ -63,7 +64,7 @@ With a `circleId`, the invited Member joins the Circle when accepting: the Circl
 key is sealed with a key derived from the token (HKDF-SHA512) and with the MasterKey,
 so only the holder of the token can unlock it, and no one has to add the Member after
 the acceptance. If the name already belongs to an account, it is added to the Circle
-at once with `trustLevel`, and no invitation is returned. No invitation of a new name is issued into a Circle while its Circle Secret is being rotated (`ILLEGAL_ACTION`; ask again once the rotation has ended). An invitation into a Circle also ends when the Circle Secret is rotated, when a Trustee is removed from the Circle or leaves it, when an administrator of the Circle is lowered, and when a Member of the Circle is deleted or invalidated: all the pending invitations into the Circle are then deleted (the stone does not keep who issued one); the invited person can still accept, gets the account without the Circle, and an administrator of the Circle then adds the account to it. The pending account still counts against the limit of pending invitations and holds its name until it is accepted or expires.
+at once with `trustLevel`, and the answer has its `memberId` and no `invitation`. No invitation of a new name is issued into a Circle while its Circle Secret is being rotated (`ILLEGAL_ACTION`; ask again once the rotation has ended). An invitation into a Circle also ends when the Circle Secret is rotated, when a Trustee is removed from the Circle or leaves it, when an administrator of the Circle is lowered, and when a Member of the Circle is deleted or invalidated: all the pending invitations into the Circle are then deleted (the stone does not keep who issued one); the invited person can still accept, gets the account without the Circle, and an administrator of the Circle then adds the account to it. The pending account still counts against the limit of pending invitations and holds its name until it is accepted or expires.
 
 A `secret` is kept with the invitation and becomes the Trustee's secret when the
 invitation is accepted, or at once for an account which exists already. A client can
@@ -79,6 +80,7 @@ To accept, the invited person sends a request to `updateMember` with
 ## POST /members/login
 permission: PROCESS_MEMBER
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; a login needs the passphrase.
+- ILLEGAL_ACTION: Only when a new stone is claimed: the account name looks like `admin`, but isn't exactly it (in any case of letters).
 
 Starts a session for the Member. **Fields:** only the authentication fields. The
 first login of a claimed stone also returns the Stone Administrator's first account
@@ -130,7 +132,7 @@ Stone Administrator only, with the passphrase in the request: a Session is not e
 permission: PROCESS_MEMBER
 - ILLEGAL_ACTION: The new name is `admin` (ignoring case) and the requester isn't the Stone Administrator, or it looks like `admin` without being it (also for the Stone Administrator): the name, and what looks like it, is only ever the Stone Administrator's.
 - CONSTRAINT_ERROR: The new account name already exists, or another account has a name which looks like it (the account's own name in another case, or its own look-alike, is allowed).
-- VERIFICATION_WARNING: The new name is too long or breaks the rule of an account name (see `createMember`), or the display name breaks the rule of a display name, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
+- VERIFICATION_WARNING: The new name is too long or breaks the rule of an account name (see `createMember`), or the display name breaks the rule of a display name, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. Or the public key holds other characters than letters (A to Z, a to z), digits and `. _ : + / = -`, or `settings` is not a JSON object. When accepting an invitation or recovering the account: `newCredential` is missing, or (told only for a right token or code) too weak.
 - AUTHENTICATION_WARNING: When accepting an invitation: the name is unknown, the account has no invitation pending, or the token is wrong (all answered alike, `The given invitation is invalid.`, so the answer doesn't tell which accounts exist); or the token is right, but the invitation has expired.
 
 **Fields** (all optional; only the given ones change):
@@ -139,7 +141,7 @@ permission: PROCESS_MEMBER
 |---|---|
 | `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. A name which holds an invitation which has expired is still taken, and answered as one which exists, until the stone has removed the invitation (it looks for expired ones each hour) or the name is invited again. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
-| `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
+| `publicKey` | New external public key, up to 32768 characters: only letters (A to Z, a to z), digits and `. _ : + / = -`, as others are shown it. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
 | `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), not unique, never empty, also not to the eye: something visible, no invisible character (control, format, default-ignorable such as a variation selector, line or paragraph separator, Hangul filler, blank Braille pattern) but the parts of an emoji sequence (a variation selector after a pictograph or in a keycap, a zero-width joiner between pictographs, the tags of a flag: after a black flag 2 to 7 tag letters or digits and the cancel tag, nothing else of tags), no symbol which draws nothing or a box, no combining mark without a character before it, and at most 4 marks on one character. Every space inside is stored as one plain space. |
 | `avatar` | New avatar, the ID of a picture the clients know. An empty value removes it. |
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
@@ -175,7 +177,7 @@ key of the end-to-end encryption, which the stone never sees.
 
 ## POST /members/invalidate
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The requesting Member is the Stone Administrator, the last Trustee of a Circle, or the last Administrator of a Circle.
+- ILLEGAL_ACTION: The requesting Member has the role `ADMIN` (every administrator, not only the Stone Administrator), or is the last Trustee of a Circle, or the last Administrator of a Circle.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; invalidating needs the passphrase.
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
@@ -185,7 +187,9 @@ invalidates another Member, whoever asks. The
 account keeps existing, but it first leaves all its
 Circles, as when it is deleted: the Circle Secret of each is rotated, so nothing the
 account's keys opened stays open. The pending invitations into each of its Circles are deleted too. An account which is the last Trustee of a Circle
-can't be invalidated, as it can't be deleted: nobody could unlock the Circle again.
+can't be invalidated, as it can't be deleted: nobody could unlock the Circle again. Nor can
+an account with the role `ADMIN`: the Stone Administrator takes the role away first, and has
+it always.
 
 ## POST /members/recovery
 permission: PROCESS_MEMBER
@@ -274,14 +278,16 @@ permission: FETCH_MEMBER
 |---|---|---|
 | `memberId` | no | Fetch only this Member. |
 
-Without `memberId`, returns all Members sorted by name (no paging). With
+Without `memberId`, returns all Members sorted by name (no paging), those with a pending
+invitation included, and no Circles: every Member sees every other Member. With
 `memberId`, returns that Member and Circles: for the requester themselves, their
-own Circles; for the Stone Administrator, all Circles of the Member; for others,
+own Circles; for an administrator (the role `ADMIN`), all Circles of the Member; for others,
 all Circles of the Member if `eds.show.trustees` is true, otherwise (the default)
 only the Circles both share. The Circles carry no shared value (`circleKey` is null); read it with
 `fetchCircles` for one Circle. With it true, any Member can learn every Circle of the
-stone and who is in it, though not its data. The requester's own record carries their `settings` and their
-`vault`; nobody else gets them.
+stone and who is in it, though not its data. The requester's own record, fetched by their own `memberId`,
+carries their `settings`, their `vault`, `hasRecoveryKey` and `recoveryIssued`; in a list, and for
+anybody else, these are null.
 
 ## GET /members
 same-as: POST /members/fetchMembers
@@ -293,6 +299,6 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## GET /members/{memberId}
 same-as: POST /members/fetchMembers
 
-Returns the Member `memberId` and the Circles it shares with the requesting Member, without a shared value.
+Returns the Member `memberId` and those of its Circles which the requesting Member may see (see `fetchMembers`), without a shared value.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

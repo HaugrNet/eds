@@ -21,7 +21,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 
-import java.io.Serial;
 import java.time.LocalDateTime;
 import java.util.Map;
 import jakarta.json.bind.annotation.JsonbDateFormat;
@@ -44,12 +43,9 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
 @Schema(description = "Request for the Data Objects that failed the sanity check.")
 public final class SanityRequest extends Authentication implements CircleIdRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
-
     /** The CircleId. */
-    @Schema(description = "Optional ID of a Circle, to limit the result to that Circle.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "Optional ID of a Circle, to limit the result to that Circle; the requester must be an administrator of it (trust level ADMIN), or have the "
+            + "role ADMIN.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;
@@ -60,8 +56,6 @@ public final class SanityRequest extends Authentication implements CircleIdReque
     @JsonbProperty(value = Constants.FIELD_SINCE)
     @JsonbDateFormat
     @JsonbNillable
-    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime since = null;
 
     // =========================================================================

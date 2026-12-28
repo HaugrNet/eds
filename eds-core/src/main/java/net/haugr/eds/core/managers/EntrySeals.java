@@ -32,10 +32,11 @@ import org.slf4j.LoggerFactory;
  * a subkey of the Circle Secret which is also of the entry (its Circle, its
  * feature and its own ID), and the owner tag, a keyed value of the
  * Circle Secret by which a Member's own entries are found. Both are made
- * anew when the Circle Secret is rotated (PLAN.md, Crypto C6). The row of the
- * entry is sealed under the MasterKey as well (<code>row_mac</code>), which
- * is what stops a Member who can write the database from giving an entry
- * an author: he has the Circle Secret, not the MasterKey.</p>
+ * anew when the Circle Secret is rotated (RUNTIME.md, "Rotating a Circle
+ * Secret"). The row of the entry is sealed under the MasterKey as well
+ * (<code>row_mac</code>), which is what stops a Member who can write the
+ * database from giving an entry an author: he has the Circle Secret, not the
+ * MasterKey.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -102,7 +103,7 @@ final class EntrySeals {
 
     /**
      * Opens the author of an entry while the Circle Secret may be rotated
-     * (PLAN.md, Crypto C6): the entries are sealed anew one by one, so it is
+     * (RUNTIME.md, "Rotating a Circle Secret"): the entries are sealed anew one by one, so it is
      * either secret: the one the request reads with, or the other of the rotation.
      *
      * @param current  The Circle Secret the request reads with

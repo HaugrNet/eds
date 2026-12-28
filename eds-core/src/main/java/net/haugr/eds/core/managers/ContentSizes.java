@@ -29,10 +29,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Sets the size of the content in Metadata (PLAN.md, L1). The size is
- * the plaintext size, computed from the stored length and the chunk size in
- * the header (PLAN.md, Crypto §4), so the content itself is never read; one query
- * covers a whole listing.</p>
+ * <p>Sets the size of the content in Metadata (RUNTIME.md, "Content in JSON").
+ * The size is the plaintext size, computed from the stored length and the chunk
+ * size in the header (DATA.md, "Format, version 1"), so the content itself is
+ * never read; one query covers a whole listing.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

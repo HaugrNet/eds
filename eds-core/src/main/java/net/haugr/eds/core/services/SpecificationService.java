@@ -34,10 +34,10 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 /**
- * <p>Serves the API contract (PLAN.md, L2): the OpenAPI specification
- * {@code openapi.json} from the eds-api jar, byte for byte as checked in. The
- * build ensures that it describes the running code (OpenApiContractTest), so
- * nothing is derived at runtime.</p>
+ * <p>Serves the API contract (BEHAVIOUR.md, "Rules of the contract"): the
+ * OpenAPI specification {@code openapi.json} from the eds-api jar, byte for
+ * byte as checked in. The build ensures that it describes the running code
+ * (OpenApiContractTest), so nothing is derived at runtime.</p>
  *
  * <p>A GET does not come here on a stone: {@code SpecificationRoute} of
  * eds-quarkus answers it before, with the same headers, from one buffer for

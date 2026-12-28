@@ -54,14 +54,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Business Logic for the EDS MasterKey (PLAN.md, Crypto §1): loading it at
- * startup, unlocking a locked EDS and the first setup.</p>
+ * <p>Business Logic for the EDS MasterKey (BEHAVIOUR.md, "The MasterKey"):
+ * loading it at startup, unlocking a locked EDS and the first setup.</p>
  *
  * <p>The database only holds the version and key check value (KCV) of the
  * MasterKey. A secret whose KCV doesn't match the stored one is rejected,
  * without decrypting anything. The MasterKey is not changed by this class: it
  * is the secret which unlocks the stone, and a stone without it is a stone
- * whose data can't be read (PLAN.md, Crypto §1); it is replaced only by the
+ * whose data can't be read (DATA.md, "The keys"); it is replaced only by the
  * replacement, see {@link MasterKeyRotationManager}. An unlocked stone refuses
  * a secret which differs from its own.</p>
  *
@@ -756,8 +756,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * Checks the settings of the database as {@link #settingsHold} does, under the lock of the settings, and sets the
      * memory of the stone from the rows which were checked ({@code SettingManager.adoptStored}): what the stone read
      * at its start, before the MasterKey was there, is not used any longer. It takes the lock of the settings, so it
-     * is called when the transaction locks or writes nothing but settings rows afterwards (PLAN.md, The order of the
-     * locks). The MasterKey must be loaded, or tried on this thread.
+     * is called when the transaction locks or writes nothing but settings rows afterwards (RUNTIME.md, "The one
+     * order"). The MasterKey must be loaded, or tried on this thread.
      *
      * @return True if the settings are what the stone sealed, and are set in its memory
      */
@@ -1036,7 +1036,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             recoveryCode = masterKey.unlockIf(material, 1, () -> {
                 // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
                 // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
-                // exists (PLAN.md, The order of the locks).
+                // exists (RUNTIME.md, "The one order").
                 SettingsSeal.renew(dao);
                 // The first account is made with the settings as the rows hold them, which are sealed now, and the memory
                 // of the stone, which read them at its start, is set from them last, under their lock.
@@ -1344,7 +1344,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         registerUndo(material.kcv());
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
         // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
-        // exists (PLAN.md, The order of the locks).
+        // exists (RUNTIME.md, "The one order").
         SettingsSeal.renew(dao);
 
         return material.kcv();

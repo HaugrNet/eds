@@ -16,12 +16,14 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -82,6 +84,22 @@ final class PassphrasePolicyTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
         assertEquals("The Credential is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 64 bits" + ADVICE, refused.getReturnMessage());
         assertNull(dao.findMemberByName("fourteen"));
+    }
+
+    /** The administrator's request holds the passphrase of the new account, which isn't kept once the account is made or refused. */
+    @Test
+    void testThePassphraseOfANewAccountIsOverwritten() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+
+        for (final int code : new int[] {ReturnCode.SUCCESS.getCode(), ReturnCode.IDENTIFICATION_WARNING.getCode()}) {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setAction(Action.CREATE);
+            request.setNewAccountName("overwritten");
+            request.setNewCredential(FIFTEEN.getBytes(StandardCharsets.UTF_8));
+
+            assertEquals(code, bean.processMember(request).getReturnCode());
+            assertArrayEquals(new byte[FIFTEEN.length()], request.getNewCredential());
+        }
     }
 
     @Test

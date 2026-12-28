@@ -26,7 +26,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 
 /**
  * <p>If the request was invoked with the CREATE action, then the response will
@@ -44,10 +43,6 @@ import java.io.Serial;
 @JsonbPropertyOrder({ Constants.FIELD_MEMBER_ID, Constants.FIELD_INVITATION, Constants.FIELD_SESSION, Constants.FIELD_RECOVERY_KEY })
 @Schema(description = "Result of processing a Member.")
 public final class ProcessMemberResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The MemberId. */
     @Schema(description = "ID of the Member; for a new Member, its new ID.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
@@ -72,7 +67,8 @@ public final class ProcessMemberResponse extends EDSResponse {
 
     /** The account recovery code. */
     @Schema(description = "The account recovery code, Base64-encoded, 32 bytes: returned when the stone made a new one for the Member (the first claim, "
-            + "an accepted invitation, the first passphrase the Member chose for an account an administrator made, the recovery request, "
+            + "an accepted invitation, the first passphrase the Member chose for an account an administrator made, a later change of the passphrase of an account which "
+            + "has a code, the recovery request, "
             + "a recovery with the code, and a rotation of the keys). It is shown only here and the stone keeps no copy; the Member must "
             + "keep it where only they can find it. With the code and the account name the Member can choose a new passphrase "
             + "(update request, credential type RECOVERY). Not to be confused with the chamber recovery key of the end-to-end encryption, "

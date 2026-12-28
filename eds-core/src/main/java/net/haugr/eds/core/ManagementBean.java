@@ -160,10 +160,10 @@ public class ManagementBean {
 
     /**
      * Lets the socket check its connections again, once the change is
-     * committed (PLAN.md, L4): a change of Members, Circles, Trustees or
-     * the MasterKey may end a Session or the access to a Circle. A change
-     * of one Circle names it, so only the connections which joined it are
-     * checked, and a change of one Member names the Member, so
+     * committed (RUNTIME.md, "Access which ends"): a change of Members,
+     * Circles, Trustees or the MasterKey may end a Session or the access to a
+     * Circle. A change of one Circle names it, so only the connections which
+     * joined it are checked, and a change of one Member names the Member, so
      * only its connections are.
      *
      * @param response The response of the change
@@ -302,7 +302,7 @@ public class ManagementBean {
 
     /**
      * Reads the settings from the database again, as another stone of it
-     * changed them (PLAN.md, Several stones on one database).
+     * changed them (RUNTIME.md, "The channel").
      */
     public void reloadSettings() {
         new SettingManager(settings, entityManager).reload();
@@ -370,8 +370,8 @@ public class ManagementBean {
     }
 
     /**
-     * Starts the replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"). The new version is loaded, the job
-     * which seals the stored values anew is started, and the other stones are told, when the request is committed.
+     * Starts the replacement of the MasterKey (RUNTIME.md, "Replacing the MasterKey"). The new version is loaded, the
+     * job which seals the stored values anew is started, and the other stones are told, when the request is committed.
      *
      * @param request The request of the Stone Administrator
      * @return The versions

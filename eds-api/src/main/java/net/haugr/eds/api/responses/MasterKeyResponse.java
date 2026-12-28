@@ -25,7 +25,6 @@ import net.haugr.eds.api.common.Utilities;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 
 /**
  * <p>The response from the MasterKey request is limited to error information,
@@ -41,10 +40,6 @@ import java.io.Serial;
  */
 @Schema(description = "Result of a MasterKey request; returnMessage says what happened.")
 public final class MasterKeyResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The account recovery code. */
     @Schema(description = "The account recovery code of the Stone Administrator, Base64-encoded, 32 bytes: returned when the stone made a new one, "

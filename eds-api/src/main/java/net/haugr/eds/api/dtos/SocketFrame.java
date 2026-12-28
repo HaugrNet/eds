@@ -19,8 +19,6 @@ package net.haugr.eds.api.dtos;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.api.common.Constants;
@@ -28,8 +26,8 @@ import net.haugr.eds.api.common.SocketFrameType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>A frame of the WebSocket of the stone (FEATURES.md), in both directions.
- * The type decides which fields are used.</p>
+ * <p>A frame of the WebSocket of the stone (RUNTIME.md, "The socket"), in
+ * both directions. The type decides which fields are used.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -65,11 +63,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_RETURN_CODE,
         Constants.FIELD_RETURN_MESSAGE })
 @Schema(description = "A frame of the WebSocket (`/socket`), JSON in a text frame, in both directions. The `type` decides which fields are used; the others are omitted. The first frame must be AUTH.")
-public final class SocketFrame implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class SocketFrame {
 
     /** The type of the frame. */
     @Schema(description = "The type of the frame.")

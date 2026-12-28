@@ -42,11 +42,15 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Logger;
+import org.h2.jdbc.JdbcConnection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.jdbc.PgConnection;
 
 /**
- * <p>Pins what the stone relies on in the pool of the database, Agroal 3.2.1, for the connections which the database ended, with
+ * <p>Pins what the stone relies on in the pool of the database, Agroal 3.3, for the connections which the database ended, with
  * connections which can be ended by the test and which answer as the driver of PostgreSQL does, with the sorter of PostgreSQL and the validator with a time limit, as Quarkus installs them. A connection which is aborted with an executor which runs in the calling thread is dropped by the pool when it is
  * returned, one aborted with another executor goes back alive; a connection which has been idle longer than the interval of the
  * foreground validation is replaced when it is taken, and one which has been idle for less is handed out dead, its first statement
@@ -74,6 +78,8 @@ final class AgroalPoolRecoveryTest {
             try {
                 return switch (method.getName()) {
                     case "isValid" -> !ended;
+                    // The pool tells the driver where a request begins and ends; the drivers of the stone do nothing then (the last test).
+                    case "beginRequest", "endRequest" -> null;
                     case "getWarnings" -> {
                         if (ended) {
                             throw new SQLException("This connection has been closed.", "08003");
@@ -234,5 +240,14 @@ final class AgroalPoolRecoveryTest {
             }
             assertEquals(0, pool.getMetrics().invalidCount());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"beginRequest", "endRequest"})
+    void testTheDriversDoNothingWhereARequestBeginsAndEnds(final String method) throws NoSuchMethodException {
+        // Agroal 3.3 skips the reset of a connection, which finds the closed ones, when its endRequest fails. A driver which
+        // has these methods of its own has to be looked at first (UPGRADE-PLAN.md), and the connections of this test with it.
+        assertEquals(Connection.class, PgConnection.class.getMethod(method).getDeclaringClass(), "the driver of PostgreSQL");
+        assertEquals(Connection.class, JdbcConnection.class.getMethod(method).getDeclaringClass(), "the driver of H2");
     }
 }

@@ -211,7 +211,8 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      * <p>Checks one Data Object: the digest over the stored ciphertext is
      * computed while reading it in batches (never the whole value), and
      * compared with the stored checksum. No key is needed. Not a security
-     * control, the GCM tags are (PLAN.md, Crypto §4); it finds silent corruption.</p>
+     * control, the GCM tags are (DATA.md, "The checksum"); it finds silent
+     * corruption.</p>
      *
      * <p>The digest is made with the algorithm the checksum was stored with
      * (the tag in front of it), so changing the hash algorithm setting

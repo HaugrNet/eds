@@ -50,7 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * What the stones say to each other (PLAN.md, Several stones on one database),
+ * What the stones say to each other (RUNTIME.md, "The channel"),
  * with the loopback of {@link Bus} for the channel of PostgreSQL: a message
  * reaches the others and not its sender, in pieces if it is long; what isn't
  * sealed with the same key, is old, is said again or isn't complete is dropped;
@@ -923,6 +923,37 @@ final class PeersTest {
         assertEquals(two.stone(), next(hellos).stone());
         clock.add(6_000);
         assertNull(hellos.poll(500, TimeUnit.MILLISECONDS), "a hello is answered by what the stone holds, not by a hello");
+    }
+
+    @Test
+    void testAStoneIsAloneUntilAnotherOneIsHeardWhateverItsClockSays() {
+        final SetClock clock = new SetClock();
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final List<String> late = new CopyOnWriteArrayList<>();
+        final List<String> forged = new CopyOnWriteArrayList<>();
+        sending(clock, late).publish(NOTE, "late");
+        final Peers stranger = stone(clock, other, 60_000, 120_000);
+        stranger.connect(forged::addAll);
+        stranger.publish(NOTE, "forged");
+        clock.add(3 * 60_000);
+        final Peers one = sending(clock, sent);
+
+        // Its own messages, and what isn't sealed with the key.
+        one.publish(NOTE, "own");
+        hear(one, sent);
+        hear(one, forged);
+        one.received("not a message");
+        assertFalse(sent.isEmpty());
+        assertFalse(forged.isEmpty());
+        assertTrue(one.alone());
+
+        // A stone whose message is too old to be heard is there as well, and is remembered over a new connection.
+        hear(one, late);
+        assertTrue(one.stones().isEmpty());
+        assertFalse(one.alone());
+        one.disconnect();
+        one.connect(sent::addAll);
+        assertFalse(one.alone());
     }
 
     @Test

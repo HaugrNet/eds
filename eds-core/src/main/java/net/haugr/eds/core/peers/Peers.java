@@ -44,23 +44,23 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>What the stones which share a database say to each other (PLAN.md,
- * Several stones on one database): a stone says what changed in its own memory,
- * and the others, which have their own, act on it. This class is the stone's
- * side of it: it makes a message, seals it, cuts it to pieces which a
- * notification of PostgreSQL holds, and gives them to the transport; and it
- * puts together, opens and checks what the transport brings, and hands it to
- * those who listen for its type.</p>
+ * <p>What the stones which share a database say to each other (RUNTIME.md, "The
+ * channel"): a stone says what changed in its own memory, and the others, which
+ * have their own, act on it. This class is the stone's side of it: it makes a
+ * message, seals it, cuts it to pieces which a notification of PostgreSQL holds,
+ * and gives them to the transport; and it puts together, opens and checks what
+ * the transport brings, and hands it to those who listen for its type.</p>
  *
  * <p>Without a transport (a stone on H2, and a unit test which doesn't need
  * one) nothing is sent, and nothing comes: the stone is alone, as it was.</p>
  *
- * <p>What the channel is held to (SECURITY.md): a message is sealed with a key of
- * the MasterKey, so it is neither readable nor possible to make without it; it
- * holds the sender's stone ID, a number which rises with each message of the
- * sender, and the time, so a message which was said once can't be said again;
- * a message which fails any of it is dropped, and nothing is said of why but in
- * the log at debug level, as anyone with the database may fill the channel.</p>
+ * <p>What the channel is held to (RUNTIME.md, "The channel"): a message is sealed
+ * with a key of the MasterKey, so it is neither readable nor possible to make
+ * without it; it holds the sender's stone ID, a number which rises with each
+ * message of the sender, and the time, so a message which was said once can't be
+ * said again; a message which fails any of it is dropped, and nothing is said of
+ * why but in the log at debug level, as anyone with the database may fill the
+ * channel.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -157,6 +157,8 @@ public class Peers {
     private final AtomicBoolean helloPending = new AtomicBoolean(false);
     /** When this stone connected: what was sent before it isn't heard, as a stone which has started has no memory of what it heard. */
     private volatile long connectedAt = Long.MIN_VALUE;
+    /** Whether no message of another stone was ever opened; written by the thread which listens. */
+    private volatile boolean alone = true;
     private final AtomicReference<ExecutorService> delivery = new AtomicReference<>();
     private ScheduledExecutorService timer = null;
 
@@ -202,6 +204,19 @@ public class Peers {
      */
     public boolean shared() {
         return transport.get() != null;
+    }
+
+    /**
+     * Whether this stone has never heard another one: true until a message
+     * which another stone sealed is opened, also one which is dropped then,
+     * for instance for its time, and false from then on. Unlike {@link
+     * #stones()} it doesn't forget a stone which was silent for a while, as
+     * every stone is during a break.
+     *
+     * @return True if no other stone was ever heard
+     */
+    public boolean alone() {
+        return alone;
     }
 
     // =========================================================================
@@ -525,6 +540,8 @@ public class Peers {
         final JsonObject json;
         try {
             final byte[] plain = sealer.open(aad(sender), Base64.getUrlDecoder().decode(text));
+            // Before the time is checked: a stone whose clock is wrong is there as well.
+            alone = false;
             json = JsonFactories.readObject(new String(plain, StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             // Not sealed with our MasterKey, or locked: nothing more is known, nor said.

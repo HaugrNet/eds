@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -28,6 +29,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +53,7 @@ import net.haugr.eds.core.model.entities.DataPart;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the streamed access to the encrypted data (PLAN.md, S1),
+ * <p>Tests for the streamed access to the encrypted data (RUNTIME.md, "Parts"),
  * on H2 and, if configured (see {@link StoreTestDatabases}), on PostgreSQL.</p>
  *
  * @author Kim Jensen
@@ -240,7 +242,7 @@ final class EncryptedDataStoreTest {
 
     /**
      * A 512 MB blob is written and read back in batches by a JVM with a
-     * 128 MB heap (PLAN.md, S1). Only on PostgreSQL; H2 holds the
+     * 128 MB heap (RUNTIME.md, "Parts"). Only on PostgreSQL; H2 holds the
      * value in memory.
      */
     @Test
@@ -254,12 +256,14 @@ final class EncryptedDataStoreTest {
                 HeapLimitedStoreCheck.class.getName(), url, String.valueOf(512L * MB)));
         runChild(command);
 
-        // The same with the §4 format: encrypt while writing, and decrypt
-        // the whole object and a range while reading (the download path).
+        // The same with the format of DATA.md: encrypt while writing, and
+        // decrypt the whole object and a range while reading (the download
+        // path).
         command.add("format");
         runChild(command);
 
-        // And a copy to another Circle, re-encrypted chunk by chunk (S4).
+        // And a copy to another Circle, re-encrypted chunk by chunk
+        // (RUNTIME.md, "Content in JSON").
         command.set(command.size() - 1, "copy");
         runChild(command);
     }
@@ -277,8 +281,8 @@ final class EncryptedDataStoreTest {
     /**
      * A download reads in batches, so an upload which commits in between
      * could mix two contents. With REPEATABLE READ (as the download sets,
-     * PLAN.md, S3), all batches come from the snapshot; without it, the
-     * later batches have the new content.
+     * RUNTIME.md, "Download"), all batches come from the snapshot; without it,
+     * the later batches have the new content.
      */
     private static void checkSnapshot(final DataSource dataSource) throws Exception {
         final long size = 8L * MB;
@@ -442,6 +446,19 @@ final class EncryptedDataStoreTest {
             // A failed write is undone, and the connection still commits by itself.
             final ByteArrayInputStream shorter = new ByteArrayInputStream(new byte[5]);
             assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 10, HashAlgorithm.SHA_512));
+            assertTrue(connection.getAutoCommit());
+            assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
+
+            // So is one which an error of the JVM ends, after its first part was stored.
+            final AssertionError error = new AssertionError("an error of the JVM");
+            try (InputStream breaking = new SequenceInputStream(new ByteArrayInputStream(new byte[2 * DataPart.HEAD_SIZE]), new InputStream() {
+                @Override
+                public int read() {
+                    throw error;
+                }
+            })) {
+                assertSame(error, assertThrows(AssertionError.class, () -> EncryptedDataStore.write(connection, id, breaking, 3L * MB, HashAlgorithm.SHA_512)));
+            }
             assertTrue(connection.getAutoCommit());
             assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
 

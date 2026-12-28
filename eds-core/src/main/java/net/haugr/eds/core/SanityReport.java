@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * <p>The outcome of the sanity checks (PLAN.md, S4, and PLAN.md, Crypto §4),
+ * <p>The outcome of the sanity checks (RUNTIME.md, "Checking the content"),
  * so monitoring can raise an alarm: when the last run ended, how many Data
  * Objects it checked and found damaged, how many are marked as failed
  * in total, and how many can't be checked. Shared by the whole instance; the

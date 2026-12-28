@@ -38,10 +38,10 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The API contract (PLAN.md, L1): the checked-in specification
- * {@code eds-api/src/main/resources/openapi.json} must be exactly the one
- * generated from the code. Any API change therefore shows up as a change of
- * the contract file, which is reviewed with the code; the clients are
+ * <p>The API contract (BEHAVIOUR.md, "Rules of the contract"): the checked-in
+ * specification {@code eds-api/src/main/resources/openapi.json} must be exactly
+ * the one generated from the code. Any API change therefore shows up as a
+ * change of the contract file, which is reviewed with the code; the clients are
  * generated from that file.</p>
  *
  * <p>After a deliberate API change, update the contract with

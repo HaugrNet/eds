@@ -384,14 +384,14 @@ public class SanitizerBean {
 
     /** What a run has done so far. */
     private static final class Counts {
-        private long checked = 0;
-        private long flawed = 0;
-        private long unresolved = 0;
+        private long checked;
+        private long flawed;
+        private long unresolved;
         /** Those of the unresolved ones which the database can't read. */
-        private long unreadable = 0;
+        private long unreadable;
         /** Counted as the storage capacity is: the stored length and an amount for each Data Object. */
-        private long bytes = 0;
-        private boolean switchedOff = false;
+        private long bytes;
+        private boolean switchedOff;
     }
 
     /** One of the two parts of a run. Both add to the same counts, and each has its own failures in a row. */

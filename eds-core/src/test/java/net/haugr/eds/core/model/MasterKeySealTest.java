@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +33,7 @@ import java.util.function.Consumer;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -157,7 +159,10 @@ final class MasterKeySealTest extends DatabaseSetup {
             old.setStateSeal(text);
             assertFalse(MasterKeySeal.holds(old, 2, 1, ownKeys()), String.valueOf(text));
             assertFalse(MasterKeySeal.holds(old, 2, 2, otherKeys()), String.valueOf(text));
+            assertFalse(RowSeal.holdsPart(MasterKeySeal.fieldsOf(old, 2), text, true, otherKeys()), String.valueOf(text));
         }
         assertTrue(masterKey.isUnlocked());
+        masterKey.lock();
+        assertNull(masterKey.loadedMaterial(1));
     }
 }

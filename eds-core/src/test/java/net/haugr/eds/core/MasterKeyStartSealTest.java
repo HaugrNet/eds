@@ -552,6 +552,21 @@ final class MasterKeyStartSealTest extends DatabaseSetup {
         assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
     }
 
+    /** The same if only the part of the current key is right: that of the next key counts too. */
+    @Test
+    void testANextKeyForAStartWhichTheNextKeyDidNotSealIsRefused() throws GeneralSecurityException {
+        startTheReplacement();
+        change(SEAL_IS + forged(2, 1, OLD, OLD) + "'" + OF_THE_NEW);
+        stop();
+        assertTrue(give(OLD, null).isOk());
+
+        final MasterKeyResponse response = give(OLD, NEW);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertTrue(response.getReturnMessage().contains(UNSEALED), response.getReturnMessage());
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+    }
+
     // =========================================================================
     // Genuine replacements
     // =========================================================================
@@ -654,6 +669,42 @@ final class MasterKeyStartSealTest extends DatabaseSetup {
 
         assertEquals(sealed ? List.of(1, 2) : List.of(2), MasterKey.getInstance().loadedVersions());
         assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    /** A second stone which has both versions loaded, and looks at the database again. */
+    private List<String> warningsOfTheLook(final MasterKey.Material old, final MasterKey.Material next) {
+        MasterKey.getInstance().install(old, 1);
+        assertTrue(MasterKey.getInstance().addVersion(next, 2, old.kcv()));
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(new MasterKeyManager(settings, entityManager).refreshVersions());
+            assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+
+            return log.warnings();
+        }
+    }
+
+    /** Who has the new key alone can't make a second stone keep the old version: that key did not seal it. */
+    @Test
+    void testASecondStoneLetsGoOfAnOldVersionWhichOnlyTheNewKeySealed() throws GeneralSecurityException {
+        startTheReplacement();
+        final MasterKey.Material next = keysOf(NEW, 2);
+        takeOver();
+        change(SEAL_IS + forged(1, 2, NEW, NEW) + "'" + OF_THE_OLD);
+
+        assertOne(warningsOfTheLook(deriveTestKey(bytes(OLD)), next), "version 1 is let go of");
+    }
+
+    /** A second stone which looks at the database only when the old version is retired lets go of it, which is no failure. */
+    @Test
+    void testASecondStoneWhichMissedTheTakeOverLetsGoOfTheRetiredVersion() {
+        startTheReplacement();
+        final MasterKey.Material next = keysOf(NEW, 2);
+        assertTheReplacementEnds();
+        final long failures = RowSealAlarm.failures();
+
+        assertEquals(List.of(), warningsOfTheLook(deriveTestKey(bytes(OLD)), next));
+
+        assertEquals(failures, RowSealAlarm.failures());
     }
 
     /** A seal of the start which an older build left on the row goes with the retirement. */

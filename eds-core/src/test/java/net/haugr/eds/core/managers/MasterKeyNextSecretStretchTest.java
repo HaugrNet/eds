@@ -295,6 +295,77 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
+    private static void installOtherIf(final int current) {
+        final MasterKey masterKey = MasterKey.getInstance();
+        if (masterKey.isUnlocked() && (masterKey.getVersion() == current)) {
+            installOther();
+        }
+    }
+
+    /** The start of a stone with both sources, whose manager reads the rows as they are given. */
+    private void startWithBoth(final Function<List<MasterKeyEntity>, List<MasterKeyEntity>> rows) throws IOException {
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, write(TEST_MASTERKEY_SECRET));
+        System.setProperty(MasterKeyManager.NEXT_URL_PROPERTY, write(NEXT));
+        MasterKey.getInstance().lock();
+        try {
+            new MasterKeyManager(settings, new CommonDao(entityManager) {
+                @Override
+                public List<MasterKeyEntity> findAllMasterKeys() {
+                    return rows.apply(super.findAllMasterKeys());
+                }
+            }).loadAtStartup();
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+    }
+
+    /** A request gives the stone another key before its start has read the row of the next version: that is no unsealed start, and nothing is loaded. */
+    @Test
+    void testAStartWhichFindsAnotherKeyJudgesNoSealWithIt() throws IOException {
+        final long failures = RowSealAlarm.failures();
+
+        startWithBoth(stored -> {
+            installOtherIf(1);
+            return withTheNextRow(stored, () -> { });
+        });
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
+    /** The same while the start stretches the old key, after the take-over: the old version is not loaded beside the other key. */
+    @Test
+    void testAStartWhichStretchesTheOldKeyLoadsNothingBesideAnotherKey() throws IOException {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        assertTrue(prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        final MasterKeyRotationJob stopping = stoppingAfterTheTakeOver();
+        assertThrows(IllegalStateException.class, stopping::run);
+
+        startWithBoth(stored -> List.of(stored.getFirst(), disturbed(stored.getLast(), () -> installOtherIf(2))));
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** A copy of a row, which runs an action first when its salt is read. */
+    private static MasterKeyEntity disturbed(final MasterKeyEntity stored, final Runnable during) {
+        final MasterKeyEntity row = new MasterKeyEntity() {
+            @Override
+            public String getKdfSalt() {
+                during.run();
+                return super.getKdfSalt();
+            }
+        };
+        row.setVersion(stored.getVersion());
+        row.setKcv(stored.getKcv());
+        row.setKdfSalt(stored.getKdfSalt());
+        row.setKdfIterations(stored.getKdfIterations());
+        row.setState(stored.getState());
+        row.setStateSeal(stored.getStateSeal());
+
+        return row;
+    }
+
     /** A replacement which commits and is loaded while a look at the database has read the rows already: its version is not missing in the table. */
     @Test
     void testALookWhichReadTheRowsBeforeTheStartDoesNotCallTheVersionMissing() {

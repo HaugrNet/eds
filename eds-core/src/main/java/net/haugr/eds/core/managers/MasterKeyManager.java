@@ -328,7 +328,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             final boolean newer = (row.getVersion() > current) && (row.getState() == MasterKeyState.NEXT) && !masterKey.isLoaded(row.getVersion());
             final Loading loading = newer ? loadWith(row, current, beside, next) : Loading.LOADED;
             if (loading == Loading.NOT_SEALED) {
-                refuseUnsealedStart(row, current);
+                throw refusalOfUnsealedStart(row, current);
             } else if ((loading == Loading.NO_KEY) && ((next == null) || (next.length == 0))) {
                 // Another next key than the one of the version is told by loadWith.
                 LOGGER.warn("This stone has no source for the MasterKey version {} ({}), which the database still uses: it is locked when it meets a value "
@@ -356,8 +356,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * <p>To go on with the current key would be to go on with a key which leaked, if somebody made a finished replacement look
      * like one under way.</p>
      */
-    private static void refuseUnsealedStart(final MasterKeyEntity row, final int current) {
-        throw new IllegalActionException(unsealedStart(row.getVersion(), current));
+    private static IllegalActionException refusalOfUnsealedStart(final MasterKeyEntity row, final int current) {
+        return new IllegalActionException(unsealedStart(row.getVersion(), current));
     }
 
     private static String unsealedStart(final int next, final int current) {
@@ -1196,7 +1196,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         } else if (!startHolds(running, current, current, keysOf(current, beside)) || !startHolds(running, current, running.getVersion(), material)) {
             material.wipe();
             RowSealAlarm.failed(MasterKeyEntity.TABLE, versionKey(running.getVersion()));
-            refuseUnsealedStart(running, current);
+            throw refusalOfUnsealedStart(running, current);
         } else if (add(material, running, beside)) {
             writeNewer(rows);
         } else {

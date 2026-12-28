@@ -2260,7 +2260,7 @@ pool puts its own value back, which is none, not that of the URL. `tcpKeepAlive=
 better left out: the driver stops waiting, but keeps the thread and the connection of each such login until the database answers, so they pile
 up during a long stall. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
 on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then
-the stone closes its sockets with 1013, reads its settings and MasterKeys again and says hello, as after any cut. A
+the stone closes its sockets with 1013 (not a stone which never heard another, see *A break of the channel*), reads its settings and MasterKeys again and says hello, as after any cut. A
 connection of the channel which the database ended is never put back into the pool.
 
 **A claim which stays refused.** A claim is an advisory lock, and an advisory lock is of
@@ -2299,7 +2299,12 @@ its message of life, and the people it showed as present with it.
 by the stone: it connects again after one second, waiting longer each time up to 30
 seconds. What was said meanwhile it cannot know, so when the connection is back it closes
 its sockets with code 1013, *try again later*; the clients read what they show again and
-reconnect, as after any failure. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
+reconnect, as after any failure. A stone which never heard another since it was started, so
+the only stone of its database, keeps its sockets, and checks the access of each against the
+database: at once, on the pool of the requests, so an instance with many sockets open is
+busy for a moment. If the database came back with less than it had (a failover, a restore from
+a backup), the clients show what is gone until they read again; restart the stone then, which
+closes the sockets. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
 
 A socket is also closed with code 1013 for three other causes, and Rune reconnects after
 each with its back-off: the Member has 16 sockets open on this stone already (the new

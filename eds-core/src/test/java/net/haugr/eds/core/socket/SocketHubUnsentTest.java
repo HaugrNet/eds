@@ -595,6 +595,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         assertEquals(1, hub.placesTaken(MEMBER_2_ID));
         assertTrue(hub.unsentOf(MEMBER_2_ID) > 0);
 
+        hearAnother(peers);
         peers.gap();
 
         assertTrue(victim.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -635,6 +636,14 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         assertCountedUntilRead("peer");
     }
 
+    /** Another stone says hello to this one: only a stone which has heard another closes its connections at a gap. */
+    private void hearAnother(final Peers peers) {
+        final Peers another = new Peers();
+        peerLinks.add(another);
+        another.connect(texts -> texts.forEach(peers::received));
+        assertFalse(peers.alone());
+    }
+
     /** The grace is a minute, so what is given back within the test is not given back by the forced close. */
     private void assertCountedUntilRead(final String way) throws InterruptedException {
         final AtomicLong nanos = new AtomicLong(1);
@@ -666,7 +675,10 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 // The library says both of one connection.
                 hub.closed(victim.id);
             }
-            case "gap" -> peers.gap();
+            case "gap" -> {
+                hearAnother(peers);
+                peers.gap();
+            }
             default -> hub.closed(victim.id);
         }
         victim.awaitTheEndOfTheClose("peer".equals(way));

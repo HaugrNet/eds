@@ -749,18 +749,28 @@ public class SocketHub {
      * read what they show again, as after any failure of the stone. What the
      * other stones have shown as present is forgotten: they tell it anew when
      * they hear the hello which follows.
+     *
+     * <p>A stone which never heard another has nobody it lost, so its
+     * connections stay. But a stone may have been started during the break,
+     * and have ended an access, so every access is checked again before
+     * anything more is sent. What else such a stone told is not told here:
+     * the clients see it at their next read.</p>
      */
     private void lostTheOthers() {
         synchronized (presenceLock) {
             remote.clear();
         }
-        for (final Client client : List.copyOf(clients.values())) {
-            if (clients.remove(client.connection.id()) != null) {
-                stopWaiting(client);
-                leave(client);
-                gone(client);
-                client.discardUnsent();
-                closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+        if (peers.alone()) {
+            applyAccess(AccessChange.EVERYONE);
+        } else {
+            for (final Client client : List.copyOf(clients.values())) {
+                if (clients.remove(client.connection.id()) != null) {
+                    stopWaiting(client);
+                    leave(client);
+                    gone(client);
+                    client.discardUnsent();
+                    closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+                }
             }
         }
     }

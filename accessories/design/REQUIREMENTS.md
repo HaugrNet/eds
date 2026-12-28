@@ -311,7 +311,8 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   configuration and no load balancer stickiness.
 - What was in the memory of a stone is either in the database or told over the
   sealed, replay-protected channel; a gap in the channel closes the sockets with
-  1013 so clients read again. A rotation, the sanity job and the setup of the
+  1013 so clients read again; a stone which never heard another keeps them, and
+  checks their access against the database. A rotation, the sanity job and the setup of the
   MasterKey run on one stone at a time (advisory locks).
 - A Session made on one stone is valid on every other.
 

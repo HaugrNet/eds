@@ -157,6 +157,8 @@ public class Peers {
     private final AtomicBoolean helloPending = new AtomicBoolean(false);
     /** When this stone connected: what was sent before it isn't heard, as a stone which has started has no memory of what it heard. */
     private volatile long connectedAt = Long.MIN_VALUE;
+    /** Whether no message of another stone was ever opened; written by the thread which listens. */
+    private volatile boolean alone = true;
     private final AtomicReference<ExecutorService> delivery = new AtomicReference<>();
     private ScheduledExecutorService timer = null;
 
@@ -202,6 +204,19 @@ public class Peers {
      */
     public boolean shared() {
         return transport.get() != null;
+    }
+
+    /**
+     * Whether this stone has never heard another one: true until a message
+     * which another stone sealed is opened, also one which is dropped then,
+     * for instance for its time, and false from then on. Unlike {@link
+     * #stones()} it doesn't forget a stone which was silent for a while, as
+     * every stone is during a break.
+     *
+     * @return True if no other stone was ever heard
+     */
+    public boolean alone() {
+        return alone;
     }
 
     // =========================================================================
@@ -525,6 +540,8 @@ public class Peers {
         final JsonObject json;
         try {
             final byte[] plain = sealer.open(aad(sender), Base64.getUrlDecoder().decode(text));
+            // Before the time is checked: a stone whose clock is wrong is there as well.
+            alone = false;
             json = JsonFactories.readObject(new String(plain, StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             // Not sealed with our MasterKey, or locked: nothing more is known, nor said.

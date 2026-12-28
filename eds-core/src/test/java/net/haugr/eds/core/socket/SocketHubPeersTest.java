@@ -31,21 +31,27 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.FeatureBean;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.peers.Peers;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.SerializedEntityManager;
@@ -301,9 +307,133 @@ final class SocketHubPeersTest extends DatabaseSetup {
         assertNotEquals(0, hubB.connections());
     }
 
+    @Test
+    void testAGapOfAStoneWhichNeverHeardAnotherChecksTheAccessAndKeepsTheConnections() throws InterruptedException {
+        final LoneStone lone = new LoneStone();
+        final Client here = joined(lone.hub, MEMBER_3);
+        assertTrue(lone.peers.alone());
+
+        lone.peers.gap();
+
+        assertTrue(lone.checks.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS), "the access is checked");
+        addEntry("after the break");
+        assertEquals(b64("after the break"), here.expect("ADDED").getJsonObject("entry").getString("content"));
+        assertEquals(1, lone.hub.connections());
+        assertEquals(1L, here.closed.getCount());
+    }
+
+    @Test
+    void testAGapOfAStoneWhichNeverHeardAnotherClosesTheConnectionOfAnEndedSession() throws InterruptedException {
+        final LoneStone lone = new LoneStone();
+        final Client here = joined(lone.hub, MEMBER_3);
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, here.token);
+        logout.setAction(Action.LOGOUT);
+        assertTrue(prepareManagementBean(shared, settings).processMember(logout).isOk());
+        shared.flush();
+
+        // A stone which was started during the break ended the Session, and nobody told this one.
+        lone.peers.gap();
+
+        assertTrue(here.closed.await(WAIT_SECONDS, TimeUnit.SECONDS), "the connection is closed");
+        assertEquals(SocketConnection.POLICY_VIOLATION, here.code.get());
+    }
+
+    @Test
+    void testAGapOfAStoneWhichNeverHeardAnotherTellsARemovedTrusteeThatItLeft() {
+        final LoneStone lone = new LoneStone();
+        final Client here = joined(lone.hub, MEMBER_3);
+        final ProcessTrusteeRequest remove = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        remove.setAction(Action.REMOVE);
+        remove.setCircleId(CIRCLE_1_ID);
+        remove.setMemberId(MEMBER_3_ID);
+        assertTrue(prepareManagementBean(shared, settings).processTrustee(remove).isOk());
+        shared.flush();
+
+        lone.peers.gap();
+
+        final JsonObject left = here.expect("LEFT");
+        assertEquals(CIRCLE_1_ID, left.getString("circleId"));
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), left.getInt("returnCode"));
+        assertEquals(1, lone.hub.connections());
+        assertEquals(1L, here.closed.getCount());
+    }
+
+    @Test
+    void testNothingIsToldAfterAGapUntilTheAccessCouldBeChecked() throws InterruptedException {
+        final LoneStone lone = new LoneStone();
+        final Client here = joined(lone.hub, MEMBER_3);
+
+        // The database can't be read.
+        lone.failing.set(true);
+        lone.peers.gap();
+        assertTrue(lone.checks.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS), "the access is checked");
+        addEntry("unchecked");
+        assertTrue(lone.checks.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS), "it is checked again before the entry is told");
+        lone.failing.set(false);
+        addEntry("checked");
+
+        // The first which is told is the one after a check which succeeded.
+        assertEquals(b64("checked"), here.expect("ADDED").getJsonObject("entry").getString("content"));
+        assertEquals(1, lone.hub.connections());
+        assertEquals(1L, here.closed.getCount());
+    }
+
+    @Test
+    void testAGapClosesTheConnectionsAlsoWhenTheOtherStoneWasForgotten() throws InterruptedException {
+        final LoneStone lone = new LoneStone();
+        final Client here = joined(lone.hub, MEMBER_3);
+        final CountDownLatch gone = new CountDownLatch(1);
+        lone.peers.onGone(_ -> gone.countDown());
+        final Peers another = new Peers();
+        connected.add(another);
+        another.connect(texts -> texts.forEach(lone.peers::received));
+        another.disconnect();
+        assertTrue(gone.await(WAIT_SECONDS, TimeUnit.SECONDS), "the other stone is forgotten");
+        assertTrue(lone.peers.stones().isEmpty());
+
+        lone.peers.gap();
+
+        assertTrue(here.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, here.code.get());
+        assertEquals(0, lone.hub.connections());
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================
+
+    /** A stone which hears only itself; its checks of the access are counted, and fail if the test says so. */
+    private final class LoneStone {
+
+        private final Semaphore checks = new Semaphore(0);
+        private final AtomicBoolean failing = new AtomicBoolean(false);
+        private final Peers peers = new Peers(50, 400);
+        private final SocketHub hub = new SocketHub(new FeatureBean(shared, settings, event -> { }) {
+            @Override
+            public Set<String> readableCircles(final byte[] token) {
+                final boolean fails = failing.get();
+                checks.release();
+                if (fails) {
+                    throw new EDSException(ReturnCode.DATABASE_ERROR, "The database can't be read.");
+                }
+                return super.readableCircles(token);
+            }
+        }, 200, peers);
+
+        private LoneStone() {
+            hubs.add(hub);
+            connected.add(peers);
+            first.set(hub);
+            peers.connect(texts -> texts.forEach(peers::received));
+        }
+    }
+
+    private void addEntry(final String content) {
+        final EntryRequest body = new EntryRequest();
+        body.setKind("note");
+        body.setContent(b64(content));
+        assertTrue(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, body).isOk());
+    }
 
     private Client authenticated(final SocketHub hub, final String account) {
         final Client client = new Client(hub);

@@ -3090,7 +3090,7 @@ shortly."); **signals** 256 K characters at once and 32 K more each second, a si
 dropped, and so is one over **100 signal frames** at once and 50 more each second (for each connection; the 16 connections of a Member have 16 times that). Closes: **1008** policy violation (clients take it for an ended session), **1013** try
 again later, **1001** going away (a connection which stayed silent after a ping; clients reconnect). If the channel between stones is cut and made good, or a hole shows in the numbers of a sender, the connections are closed
 (1013, "The stone lost contact with the other stones, try again") so clients read again what they
-show.
+show. A stone which never heard another keeps them, and checks the access of each ("A gap" in "Several stones on one database").
 
 #### L5: Download tokens and thumbnails
 
@@ -3384,6 +3384,18 @@ hole shows in the numbers of a sender, the stone closes the connections of its s
 show again), forgets the presence of the other stones, reads the settings and the
 MasterKeys of the database again, drops its cache of status keys, and says hello, so that
 the others tell their presence. A stone which has just started says hello in the same way.
+
+A stone which never heard another (`Peers.alone`: no message sealed by another stone was ever opened since it was started, also none which
+was dropped for its time) does all of this but one thing: it keeps the connections of its socket, and checks the access of each against the
+database as after a change of everyone (`AccessChange.EVERYONE`), before anything more of a Circle is sent. So a single stone on PostgreSQL
+closes no socket when its database restarts. The check is there because a stone may have been started during the break and have ended
+an access: an ended Session closes the connection (1008), a Circle which can no longer be read is left with `LEFT` (403). A check which fails keeps the
+connection, and nothing of the Circle is told until one succeeds. It costs, at once, one transaction and one opening of the Member's keys for each
+connection, on the pool of the REST requests: less than closing would (AUTH, a JOIN for each Circle, the pages again), but without the
+back-off of the clients, so a check may find no free connection of the database, and fails then. What is not told: what a stone started during the
+break said before it was heard (entries, signals, `FEATURE`, `FILES`, `ROTATING`, `ROTATED`, the waits of a rotation), and that a database came
+back with less than it had (a failover, a restore). Clients see both at their next read.
+
 A listening connection which fails is ended (aborted, in the thread which listens, so the pool finds it closed) and never given
 back to the pool alive; one which ends in peace, at the stop of the stone, or because the stone's own code failed on a good
 connection, is told `UNLISTEN` first and closed, and if that fails it is aborted, so a connection which still listens is never

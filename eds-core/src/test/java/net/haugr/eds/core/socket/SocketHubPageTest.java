@@ -352,7 +352,7 @@ final class SocketHubPageTest extends DatabaseSetup {
             final long start = threads.getCurrentThreadCpuTime();
             assertEquals(text.length(), SocketHub.cost(text));
             final long between = threads.getCurrentThreadCpuTime();
-            hub.announce(CIRCLE_1_ID, text, null);
+            hub.tellJoined(CIRCLE_1_ID, text, null);
             tell = Math.min(tell, threads.getCurrentThreadCpuTime() - between);
             look = Math.min(look, between - start);
             told.forEach(peer -> assertEquals(text.length(), peer.nextText().length()));

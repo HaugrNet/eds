@@ -18,7 +18,7 @@ package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.agroal.api.AgroalDataSource;
@@ -104,9 +104,7 @@ final class AgroalPostgresProbeTest {
     /** The number which the server gives the session of the connection. */
     private static int session(final Statement statement) throws SQLException {
         try (ResultSet result = statement.executeQuery("SELECT pg_backend_pid()")) {
-            assertTrue(result.next());
-
-            return result.getInt(1);
+            return result.next() ? result.getInt(1) : fail("The server gives its session a number");
         }
     }
 }

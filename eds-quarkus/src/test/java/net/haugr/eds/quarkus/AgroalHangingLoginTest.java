@@ -24,7 +24,8 @@ import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.ServerSocket;
+import java.net.InetSocketAddress;
+import java.nio.channels.ServerSocketChannel;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -57,7 +58,7 @@ final class AgroalHangingLoginTest {
         // The system takes the connections of a port which listens, and nobody ever reads them. Closing the
         // port ends the logins, and then the threads of the requests, whose end the last close waits for.
         try (ExecutorService requests = Executors.newFixedThreadPool(CONNECTIONS + WAITING);
-             ServerSocket database = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+             ServerSocketChannel database = ServerSocketChannel.open().bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 50);
              AgroalDataSource pool = AgroalDataSource.from(poolOf(database))) {
             final CompletionService<Throwable> ended = new ExecutorCompletionService<>(requests);
             for (int i = 0; i < (CONNECTIONS + WAITING); i++) {
@@ -73,8 +74,9 @@ final class AgroalHangingLoginTest {
         }
     }
 
-    private static AgroalDataSourceConfigurationSupplier poolOf(final ServerSocket database) {
-        final String url = "jdbc:postgresql://" + database.getInetAddress().getHostAddress() + ":" + database.getLocalPort() + "/hanging?sslmode=disable&gssEncMode=disable";
+    private static AgroalDataSourceConfigurationSupplier poolOf(final ServerSocketChannel database) throws IOException {
+        final InetSocketAddress address = (InetSocketAddress) database.getLocalAddress();
+        final String url = "jdbc:postgresql://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/hanging?sslmode=disable&gssEncMode=disable";
 
         return new AgroalDataSourceConfigurationSupplier()
                 .connectionPoolConfiguration(pool -> pool.maxSize(CONNECTIONS).acquisitionTimeout(Duration.ofMillis(200))

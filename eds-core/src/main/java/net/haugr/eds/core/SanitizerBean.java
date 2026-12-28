@@ -392,6 +392,25 @@ public class SanitizerBean {
         /** Counted as the storage capacity is: the stored length and an amount for each Data Object. */
         private long bytes;
         private boolean switchedOff;
+
+        private void addUnreadable() {
+            unreadable++;
+        }
+
+        private void addUnresolved(final long length) {
+            unresolved++;
+            addBytes(length);
+        }
+
+        private void addChecked(final long length, final boolean failed) {
+            checked++;
+            flawed += failed ? 1 : 0;
+            addBytes(length);
+        }
+
+        private void addBytes(final long length) {
+            bytes += length + SchemaManager.OBJECT_BYTES;
+        }
     }
 
     /** One of the two parts of a run. Both add to the same counts, and each has its own failures in a row. */
@@ -419,24 +438,21 @@ public class SanitizerBean {
         /** The database has answered, so it says nothing about the failures in a row: neither one more, nor the end of them. */
         private void addUnreadable() {
             addFailure();
-            counts.unreadable++;
+            counts.addUnreadable();
         }
 
         private void addFailure() {
             begun = true;
-            counts.unresolved++;
-            counts.bytes += SchemaManager.OBJECT_BYTES;
+            counts.addUnresolved(0);
         }
 
         private void add(final SanityManager.Outcome outcome) {
             begun = true;
             failuresInARow = 0;
-            counts.bytes += outcome.length() + SchemaManager.OBJECT_BYTES;
             if (outcome.status() == SanityStatus.BLOCKED) {
-                counts.unresolved++;
+                counts.addUnresolved(outcome.length());
             } else {
-                counts.checked++;
-                counts.flawed += (outcome.status() == SanityStatus.FAILED) ? 1 : 0;
+                counts.addChecked(outcome.length(), outcome.status() == SanityStatus.FAILED);
             }
         }
 

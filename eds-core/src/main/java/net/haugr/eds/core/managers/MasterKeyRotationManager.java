@@ -356,20 +356,23 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     /**
-     * Whether a version which the table names as the one to seal with is older than the one in use, here or in the database, which
+     * Whether a version which the table names as the one to seal with is older than one in use, here or in the database, which
      * only a change of the table brings about: with an old MasterKey loaded, to open what is left, the job would seal everything
-     * with it again. The log names the version.
+     * with it again. A newer version which is loaded is in use before its take-over too, as the job and the writers seal with it.
+     * The log names the version.
      *
      * @param version The version which the table names as the next one or as the current one
      * @return True if the job must not seal with it
      */
     public boolean refusesOlder(final int version) {
-        final int used = Math.max(masterKey.getVersion(), currentVersion());
+        final int loaded = masterKey.loadedVersions().stream().mapToInt(Integer::intValue).max().orElse(0);
+        final int used = Math.max(loaded, currentVersion());
         final boolean older = version < used;
         if (older) {
             LOGGER.error("The table eds_masterkey names the MasterKey version {} as the one to seal with, which is older than the version {} in use: no "
                     + "replacement goes back, the table was changed. Nothing is sealed with it, and it does not take over. Put the rows back: the version "
-                    + "in use is ACTIVE, and an older one RETIRED, or ACTIVE until the log says that it is retired.", version, used);
+                    + "in use is ACTIVE, or NEXT if it has not taken over yet, and an older one RETIRED, or ACTIVE until the log says that it is retired.",
+                    version, used);
         }
 
         return older;

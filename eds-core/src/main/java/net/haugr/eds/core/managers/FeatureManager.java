@@ -100,8 +100,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     private static final String NOT_SWITCHED_ON = " isn't switched on in the Circle.";
     private static final String MEDIA_TYPE = "application/octet-stream";
-    /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain stored under one declaration is reached. */
-    private static final int MAX_DEPTH = FeatureDeclaration.MAX_ABOUT_DEPTH;
     /** The default number of entries in a listing. */
     public static final int DEFAULT_PAGE = 50;
     /** The most entries told as removed with one query for what they are about and one for their authors. */
@@ -695,14 +693,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final PageRules rules = expired ? pruneExpired(trustee, circleFeature, circleId, query, found) : found;
 
         // The page is read without a flush before each query, and with one
-        // query for the entries and their content, one for what they are about
-        // and one for their authors. A page is bounded by the number of its
+        // query for the entries, what they are about and their content, and one
+        // for their authors. A page is bounded by the number of its
         // entries and, with the content, by its stored bytes (withContent).
         final EntryResponse response = new EntryResponse();
         dao.reading(() -> query.content()
                         ? convert(withContent(maximum -> dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry(), maximum), Constants.MAX_ENTRY_PAGE_BYTES),
                                 circleId, rules.secret())
-                        : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret(), Map.of()))
+                        : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret()))
                 .forEach(response::addEntry);
 
         return response;
@@ -908,7 +906,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Refuses if anything about the entry, as deep as the removal goes, is closed: the
+     * Refuses if anything about the entry, directly or through others, is closed: the
      * removal takes along what is about the entry, and a closed entry can't be removed.
      * Open it first. Only for the removal of an entry; what a kind no longer
      * keeps is pruned whatever its state.
@@ -928,12 +926,15 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Refuses if what the entry is about is closed, and so on upwards. The entry is not above itself: in a
-     * cycle, which an older stone let entries come into, the way up ends where it comes back to the entry.
+     * Refuses if what the entry is about is closed, and so on upwards to the end, however far it is: a chain
+     * stored under several declarations can be longer than one of them allows. The entry is not above itself: in a
+     * cycle, which an older stone let entries come into, the way up ends where it comes to an entry again.
      */
     private void refuseClosedAbove(final EntryEntity entry) {
+        final Set<Long> met = new HashSet<>();
+        met.add(entry.getId());
         EntryEntity current = dao.findEntryById(entry.getAboutId());
-        for (int depth = 0; (current != null) && !current.getId().equals(entry.getId()) && (depth < MAX_DEPTH); depth++) {
+        while ((current != null) && met.add(current.getId())) {
             throwConditionalException(Boolean.TRUE.equals(current.getClosed()),
                     ReturnCode.ILLEGAL_ACTION, "The entry is about a closed one.");
             current = dao.findEntryById(current.getAboutId());
@@ -1112,8 +1113,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Removes the entries with what is about them, {@link #MAX_DEPTH} levels deep, in a few statements for all of
-     * them. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
+     * Removes the entries with all that is about them, directly or through others, in a few statements for each
+     * level. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
      * about; of several, as a prune has them, one root can be about an entry below another, and is told after it.
      *
      * @return The entries which were removed, without their content
@@ -1122,18 +1123,19 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return removeLevels(levels(roots), circleId, circleSecret);
     }
 
-    /** The entries, then what is about them, level by level, {@link #MAX_DEPTH} levels deep; each entry once, at the level it was first met. */
+    /**
+     * The entries, then what is about them, level by level to the end, so nothing is left which is about an entry
+     * that is gone. A chain stored under several declarations can have more levels than one of them allows. Each
+     * entry is there once, at the level it was first met, which ends a cycle too.
+     */
     private List<List<EntryEntity>> levels(final List<EntryEntity> roots) {
         final List<List<EntryEntity>> levels = new ArrayList<>();
         final Set<Long> known = new HashSet<>();
         List<EntryEntity> level = roots;
-        for (int depth = 0; !level.isEmpty(); depth++) {
+        while (!level.isEmpty()) {
             levels.add(level);
             for (final EntryEntity entry : level) {
                 known.add(entry.getId());
-            }
-            if (depth >= MAX_DEPTH) {
-                break;
             }
             level = deeper(level, known);
         }
@@ -1148,7 +1150,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         final List<Entry> removed = new ArrayList<>(gone.size());
         for (int from = 0; from < gone.size(); from += CONVERT_BATCH) {
-            for (final Entry entry : convert(gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH)), circleId, circleSecret, Map.of())) {
+            final List<EntryEntity> batch = gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH));
+            for (final Entry entry : convert(batch, abouts(batch), circleId, circleSecret, Map.of())) {
                 removed.add(entry);
                 events.add(new FeatureEvent(FeatureEvent.Change.REMOVED, circleId, entry.getFeature(), entry));
             }
@@ -1378,31 +1381,39 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** An entry as the write of it is answered, with its content: under the lock of the Circle, so nothing is written meanwhile. */
     private Entry convert(final EntryEntity entity, final String circleId, final SecretEDSKey circleSecret) {
-        return convert(List.of(entity), circleId, circleSecret, dao.findDataByMetadata(List.of(entity.getMetadata()))).getFirst();
+        return convert(List.of(entity), abouts(List.of(entity)), circleId, circleSecret, dao.findDataByMetadata(List.of(entity.getMetadata()))).getFirst();
     }
 
     /** Entries which were read with their content; they leave the persistence context afterwards. */
     private List<Entry> convert(final FeatureDao.EntriesWithContent found, final String circleId, final SecretEDSKey circleSecret) {
-        final List<Entry> entries = convert(found.entries(), circleId, circleSecret, found.content());
+        final List<Entry> entries = convert(found.entries(), found.abouts(), circleId, circleSecret, found.content());
         dao.letGo(found);
 
         return entries;
     }
 
+    private List<Entry> convert(final FeatureDao.EntriesWithoutContent found, final String circleId, final SecretEDSKey circleSecret) {
+        return convert(found.entries(), found.abouts(), circleId, circleSecret, Map.of());
+    }
+
+    /** What the entries of a write are about, read by itself: under the lock of the Circle, so nothing is removed meanwhile. */
+    private Map<Long, String> abouts(final List<EntryEntity> entities) {
+        return dao.findEntryExternalIds(entities.stream().map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
+    }
+
     /**
-     * The entries as the API gives them. What they are about and their
-     * authors' names are each read with one query for all of them, not one
-     * for each entry.
+     * The entries as the API gives them. Their authors' names are read with
+     * one query for all of them, not one for each entry.
      *
      * @param entities      The entries
+     * @param abouts        The external ID of what each is about, by the internal ID of that
      * @param circleId      ID of the Circle
      * @param circleSecret  The current Circle Secret
      * @param contents      The content to give, by the internal ID of the Metadata of its entry; empty for none
      * @return The entries, in the same order
      */
-    private List<Entry> convert(final List<EntryEntity> entities, final String circleId, final SecretEDSKey circleSecret, final Map<Long, DataEntity> contents) {
-        final Map<Long, String> abouts = dao.findEntryExternalIds(entities.stream()
-                .map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
+    private List<Entry> convert(final List<EntryEntity> entities, final Map<Long, String> abouts, final String circleId, final SecretEDSKey circleSecret,
+                                final Map<Long, DataEntity> contents) {
         final List<String> authors = new ArrayList<>(entities.size());
         for (final EntryEntity entity : entities) {
             authors.add(EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entity));

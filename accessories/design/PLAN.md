@@ -107,13 +107,13 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
 | `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
-| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
-| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `LargeContent`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
+| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `Turnstile` (the queue before the row of a Member or a Trustee), `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
+| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `LargeContent`, `ContentGate` (asked before large content is loaded), `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
-| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
+| `core.source`, `core.status` | The source of a request (address, trusted proxies), its end (`RequestEnd`), and whose it is and whether it changes something (`RequestFacts`); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
 | `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), the places of the large answers (`AnswerPlaces`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
@@ -1825,7 +1825,10 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   Member was taken out of, since the request found it is answered as not found
   (`IDENTIFICATION_WARNING`, "No information could be found for the given Id."). The row the request
   holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
-  changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
+  changed, a fetch by ID reads it anew, which checks its seal, and looks for the Data Object again. A fetch by
+  name looks the name up again, by the same rules as at first (the Circle, what is hidden, more than one match), so it never
+  answers what lost the name meanwhile; if something else has the name now, it is read from the start (a folder is
+  listed), and the place of the first one is given back; if nothing has, the answer is that of a name which isn't there. Content
   in smaller chunks, which is longer as stored but within the limit, is looked for again with the
   length it has. After six looks the fetch is answered `SERVICE_BUSY` ("The Data Object
   was changed while it was read; try again."). A Data Object without content is answered without `data`.
@@ -2030,7 +2033,7 @@ stone would fail. The stone limits them instead of reading differently:
    place, and their tail waits at least 30 seconds for the row it ends on, as the tail of a copy or
    move of large content does (`LockTimeout.waitLongerAtTheEnd`). What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
-   content after a download save the sanity status only if the row is free (`FOR UPDATE
+   content after a download, and the sanity job too, save the sanity status only if the row is free (`FOR UPDATE
    SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
    loop of reads can't pin the pool behind a slow upload. Login and logout, which write
    the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
@@ -2057,11 +2060,12 @@ stone would fail. The stone limits them instead of reading differently:
    The answer to a write is never refused, as the write is done and would be repeated; for `POST /settings`,
    which reads and writes, the service marks a request with changes.
 8. **Places of the answers with large content** (`LargeContent`, `StreamLimit.CONTENT`). An answer with more than
-   256 KiB of content as stored (a page of entries or one entry over REST, `POST /data/fetchData`) takes one before the content is loaded, and then none of
+   256 KiB of content as stored (a page of entries or one entry, over REST or the socket, `POST /data/fetchData`) takes one before the content is loaded, and then none of
    point 7. The managers measure first: the statement which reads the content reads none over 256 KiB, the manager
    tells the stored bytes to the `ContentGate` of the request, which takes the place or refuses (`SERVICE_BUSY`),
    and a second statement measures and reads it all anew. The gate is open where no
-   answer is written (tests, the jobs, and the socket, which has budgets of its own). There are as many places as fit
+   answer is written (tests, the jobs). On the socket each `LIST` and `GET` has a gate of its own (`FramePlace`), and its place is
+   given back when the answer is queued, as it counts as unsent from there on. There are as many places as fit
    into a third of the heap at 48 MiB each, or 4.7 times `eds.data.max.inline.size` if that is more, at least 2 and at most
    32, half of them (at least one) for a Member; worked out at each take, as the setting can change. The shares are those of point 2,
    with two rules more. A place whose content is still being loaded is never taken away, as nothing could free its memory. And
@@ -2195,12 +2199,12 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
-  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
-  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with what they are
+  about and their content in one query (`FeatureDao.findEntryPage`, without the content `findEntries`), and their authors in one
+  more (`findMemberNames`); what was read with content is read-only and detached
   (the statements of a page do not grow with the number of entries). The page is chosen, and its content
-  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
-  whatever is written meanwhile; one entry by itself is read the same way, without the bound of a page
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position
+  and with the ID of what it is about, also if both are removed meanwhile; one entry by itself is read the same way, without the bound of a page
   (`FeatureDao.findEntryWithContent`). That statement is sent with a bound of 256 KiB; only a page or an entry with more is asked for a
   second time, once the answer has its place (*Streaming*, 8), and what is given is all from that last statement. An entry which grew
   between the two is looked for once more, then it is `SERVICE_BUSY`. The sum of the stored lengths
@@ -2214,10 +2218,10 @@ Connections are held for as short a time as the work allows:
   large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
   where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
-  large repeats that work. Concurrent listings over REST are bounded by the places of the answers with large content
+  large repeats that work. Concurrent listings, over REST and on the socket, are bounded by the places of the answers with large content
   (*Streaming*, 8): each may hold up to
   16 MiB of stored content, in several copies, roughly three to four times (the stored parts, the
-  decrypted content, its Base64 and the body written from it). Listings on the socket are not bounded by them.
+  decrypted content, its Base64 and the body written from it).
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2336,21 +2340,29 @@ Connections are held for as short a time as the work allows:
   - *Objects which can't be checked* (`UncheckableObjects`) are remembered in memory, at most 1000, the one tried longest ago first. A run first goes through what is due and leaves
     them out, and then tries those it knew at its begin, once each, whatever their age. While there are any, the first part ends at half
     the limit; each part tries at least one object. One which fails again raises the alarm; one whose check ends by an exception nobody
-    expects raises it at once, and ends the run. An object leaves when its check comes to an end, also as its content is gone, replaced or marked.
+    expects raises it at once, and ends the run; the next run leaves it out until it has seen the others. A restart forgets that: the first run after it ends at that object again, and the one after passes it. An object leaves when its check comes to an end, also as its content is gone, held, replaced or marked.
+    One which failed once and is remembered without the alarm can leave the group UP until a later run tries it, as a run which reaches its limit or stops for its failures may not come to it.
+  - *Unreadable* (`SanitizerBean.findUnreadable`): a failure with an SQL state of class `XX`, `58030` or `58P01` in its causes means that the database can't read its own files.
+    It raises the alarm at once and marks nothing: the content may be sound behind a damaged index, which `REINDEX` mends, and a mark would stay and stop the rotation of the Circle Secret.
+    It counts neither as one of the failures in a row nor as their end. A run logs the first 100 with their ids as ERROR, the others at DEBUG, and their number at its end.
+    Every other failure of the database (a timeout, a lock, a connection, no state) is *unresolved*.
+  - *A held row* is skipped, not waited for: the verdict is stored with `DataDao.updateSanityStatusIfFreeAndNotFailed` (`FOR UPDATE SKIP LOCKED`). It raises no alarm, or a Member with
+    slow uploads could. An object whose row is held at every run is never checked; only `oldestCheck` shows it.
+  - *An index damaged without an error* leaves out parts, and the check marks sound content as failed; it can't tell. `RUNNING.md` has the statement which has the marked ones checked again.
   - *No room:* `moreUncheckable` is set, and a run begins behind the object the one before it tried last (noted before its check), at
     the front again after a run which came to the end. Only a run which began at the front, kept each failure and went through all that is due clears it.
 
-  A transaction which fails
-  for one object (its timeout, a failure at the commit) leaves that object unresolved in the same
-  way, logged once with its id, and the run goes on; five such failures in a row end the part of the run in which they
+  A read or a transaction which fails
+  for one object (its timeout, a failure at the commit) is rolled back and leaves that object unresolved,
+  logged once with its id, and the run goes on; five such failures in a row end the part of the run in which they
   happen, because each can have waited up to the transaction timeout while the run holds the claim. A gap in the stored
   parts (a part missing with parts after it) is damage like a changed byte: `FAILED`, if the
   content is still the one which was read; a failure of the database or a lock is no damage and marks nothing.
   The result is written only for the content which was read first
-  (`where checksum = <the one read first>`), and OK is not
-  written over a mark of FAILED which came meanwhile: content which was replaced
+  (the lock asks for the checksum which was read), and OK is not
+  written over a mark of FAILED which came meanwhile: content which was held, replaced or deleted
   meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
-  was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
+  was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). The log calls content damaged only once its mark has committed. A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Cleaning** (`SanitizerBean.clean`): a job of its own in `SanitizerSchedule`, once after the end of the start and then hourly, so an expired Session or
   invitation, which holds a copy of keys, is gone after about an hour however long a check takes. Two transactions, the Sessions first, so an invitation whose row is held
@@ -2943,6 +2955,24 @@ take (more than 1100 characters, or a huge exponent), or has no known `type` is 
 the JSON object of a frame is ignored, as in a feature declaration and the settings of a Member; only a request body is refused for it. The
 Origin isn't checked: a cross-site page can't use a browser's connection without the token.
 
+**A large answer is sent in parts.** An answer to `LIST` or `GET` whose content is large (over 256 KiB as
+stored) takes a place of `StreamLimit.CONTENT` before the content is loaded, the same places as over REST
+(*Streaming*, 8; `FramePlace`, with the Member and the source of the connection). It gives it back when the
+answer is queued and counted. Such an answer is queued as the `SocketFrame` with its entries, not as a text:
+the texts of the contents are there already, so nothing is copied. When its turn comes, `SocketCodec` writes
+the JSON into a `PartWriter`, which sends 32 Ki characters at a time as the frames of **one** message
+(`SocketConnection.send(part, last)`), and waits for each until it is written. A page of 16 MiB costs 22.4 MB
+while it waits, where one text of it cost up to 151 MB while it was made (calculated). What must hold:
+- The whole page is **one** task of the thread which sends for the connection. As a task for each part, the
+  frame of another answer would come between two parts; the library refuses that, and the frame is lost.
+- A part never ends between the two halves of a character outside the basic plane: each part becomes UTF-8
+  by itself, and a half would become a question mark.
+- The end of the message is sent by `PartWriter.finish()` only, after the JSON is complete. If the connection
+  is closed meanwhile, the page only stops, so that the client gets the code of the close. After any other
+  failure the transport is shut, as nothing can be sent behind a message without an end.
+- A part is smaller than the 64 KiB at which the channel counts as full, so the pings go out between the parts,
+  and a slow reader who answers them gets his page however long it takes.
+
 **Connecting and AUTH.**
 1. The connection first waits for AUTH, in a place of `PreAuthSlots`: at most **256** at once, at
    most **8** of one source. When all are taken, a connection of a source which holds fewer takes
@@ -2984,8 +3014,8 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
 | `CHANGE` | `circleId`, `feature`, `entryId`, `content` and/or `name` | `DONE` |
 | `REMOVE` | `circleId`, `feature`, `entryId` | `DONE` (the entries removed, without content, the entry itself last) |
 | `CLOSE` | `circleId`, `feature`, `entryId`, `closed` | `DONE` |
-| `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content |
-| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` with the code 413 if the content of the page is more than a page may hold (16 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
+| `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content; `ERROR` with 503 as for `LIST` |
+| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` with the code 413 if the content of the page is more than a page may hold (16 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`), or with 503 if there is no place for a large answer (the connection stays) |
 | `COUNT` | `circleId`, `feature`, optionally `kind`, `after` | `COUNTED` with `count` |
 | `SIGNAL` | `circleId`, `feature`, `signal` (at most 32768 characters), optionally `to` (a Member ID) | none |
 
@@ -3040,7 +3070,9 @@ expired ones every minute.
 
 **Limits per connection.** What waits for a connection is bounded both ways: at most **4096 frames**
 each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters** to send (some
-pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
+pages of entries). A text which waits to be sent counts what it costs in memory: Java keeps two bytes for each
+character of a text if one of them is outside Latin-1, and then it counts two for each. An answer which is held as
+its entries counts its characters (`pageCharacters`), as its contents are Base64. A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
 and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
@@ -4039,6 +4071,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `MasterKeyRotationManager` (the job) | a batch of rows of one table (exclusive, `SKIP LOCKED`); for a row which was left that row alone (exclusive, waited for, `rewrapHeld`; a Member or Trustee row behind its queue) | the seal of each row and that it is still of another version; a row which is gone is passed over |
+| `SanityManager` (the job) | the content row alone (exclusive, `SKIP LOCKED`), one in a transaction, after the content was read | the checksum is the one which was read, and the row is not marked FAILED; a row which is held, replaced, marked or gone is passed over |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
 
 ### The queue before a Member or Trustee row
@@ -4362,7 +4395,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
+| Unsent frames, all sockets (`UnsentBudget`) | Counted in characters, two for each character of a text with one outside Latin-1. The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |

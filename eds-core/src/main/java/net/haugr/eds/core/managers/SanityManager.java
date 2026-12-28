@@ -17,6 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import jakarta.persistence.NoResultException;
+import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.Utilities;
@@ -40,7 +41,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
@@ -198,13 +198,13 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     /**
-     * The outcome of the check of one Data Object.
+     * The outcome of a check which came to its end.
      *
-     * @param status The new Sanity status, BLOCKED if no verdict was stored
-     * @param length The stored length of the content, 0 if it is not known
-     * @param ended  Whether the check came to its end; also if the content is gone, or was changed or marked meanwhile
+     * @param status The new Sanity status, BLOCKED if no verdict was stored, as the content is gone, or was held, changed or marked meanwhile
+     * @param length The stored length of the content, 0 if it is gone
+     * @param flaw   What is wrong with the content if it was marked as FAILED, else null; to log once the mark has committed
      */
-    public record Outcome(SanityStatus status, long length, boolean ended) {
+    public record Outcome(SanityStatus status, long length, String flaw) {
     }
 
     /**
@@ -220,6 +220,9 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      * unknown one, fails the content, and is never checked with the current
      * algorithm. It is logged by the id only, never the stored text.</p>
      *
+     * <p>A failure of the database is thrown: it says nothing about the
+     * content, and the transaction is of no more use after it.</p>
+     *
      * @param id Internal Id of the content
      * @return The outcome
      */
@@ -228,57 +231,64 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
 
         try {
             final String stored = (String) dao.createNamedQuery("data.findChecksum").setParameter("id", id).getSingleResult();
-            final long length = Math.max(0L, new DataDao(dao.getEntityManager()).<Long>withConnection(connection -> EncryptedDataStore.length(connection, id)));
-            final SanityStatus status = verdict(id, stored, length);
+            final long length = Math.max(0L, read(connection -> EncryptedDataStore.length(connection, id)));
+            final String flaw = findFlaw(id, stored, length);
+            final SanityStatus status = (flaw == null) ? SanityStatus.OK : SanityStatus.FAILED;
             // The check date is set, so the record is not checked again for a
             // while. A result for content which changed meanwhile is not
             // stored, and a result of OK is not stored over a mark of FAILED
             // which came meanwhile: only the content which was read first is
             // judged, and a mark is taken back by a replacement or a fetch only.
-            final int updated = dao.createNamedQuery("data.updateSanityStatusIfChecksum")
-                    .setParameter("id", id)
-                    .setParameter(STATUS, status)
-                    .setParameter("checked", Utilities.newDate())
-                    .setParameter("checksum", stored)
-                    .setParameter("failed", SanityStatus.FAILED)
-                    .executeUpdate();
-            if (updated == 0) {
-                // Nothing is stored and the check date is not set: changed content is checked again later, and a row
+            // Nor is it waited for a row which another request holds.
+            final boolean saved = new DataDao(dao.getEntityManager()).updateSanityStatusIfFreeAndNotFailed(id, status, stored);
+            if (!saved) {
+                // Nothing is stored and the check date is not set: the content is checked again by a later run, and a row
                 // which was marked FAILED meanwhile keeps its mark (only OK rows are picked).
-                LOGGER.info("The Data Object with the internal Id {} was changed or marked FAILED while it was checked; its status is left as it is.", id);
+                LOGGER.info("The Data Object with the internal Id {} was held by a request, changed, deleted or marked FAILED while it was checked; its status is left as it is.", id);
             }
-            outcome = new Outcome((updated == 0) ? SanityStatus.BLOCKED : status, length, true);
+            outcome = saved ? new Outcome(status, length, flaw) : new Outcome(SanityStatus.BLOCKED, length, null);
         } catch (NoResultException e) {
             LOGGER.debug("The Data Object with the internal Id {} was deleted before it was checked.", id, e);
-            outcome = new Outcome(SanityStatus.BLOCKED, 0, true);
-        } catch (RuntimeException e) {
-            // Another EDS instance may be processing the record, or the
-            // database failed; the record is checked again later.
-            LOGGER.error("The sanity check of the Data Object with the internal Id {} failed: {}", id, e.getMessage());
-            LOGGER.debug("The failure of the sanity check of the Data Object with the internal Id {}.", id, e);
-            outcome = new Outcome(SanityStatus.BLOCKED, 0, false);
+            outcome = new Outcome(SanityStatus.BLOCKED, 0, null);
         }
 
         return outcome;
     }
 
-    private SanityStatus verdict(final Long id, final String stored, final long length) {
+    /** What is wrong with the stored content, or null if it is sound. */
+    private String findFlaw(final Long id, final String stored, final long length) {
         final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
+        final String flaw;
         if (algorithm == null) {
-            LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
-            return SanityStatus.FAILED;
+            flaw = "unknown hash algorithm or malformed checksum";
+        } else {
+            final int batchSize = settings.getStreamReadBatchSize();
+            final String checksum = read(connection -> digest(connection, id, length, algorithm, batchSize));
+            if (checksum == null) {
+                flaw = "its stored data has a gap";
+            } else {
+                flaw = checksum.equals(stored) ? null : "its stored data is damaged";
+            }
         }
-        final int batchSize = settings.getStreamReadBatchSize();
-        final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, length, algorithm, batchSize));
-        if (checksum == null) {
-            LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data has a gap.", id);
-            return SanityStatus.FAILED;
-        }
-        if (Objects.equals(checksum, stored)) {
-            return SanityStatus.OK;
-        }
-        LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
-        return SanityStatus.FAILED;
+
+        return flaw;
+    }
+
+    /**
+     * Reads with the connection of the transaction. A failure is wrapped here,
+     * as Hibernate logs two lines for each one it wraps, and a disk which
+     * is broken can fail for every Data Object.
+     */
+    private <T> T read(final DataDao.ConnectionWork<T> work) {
+        return new DataDao(dao.getEntityManager()).withConnection(connection -> {
+            final T result;
+            try {
+                result = work.execute(connection);
+            } catch (java.sql.SQLException e) {
+                throw new PersistenceException("The stored data could not be read.", e);
+            }
+            return result;
+        });
     }
 
     /**

@@ -42,4 +42,12 @@ public interface ContentGate {
      * @throws EDSException with SERVICE_BUSY, if there is no place: nothing of the content is loaded then
      */
     void loading(long memberId, long storedBytes);
+
+    /**
+     * The content which was announced is not loaded, as the answer is of something else: the answer gives back the place it has,
+     * if any, and asks again if it needs one.
+     */
+    default void giveBack() {
+        // Nothing is kept by a gate which counts nothing.
+    }
 }

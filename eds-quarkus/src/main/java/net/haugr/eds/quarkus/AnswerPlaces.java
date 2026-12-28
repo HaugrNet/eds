@@ -142,6 +142,14 @@ public class AnswerPlaces {
             }
         }
 
+        @Override
+        public void giveBack() {
+            if (place != null) {
+                place.release();
+                place = null;
+            }
+        }
+
         /** The answer is ready to be written, if it has a place: whether it has. */
         private boolean isWritten() {
             if (place != null) {

@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 final class SanityAbortedRunTest extends DatabaseSetup {
 
     private static final String CHECKSUM_QUERY = "data.findChecksum";
-    private static final String MARK_QUERY = "data.updateSanityStatusIfChecksum";
+    private static final String MARK_QUERY = "SELECT id FROM eds_data WHERE id = ? AND checksum";
     private static final String COUNT_QUERY = "data.countWithStatus";
     private static final int ONE_BATCH = 100;
 
@@ -245,13 +245,17 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         final List<Long> totals = new ArrayList<>();
         final AtomicBoolean failed = new AtomicBoolean(false);
 
-        prepareBean(watching(name -> {
-            if (MARK_QUERY.equals(name) && !failed.getAndSet(true)) {
-                transaction.failingNextCommit(new IllegalStateException("The commit failed."));
-            } else if (COUNT_QUERY.equals(name)) {
-                totals.add(SanityReport.current().failedTotal());
-            }
-        }), 1).sanitize();
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            prepareBean(watching(name -> {
+                if (name.startsWith(MARK_QUERY) && !failed.getAndSet(true)) {
+                    transaction.failingNextCommit(new IllegalStateException("The commit failed."));
+                } else if (COUNT_QUERY.equals(name)) {
+                    totals.add(SanityReport.current().failedTotal());
+                }
+            }), 1).sanitize();
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("could not be completed")).count());
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("failed the sanity check")).count(), "only the one whose mark has committed is called damaged");
+        }
 
         assertEquals(List.of(1L), totals);
         assertEquals(1, SanityReport.current().run().flawed());
@@ -286,10 +290,10 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         }), ONE_BATCH);
     }
 
-    /** An entity manager which tells the name of each named query before it is created. */
+    /** An entity manager which tells the name of each named query, and the text of each native one, before it is created. */
     private EntityManager watching(final Consumer<String> watcher) {
         return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
-            if ("createNamedQuery".equals(method.getName())) {
+            if ("createNamedQuery".equals(method.getName()) || "createNativeQuery".equals(method.getName())) {
                 watcher.accept((String) args[0]);
             }
             try {

@@ -1577,19 +1577,44 @@ the orchestrator and the operator only (see Network Exposure below):
 | `/q/health/live` | Liveness, the application is running |
 | `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it, only for the count of the marked objects, see `/q/health/group/sanity`). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made; it is made at the start, by each run and each hour, and the next one which succeeds sets it right), after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), and while there are Data Objects which can't be checked (`uncheckableObjects` above 0, or `moreUncheckable` is `true`, see below), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). If the database holds that count up (`eds_data` is locked, or answers slowly), the start waits for it, and so does readiness, for up to 60 seconds; the start then goes on, and the count is not known. With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it at the next 02:00 UTC (an hour later with the frequency `hourly`); then one runs as often as `eds.sanity.check.frequency` says, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends and by a count each hour. `lastRun`, `checkedLastRun`, `failedLastRun`, `unresolvedLastRun` (not checked, as a read or a transaction failed or the content changed meanwhile), `dueObjects` (still due when it ended, as after a run which its limit ended, or which was switched off) and `oldestCheck` (the check of a Data Object, not marked as failed, which is the longest ago) are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next count, by a run which ends or the hourly one, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a count can be in the total twice until then. That is about an hour, unless the counts fail. A count never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed, or which another stone made, is missing until the next count. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made; it is made at the start, by each run and each hour, and the next one which succeeds sets it right), after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), and while there are Data Objects which can't be checked (`uncheckableObjects` above 0, or `moreUncheckable` is `true`, see below), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). If the database holds that count up (`eds_data` is locked, or answers slowly), the start waits for it, and so does readiness, for up to 60 seconds; the start then goes on, and the count is not known. With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it at the next 02:00 UTC (an hour later with the frequency `hourly`); then one runs as often as `eds.sanity.check.frequency` says, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends and by a count each hour. `lastRun`, `checkedLastRun`, `failedLastRun`, `unresolvedLastRun` (not checked, as a read or a transaction failed, or the content was held or changed meanwhile), `dueObjects` (still due when it ended, as after a run which its limit ended, or which was switched off) and `oldestCheck` (the check of a Data Object, not marked as failed, which is the longest ago) are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next count, by a run which ends or the hourly one, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a count can be in the total twice until then. That is about an hour, unless the counts fail. A count never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed, or which another stone made, is missing until the next count. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
 **Data Objects which can't be checked.** A check which fails (a read or a transaction which failed, a timeout) says nothing about the
 content, so nothing is marked. The stone remembers up to 1000 such Data Objects, leaves them out while it goes through what is
 due, and tries them after that, whatever their age, so they hold up nothing. One which fails in a second run raises the alarm:
-`uncheckableObjects` counts them. A check which ends by an error nobody expects raises it at once, and ends the run. `moreUncheckable`
-says that there are more than are remembered.
+`uncheckableObjects` counts them. A check which ends by an error nobody expects raises it at once, and ends the run; the next run checks what
+is behind that object first. `moreUncheckable` says that there are more than are remembered.
 
-- Look in the log of the stone for `could not be completed` and `failed`, with the internal Id (`eds_data.id`), and mend the cause: the database, the disk.
+- Look in the log of the stone for `could not be completed`, with the internal Id (`eds_data.id`), and mend the cause: the database, the disk.
+- `The database could not read the content` (a run names the first 100 with their ids, and says how many there are) raises the alarm at once.
+  PostgreSQL says so of a damaged file (SQL states `XX...`, `58030`, `58P01`): the disk, a page of the table or of an index. The content can
+  be sound behind a damaged index, so it is not marked as failed. Check the disk first. Then stop the stone and PostgreSQL, and take a copy of the data directory: a copy
+  of the files of a running server can't be used. If the error names an index, start PostgreSQL and run
+  `REINDEX TABLE eds_data_parts;` (and `REINDEX TABLE eds_data;`). While it runs, uploads and most reads of content wait, which can take long in a
+  large database, so leave the stone stopped until it is done. If the error stays, restore the database, or replace the content of the object.
+- A Data Object whose row a request holds (an upload which replaces it, a rotation) is skipped, and the next run tries it again. It raises no alarm, as
+  whoever may write could raise it then. One which is held at every run is never checked; only `oldestCheck` shows it, by a date which stays.
 - After a repair the group is UP after the next run, or after some more if `moreUncheckable` is true or the percentage is under 100. To see
   it at once, set `eds.sanity.check.frequency` to `hourly` until then.
 - Leave `eds.sanity.check.interval.days` alone while the group is DOWN: with `0` nothing is tried and the alarm stays, and with a higher age
   the alarm for more than 1000 can end too early. A restart forgets what is remembered; the next run finds what is still due.
+
+**After a `REINDEX` or a restore, check again what is marked.** An index can also be damaged without an error, and leave out parts of the content. The
+check can't tell that from damaged content, and marks it as failed, and a run never takes a mark back. Once the index or the content is mended:
+
+```sql
+UPDATE eds_data SET sanity_status = 'OK', sanity_checked = '1970-01-01' WHERE sanity_status = 'FAILED';
+```
+
+The next run checks those first, and marks anew what is really damaged. `failedObjects` is counted anew within an hour.
+
+**Switch on the data checksums of PostgreSQL**, so it tells of changed bytes in its files: `SHOW data_checksums;` says whether they are on. A new
+cluster has them from PostgreSQL 18 on; for an older one, stop PostgreSQL and run `pg_checksums --enable -D <data directory>`.
+Do that only with a database which is sound, never while damage is suspected: the checksums are made from the pages as they are, so a damaged
+page would count as right from then on. It goes through all files, which takes long with a large database. They don't catch a page which
+was overwritten with zeros, as a disk can leave one: PostgreSQL takes it for an empty page, and its rows are missing without an error. The sanity check then finds an object
+whose stored parts are missing, as its checksum doesn't match, but not one whose own row in `eds_data` or `eds_metadata` is gone. Only a backup
+helps against that.
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
@@ -2521,7 +2546,7 @@ the container; `eds.sh` passes the setting on only from its configuration file, 
 | Places of the answers with content over 256 KiB ("The heap") | all clients are one source in the shares by source; the half of a Member and the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
-| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
+| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters (two for each character of a text with one outside Latin-1) | the same |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
@@ -2744,6 +2769,7 @@ PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
 `accessories/test/postgres.sh`) and remove it when the run ends. If a run is
 killed, the next one removes what it left; by hand, `accessories/test/postgres.sh stop`.
 The port is changed with `-Deds.it.pg.port=...`, the image with `EDS_IT_PG_IMAGE`.
+One test damages a file of the server, so it starts a container of its own (`eds-damaged-page-pg`) on the port after that one, and removes it.
 The PostgreSQL variants of the tests in `eds-core` (`StoreTestDatabases`) are
 skipped in the other builds.
 

@@ -226,6 +226,15 @@ public class FeatureBean {
         }, EntryResponse::new);
     }
 
+    /**
+     * The most bytes of a content which is given inline now.
+     *
+     * @return The limit in bytes
+     */
+    public long inlineLimit() {
+        return settings.getDataMaxInlineSize();
+    }
+
     public EntryResponse count(final byte[] token, final String circleId, final String feature, final String kind, final Long after) {
         return run(manager -> manager.count(token, circleId, feature, kind, after), EntryResponse::new);
     }

@@ -35,12 +35,10 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
-import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.DueObject;
 import net.haugr.eds.core.model.EncryptedDataStore;
-import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataPart;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
@@ -62,13 +60,28 @@ final class SanityGapTest extends DatabaseSetup {
     void testGapIsMarkedFailedAndCounted() {
         final long gap = addObject("gap", true);
 
-        new SanitizerBean(entityManager, settings).sanitize();
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            new SanitizerBean(entityManager, settings).sanitize();
+            assertEquals(List.of("The Data Object with the internal Id " + gap + " failed the sanity check; its stored data has a gap."), log.errors());
+        }
 
         assertEquals(SanityStatus.FAILED, statusOf(gap));
         final SanityReport.Snapshot report = SanityReport.current();
         assertEquals(1, report.run().checked());
         assertEquals(1, report.run().flawed());
         assertEquals(1, report.failedTotal());
+    }
+
+    /** As after a page of zeros in the table of the parts, of which the database says nothing. */
+    @Test
+    void testContentWhosePartsAreAllGoneIsMarkedFailed() {
+        final long gone = addObject("gone", false);
+        assertTrue(entityManager.createNativeQuery("delete from eds_data_parts where data_id = ?").setParameter(1, gone).executeUpdate() > 1);
+
+        new SanitizerBean(entityManager, settings).sanitize();
+
+        assertEquals(SanityStatus.FAILED, statusOf(gone));
+        assertEquals(1, SanityReport.current().run().flawed());
     }
 
     @Test
@@ -111,18 +124,15 @@ final class SanityGapTest extends DatabaseSetup {
     }
 
     /**
-     * A batch size of 0 makes the read of the content fail with an exception,
-     * as a failure of the database does: the objects are not resolved, are
+     * A failure of the database in the read: the objects are not resolved, are
      * not marked, and are not counted as checked.
      */
     @Test
     void testFailureToReadIsNeitherMarkedNorCountedAndDoesNotBlock() {
         final long gap = addObject("gap", true);
         final long healthy = addObject("healthy", false);
-        final Settings failing = newSettings();
-        failing.set(StandardSetting.STREAM_READ_BATCH_SIZE.getKey(), "0");
 
-        new SanitizerBean(entityManager, failing).sanitize();
+        new SanitizerBean(new FailingReads(null).entityManager(), settings).sanitize();
 
         assertEquals(SanityStatus.OK, statusOf(gap));
         assertEquals(SanityStatus.OK, statusOf(healthy));
@@ -237,7 +247,7 @@ final class SanityGapTest extends DatabaseSetup {
     @Test
     void testContentReplacedBetweenTheReadAndTheWriteIsUnresolved() {
         final long id = addObject("replaced", false);
-        final SanityManager manager = new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, () -> entityManager
+        final SanityManager manager = new SanityManager(settings, acting("SELECT id FROM eds_data WHERE id = ? AND checksum", false, () -> entityManager
                 .createQuery("update DataEntity d set d.checksum = :checksum where d.id = :id")
                 .setParameter("checksum", "SHA-512:another")
                 .setParameter("id", id)

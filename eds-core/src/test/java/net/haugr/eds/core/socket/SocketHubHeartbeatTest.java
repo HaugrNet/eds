@@ -608,6 +608,11 @@ final class SocketHubHeartbeatTest extends DatabaseSetup {
         }
 
         @Override
+        public void send(final String part, final boolean last) {
+            throw new UnsupportedOperationException("No answer of these tests is sent in parts.");
+        }
+
+        @Override
         public void send(final String text) throws IOException {
             final CountDownLatch held = gate;
             if (held != null) {

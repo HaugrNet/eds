@@ -305,7 +305,7 @@ public class BodyLimit {
                 .putHeader(HttpHeaders.CONTENT_TYPE, "application/json")
                 .putHeader(HttpHeaders.CONNECTION, "close");
         addCors(context.request().getHeader(ORIGIN), response);
-        response.end("{\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":\"" + message + "\"}")
+        response.end("{\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":\"" + message + "\",\"ok\":false}")
                 .onComplete(_ -> context.request().connection().close());
     }
 }

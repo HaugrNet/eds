@@ -396,7 +396,7 @@ caller can correct, 5xx an error of the stone):
 | Code | Name | HTTP status in resource and content endpoints | Raised when |
 |---|---|---|---|
 | 200 | `SUCCESS` | 200 | the request completed |
-| 400 | `WARNING` | 400 | never raised, kept in the contract |
+| 400 | `WARNING` | 400 | an answer of the HTTP layer with a 4xx status which has no code of its own (405, 406, 415); no operation raises it |
 | 401 | `AUTHENTICATION_WARNING` | 401 | authentication failed (above) |
 | 403 | `AUTHORIZATION_WARNING` | 403 | a known account lacks the role or trust level |
 | 404 | `IDENTIFICATION_WARNING` | 404 | a Member, Circle, Trustee, Data Object, Folder or Data Type does not exist or is not visible; a name is already in use (new Member, Circle, Data Object) |
@@ -448,10 +448,10 @@ keeps its own response.
 **Errors before EDS.** What the HTTP layer answers before a request reaches an operation
 keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
 page"): malformed JSON (text after the JSON value too), an invalid enum value or invalid Base64, and a missing body (400,
-`VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
-(405) and the wrong content type (415), `WARNING`. These are documented once as the shared
+`VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); a 4xx which has no code of its own, as the wrong method
+(405), an Accept header which names no JSON (406) or the wrong content type (415), `WARNING`. These are documented once as the shared
 responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
-operation (400 and 415 only from operations with a body). Unknown request fields are ignored. Bodies are limited before they are read
+operation (400 and 415 only from operations with a body); their body is the schema `EDSResponse`. Unknown request fields are ignored. Bodies are limited before they are read
 (`BodyLimit`, `BodyReceiver`): a body larger than the limit of its class (64 KiB for the login
 and the other requests before the authentication and for what is not an operation with a body,
 1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of

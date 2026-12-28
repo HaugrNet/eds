@@ -135,6 +135,10 @@ final class MasterKeyRotationIT {
     // The Sessions which were made before the new MasterKey took over (its row was changed then): none is left.
     private static final String SESSIONS_BEFORE_THE_TAKE_OVER = "SELECT COUNT(*) FROM eds_sessions s"
             + " WHERE s.added < (SELECT k.altered FROM eds_masterkey k WHERE k.version = 2) - interval '2 seconds'";
+    private static final String SEAL_OF_THE_OLD = "SELECT state_seal FROM eds_masterkey WHERE version = 1";
+    private static final String KEEP_THE_ROW = "CREATE TABLE kept_row AS SELECT id, salt, private_key, recovery_key, row_mac FROM eds_members WHERE name_lower = 'alice'";
+    private static final String PUT_THE_ROW_BACK = "UPDATE eds_members m SET salt = k.salt, private_key = k.private_key, recovery_key = k.recovery_key,"
+            + " row_mac = k.row_mac FROM kept_row k WHERE k.id = m.id";
     private static final String KEY_STATES = "SELECT string_agg(version || ':' || state, ',' ORDER BY version) FROM eds_masterkey";
     // A MasterKey nobody has, higher than the others: what somebody who can write the database puts in to lock the stones.
     private static final String FOREIGN_KEY = "INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations, state)"
@@ -515,6 +519,47 @@ final class MasterKeyRotationIT {
             assertFalse(login(api, ADMIN, PASSPHRASE).isEmpty(), "the Stone Administrator logs in on " + api);
         }
         took("The replacement went on to its end on both stones");
+    }
+
+    /**
+     * The row of a Member is of the old MasterKey after the take-over, as a transaction leaves it which was open across it, and
+     * the stone stops before it looks for such rows: started with both sources it opens the row, and the replacement ends.
+     */
+    @Test
+    void testAStoneRestartedAfterTheTakeOverOpensARowWhichIsLeft() throws Exception {
+        final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
+        assumeTrue(!adminUrl.isBlank(),
+                "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        prepareDatabase(adminUrl);
+        oldSource = newSource("rotation-old-masterkey");
+        newSource = newSource("rotation-new-masterkey");
+        final TestStone one = start("rotation-o1", 30871, 30872, oldSource, newSource);
+        a = one.url();
+        admin = login(a, ADMIN, PASSPHRASE, one.claimCode());
+        createMember(a, ALICE);
+        assertFalse(login(a, ALICE, PASSPHRASE).isEmpty(), "Alice logs in before the replacement");
+        update(KEEP_THE_ROW);
+
+        final JsonNode started = json(expect(request(a, null, POST, "/masterKey/rotation",
+                object().put(ACCOUNT_NAME, ADMIN).put(CREDENTIAL, b64(PASSPHRASE))), "start the replacement"));
+        assertEquals(200, started.path("returnCode").asInt(), started.toString());
+        assertTrue(eventually(STONE_SECONDS, () -> text(KEY_STATES).contains("2:ACTIVE")), "the new MasterKey took over");
+        one.close();
+        stones.remove(one);
+        assertEquals("1:ACTIVE,2:ACTIVE", text(KEY_STATES), "the stone stopped before the retirement");
+        assertTrue(text(SEAL_OF_THE_OLD).startsWith("1.2."), "the state of the old version is sealed");
+        assertEquals(1, update(PUT_THE_ROW_BACK), "the row of Alice is of the old version again");
+        assertEquals(1L, scalar(STALE_ROWS));
+        took("The stone stopped after the take-over, and a row is left");
+
+        final TestStone again = start("rotation-o2", 30871, 30872, oldSource, newSource);
+        assertFalse(login(again.url(), ALICE, PASSPHRASE).isEmpty(), "Alice logs in");
+        assertTrue(eventually(2 * STONE_SECONDS, () -> "1:RETIRED,2:ACTIVE".equals(text(KEY_STATES))), "the replacement ended, " + text(KEY_STATES));
+        assertEquals(0L, scalar(STALE_ROWS), "every sealed row is of the new version");
+        assertEquals("", text(SEAL_OF_THE_OLD));
+        assertFalse(login(again.url(), ALICE, PASSPHRASE).isEmpty(), "Alice logs in after the replacement");
+        assertEquals(List.of(), again.errors(), "ERROR in the log of the restarted stone");
+        took("The restarted stone opened the row, and the replacement ended");
     }
 
     /** Gives the stone the current MasterKey and, if there is one, the next, in the request which unlocks it. */

@@ -32,6 +32,12 @@ function markersAreBlocks(text: string): boolean {
     || ((i === 0 || lines[i - 1] === '') && (i === lines.length - 1 || lines[i + 1] === '')));
 }
 
+/** The time of the processor which this process has used, in ms: a limit of it holds on a busy computer too, one of the clock does not. */
+function processorMs(): number {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 export function mergeChecks(same: Same): void {
   const m = (base: string, theirs: string, mine: string) => merge(base, theirs, mine);
   const text = (base: string, theirs: string, mine: string) => merge(base, theirs, mine).text;
@@ -397,9 +403,9 @@ export function mergeChecks(same: Same): void {
   }
   {
       const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag}${i}`).join('\n\n') + '\n';
-    const started = performance.now();
+    const started = processorMs();
     const r = merge(lines(80000, 'b'), lines(80000, 't'), lines(80000, 'm'));
-    const took = performance.now() - started;
+    const took = processorMs() - started;
     same('hostile: 80,000 blocks all different on each side: ends (the cap), both versions kept, in under 2 s',
       [r.kept, r.text.includes('t79999'), r.text.includes('m79999'), took < 2000], [1, true, true, true]);
   }
@@ -416,9 +422,9 @@ export function mergeChecks(same: Same): void {
     const theirsEdits = new Set(Array.from({ length: 3000 }, (_, i) => i * 4 + 1));
     const mineEdits = new Set(Array.from({ length: 3000 }, (_, i) => i * 4 + 2));
     const before = process.memoryUsage().heapUsed;
-    const started = performance.now();
+    const started = processorMs();
     const r = merge(words(new Set(), ''), words(theirsEdits, 'T'), words(mineEdits, 'M'));
-    const took = performance.now() - started;
+    const took = processorMs() - started;
     const heap = (process.memoryUsage().heapUsed - before) / 1048576;
     same('V41: 15,000 one-word paragraphs, 3,000 edits a side at neighbouring places: under 1 s, every edit kept',
       [took < 1000, r.text.includes('T11997'), r.text.includes('M11998'), r.text.includes('word14999')],
@@ -431,17 +437,16 @@ export function mergeChecks(same: Same): void {
       const lines = Array.from({ length }, (_, i) => (i === edit ? tag : 'x'));
       return `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
     };
-    // The time of the processor for this process, not of the clock, in ms: the least of the runs is the merge itself.
+    // The least of the runs is the merge itself.
     const least = new Map([[260000, Infinity], [32500, Infinity]]);
     let text = '';
     let kept = -1;
     for (let run = 0; run < 5; run++) {
       for (const [length, before] of least) {
         const texts = [fence(length, null, ''), fence(length, 5000, 'T'), fence(length, length - 5000, 'M')] as const;
-        const started = process.cpuUsage();
+        const started = processorMs();
         const r = merge(...texts);
-        const { user, system } = process.cpuUsage(started);
-        least.set(length, Math.min(before, (user + system) / 1000));
+        least.set(length, Math.min(before, processorMs() - started));
         if (length === 260000) {
           ({ text, kept } = r);
         }
@@ -463,10 +468,10 @@ export function mergeChecks(same: Same): void {
   }
   {
     const blocks = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag}${i % 7}`).join('\n\n') + '\n';
-    const started = performance.now();
+    const started = processorMs();
     const r = merge(blocks(170000, 'a'), blocks(170000, 'a').replace('a3', 'T'), blocks(170000, 'a').replace('a5\n\na6', 'M'));
     same('hostile: 170,000 one-character paragraphs, a conflict and edits far apart: under 2 s, both edits in',
-      [performance.now() - started < 2000, r.text.includes('T'), r.text.includes('M')], [true, true, true]);
+      [processorMs() - started < 2000, r.text.includes('T'), r.text.includes('M')], [true, true, true]);
   }
 
   // --- R4: the cost bounds are in force (a side with more edits than the cap is one whole hunk: it overlaps what

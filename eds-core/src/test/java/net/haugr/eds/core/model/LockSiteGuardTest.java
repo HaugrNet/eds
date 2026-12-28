@@ -385,6 +385,8 @@ final class LockSiteGuardTest extends DatabaseSetup {
     /** Who locks many rows and passes no queue: the transaction holds none of them later. */
     private static final Map<String, String> LOCKING_MANY = Map.of(
             "ProcessMemberManager.rekeyAndRewrap", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
+            "ProcessMemberManager.rotateAfterLeaving", "all the Trustee rows of a Member who is deleted, under the locks of their Circles",
+            "ProcessMemberManager.invalidate", "all the Trustee rows of the own account, under the locks of their Circles",
             "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
             "MasterKeyRotationManager.endInvitations", "the pending invitations, which nobody holds");
     /** Who takes the queue of a Member alone, as the first lock of the transaction. */

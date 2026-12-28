@@ -32,8 +32,10 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -134,6 +136,50 @@ abstract class AbstractEndOfAnAccountTest extends AbstractCommittedRequestsTest 
 
         assertFreeMeanwhile(em -> assertTrue(new CommonDao(em).lockCircleIfThere(scene.circle())),
                 member(scene.name(), action, request -> { }), dao -> dao.lockCircleIfThere(later));
+    }
+
+    /**
+     * A copy holds the Trustee rows of its two Circles in the order of their IDs. The Member joined the Circle with the higher ID
+     * first, so an end of the account which takes the rows by their Circles has the other order. The row the copy needs last is
+     * held until both wait: the end of the account, which came first, gets it, and the copy finds the Member gone.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = {"DELETE", "INVALIDATE"})
+    void testTheTrusteeRowsOfAnAccountAreTakenInTheOrderOfTheirIds(final Action action) throws Exception {
+        final String name = "copies " + action;
+        final String memberId = newMember(name);
+        final String lower = newCircle("Lower Circle " + action, MEMBER_2_ID, TrustLevel.READ);
+        final String higher = newCircle("Higher Circle " + action, memberId, TrustLevel.WRITE);
+        ok(inTransaction(em -> send(em, trustee(MEMBER_1, Action.ADD, lower, memberId, TrustLevel.WRITE))));
+        final String dataId = ok(send(data(Action.ADD, null, request -> {
+            request.setCircleId(higher);
+            request.setDataName("copied");
+            request.setData(generateData(300));
+        }))).getDataId();
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, name);
+        copy.setAction(Action.COPY);
+        copy.setDataId(dataId);
+        copy.setTargetCircleId(lower);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2); EntityManager em = database().factory().createEntityManager()) {
+            final Future<String> ended;
+            final Future<String> copied;
+            em.getTransaction().begin();
+            try {
+                final CommonDao dao = new CommonDao(em);
+                assertTrue(dao.lockOneOfManyTrustees(dao.findTrusteeByCircleAndMember(lower, memberId)));
+                ended = executor.submit(answer(other -> send(other, member(name, action, request -> { }))));
+                BlockedSessions.awaitStrict(database(), 1, ended);
+                copied = executor.submit(answer(other -> send(other, copy)));
+                BlockedSessions.awaitStrict(database(), 2, copied);
+                em.getTransaction().commit();
+            } finally {
+                rollbackIfActive(em);
+            }
+
+            assertEquals("ok", ended.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
     }
 
     /** The request waits for what is held; another transaction gets its lock while it does, and the request succeeds afterwards. */

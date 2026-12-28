@@ -1078,7 +1078,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // the others, and all of them could invalidate themselves out of a
         // Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member, false);
-        trustees.forEach(dao::delete);
+        dao.lockManyTrustees(trustees).forEach(dao::delete);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random
@@ -1143,7 +1143,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving, leaveCircles);
         // Under the locks of the Circles, and while the Trustee rows are there.
         final LeftCircles left = leaveCircles ? leftCircles(leaving) : new LeftCircles(List.of(), List.of());
-        // The Trustee rows go with the account, by the database.
+        // The Trustee rows go with the account, by the database, in an order of its own: a copy or a move of the same Member
+        // holds two of them in the order of their IDs, so they are locked in that order first.
+        dao.lockManyTrustees(trustees);
         trustees.forEach(dao::detach);
         dao.delete(leaving);
 

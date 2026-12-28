@@ -271,6 +271,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             entity.setKdfSalt(Base64.getEncoder().encodeToString(salt));
             entity.setKdfIterations(iterations);
             entity.setState(MasterKeyState.NEXT);
+            // With both keys, in the transaction which starts it: the new one is not loaded yet.
+            entity.setStateSeal(MasterKeySeal.seal(entity, material, current, masterKey.loadedMaterial(current)));
             dao.save(entity);
             startedVersion = version;
             startedBeside = beside;
@@ -594,7 +596,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         withinHeldWait(() -> masterKey.sealingWith(target, () -> ended[0] = endInvitations()));
         dao.removeAllSessions();
         next.setState(MasterKeyState.ACTIVE);
-        masterKey.sealingWith(target, () -> vouchForTheReplaced(target));
+        // The seal of the start has done its work: left there, the two states would be enough to make the replacement look as if it were under way.
+        next.setStateSeal("");
+        vouchForTheReplaced(target);
         entityManager.flush();
         LOGGER.info("The MasterKey version {} is the current one: all Sessions ended, {} invitations which were not accepted ended.", target, ended[0]);
 
@@ -602,7 +606,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     /**
-     * Seals, with the version which takes over, that the one it replaces is still in use, so a stone which is started before
+     * Seals, with both versions, that the one it replaces is still in use, so a stone which is started before
      * the retirement loads it to open what is left. The stone vouches only for its own current key, by version and check value:
      * a table in which somebody marked the versions of a finished replacement as under way gets no seal. A take-over which
      * seals nothing says so.
@@ -617,7 +621,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             LOGGER.warn("The state of the MasterKey which version {} replaces was not sealed, as no older row in use is the key of this stone: the table "
                     + "eds_masterkey was changed.", target);
         } else {
-            replaced.setStateSeal(MasterKeySeal.seal(replaced, target));
+            replaced.setStateSeal(MasterKeySeal.seal(replaced, masterKey.loadedMaterial(own), target, masterKey.loadedMaterial(target)));
         }
     }
 
@@ -661,8 +665,10 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         if (stale(current) > 0) {
             return List.of();
         }
-        final List<MasterKeyEntity> older = dao.findAllMasterKeys().stream()
-                .filter(row -> isLeftBehind(row, current)).toList();
+        final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
+        // The current version has no seal: one which is left of its start, as an older build took over, goes here.
+        rows.stream().filter(row -> row.getVersion() == current).forEach(row -> row.setStateSeal(""));
+        final List<MasterKeyEntity> older = rows.stream().filter(row -> isLeftBehind(row, current)).toList();
         older.forEach(row -> {
             row.setState(MasterKeyState.RETIRED);
             row.setStateSeal("");

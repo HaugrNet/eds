@@ -711,6 +711,19 @@ public final class MasterKey {
     }
 
     /**
+     * The keys of a loaded version, for a seal of two versions ({@link RowSeal#signWithBoth}). They stay the stone's: the caller
+     * neither keeps nor wipes them.
+     *
+     * @param version The version
+     * @return The keys, or null if the version isn't loaded
+     */
+    public Material loadedMaterial(final int version) {
+        final Installed keys = keys().get();
+
+        return (keys == null) ? null : keys.material(version);
+    }
+
+    /**
      * The versions which are loaded, which are one while the MasterKey is as it is, two while it is being replaced.
      *
      * @return The versions, lowest first

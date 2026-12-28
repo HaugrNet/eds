@@ -149,9 +149,7 @@ final class PostgresMasterKeyOlderVersionTest extends DatabaseSetup {
 
     /** The replacement up to the take-over, and the stone stopped, with the sources of both for its next start. */
     private void stopAfterTheTakeOver(final LockDatabase database, final EntityManagerFactory factory, final boolean left) throws IOException {
-        MasterKey.getInstance().setNextSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
-        final MasterKeyRotationResponse started = inTransaction(factory, em -> new ManagementBean(em, new SchemaManager(database.dataSource()),
-                Settings.getInstance(), null, null).masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)));
+        final MasterKeyRotationResponse started = startTheReplacement(database, factory);
         assertTrue(started.isOk(), started.getReturnMessage());
         final MasterKeyRotationJob stopping = job(factory, millis -> {
             throw new Stopped();
@@ -195,6 +193,43 @@ final class PostgresMasterKeyOlderVersionTest extends DatabaseSetup {
             final MasterKeyEntity retired = inTransaction(factory, PostgresMasterKeyOlderVersionTest::old);
             assertEquals(MasterKeyState.RETIRED, retired.getState());
             assertEquals("", retired.getStateSeal());
+            assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+        });
+    }
+
+    private static MasterKeyRotationResponse startTheReplacement(final LockDatabase database, final EntityManagerFactory factory) {
+        MasterKey.getInstance().setNextSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+
+        return inTransaction(factory, em -> new ManagementBean(em, new SchemaManager(database.dataSource()),
+                Settings.getInstance(), null, null).masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)));
+    }
+
+    private static int change(final EntityManagerFactory factory, final String statement) {
+        return inTransaction(factory, em -> em.createNativeQuery(statement).executeUpdate());
+    }
+
+    /** The seal of the start is as it was written: the replacement goes on after a restart, and a finished one can't be made to look like it. */
+    @Test
+    void testTheStartOfAReplacementIsSealed() throws Exception {
+        onPostgresql((database, factory) -> {
+            final MasterKeyRotationResponse started = startTheReplacement(database, factory);
+            assertTrue(started.isOk(), started.getReturnMessage());
+            MasterKey.getInstance().lock();
+            writeSource(MasterKeyManager.MASTERKEY_URL_PROPERTY, TEST_MASTERKEY_SECRET);
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, NEW_MASTERKEY_SECRET);
+            assertTrue(start(factory));
+            assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+            assertEquals(MasterKeyRotationJob.Result.DONE, job(factory, millis -> { }).run());
+
+            assertEquals(1, change(factory, "UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 1"));
+            assertEquals(1, change(factory, "UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2"));
+            MasterKey.getInstance().lock();
+            assertFalse(start(factory));
+            assertFalse(MasterKey.getInstance().isUnlocked());
+
+            assertEquals(1, change(factory, "UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 2"));
+            assertEquals(1, change(factory, "UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 1"));
+            assertTrue(start(factory));
             assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
         });
     }

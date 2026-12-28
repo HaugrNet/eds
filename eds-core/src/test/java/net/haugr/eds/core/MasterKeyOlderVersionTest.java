@@ -407,14 +407,15 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
         assertStartsWithoutTheOld(made.name());
     }
 
-    /** A seal which the holder of the old source makes, and one which was made for another pair of versions. */
+    /** A seal which the holder of only one of the two sources makes, and one which was made for another pair of versions. */
     @Test
     void testASealOfTheOldKeyOrForAnotherVersionLeavesTheOldVersionUnloaded() throws IOException {
         replaceUpToTheTakeOver();
         final MasterKeyEntity old = dao.findAllMasterKeys().getLast();
-        final String[] seals = new String[2];
-        MasterKey.getInstance().sealingWith(1, () -> seals[0] = MasterKeySeal.seal(old, 2));
-        MasterKey.getInstance().sealingWith(2, () -> seals[1] = MasterKeySeal.seal(old, 3));
+        final MasterKey.Material oldKeys = MasterKey.getInstance().loadedMaterial(1);
+        final MasterKey.Material newKeys = MasterKey.getInstance().loadedMaterial(2);
+        final List<String> seals = List.of(MasterKeySeal.seal(old, oldKeys, 2, oldKeys), MasterKeySeal.seal(old, newKeys, 2, newKeys),
+                MasterKeySeal.seal(old, oldKeys, 3, newKeys));
 
         for (final String seal : seals) {
             change(SET_THE_SEAL + seal + "'" + OF_THE_OLD);
@@ -445,7 +446,7 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
 
         try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
             assertTrue(restartWith(OLD, NEW));
-            assertOne(log.warnings(), "The row of the MasterKey version 1 can't be used");
+            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("The row of the MasterKey version 1 can't be used")), log.warnings().toString());
         }
         assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
 
@@ -781,7 +782,8 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
         assertTrue(restartWith(OLD, NEW));
         assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
         assertEquals(1, MasterKey.getInstance().getVersion());
-        assertEquals(List.of("", ""), texts(seals));
+        assertEquals("", texts(seals).getFirst());
+        assertTrue(texts(seals).getLast().startsWith("1.2."), texts(seals).toString());
 
         takeOver();
         assertTrue(sealOfTheOld().startsWith("1.2."), sealOfTheOld());

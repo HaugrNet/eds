@@ -835,8 +835,8 @@ source, so destroy the old copies, and the old source after the replacement is d
    old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with
    both, the old source as `EDS_MASTERKEY_URL` and the new one as `EDS_MASTERKEY_NEXT_URL`, uses the new one, and loads the old one only to open what is
    left, until it is retired. Then the log has a WARN ("is loaded to open what is still sealed with it"); if you had finished the replacement before,
-   the table `eds_masterkey` was changed: take the old source off the stone. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
-   the stone believe that the replacement is still under way.
+   the table `eds_masterkey` was changed: take the old source off the stone. Do not leave the old source on a stone after the replacement: whoever has the old source and writes the database, and kept a copy of the
+   row of the new version from the time of the replacement (a backup has it), could make the stone believe that it is still under way.
 
 **Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
 server (a file or a URL read at the start) for the days of the replacement: the lesser mechanism, for a group which does
@@ -873,6 +873,19 @@ MasterKey it uses while the replacement runs whatever its row says, and when the
 an ERROR at each minute ("... is retired in the table eds_masterkey: the table was changed"), `integrityFailures` counts it, and the job ends with an ERROR
 without the take-over; put the row back as `NEXT`, and it goes on. The start costs, as always, a stretch of each source (about half a second each), and the
 check of the next source one stretch for each row of `eds_masterkey`.
+
+Every stone of the database runs the same build before a replacement is started: one which an older build started has no seal of its start, and the newer build does not load it.
+
+**A replacement which was not sealed.** The start of a replacement is sealed in the row of the new MasterKey (`state_seal`, with both keys). If a stone which has both finds a row `NEXT` without that seal it stays locked, and the
+log says so ("... but the two did not seal that: the table was changed"); a stone in use logs it each minute and goes on. Somebody changed `eds_masterkey`. There are two cases which look alike and need opposite repairs, so tell them
+apart first, on a copy or after a backup. Count the rows which the old version still seals, for example for version 1 `SELECT COUNT(*) FROM eds_members WHERE row_mac LIKE '1.1.%'`, and the same for `eds_trustees`,
+`eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries` and `eds_settings`:
+
+- **None: the replacement was finished**, and somebody marked it as under way. Set the state of the new version to `ACTIVE` and of the old one to `RETIRED`, start the stone, and take the old source off it.
+- **Many, beside rows of the new version (`1.2.%`) or not: it was under way.** Put `state_seal` of the new version back from a backup made since its start (the row must be the same: `kcv`, `kdf_salt`, `kdf_iterations`). Without one
+  there is no way back in for what the new version sealed already; if it has sealed nothing yet, delete its row and start the replacement again.
+- **A few, among many of the new version:** a replacement near its end, or a finished one and rows which somebody forged with the old key. The log of the time tells: "The MasterKey versions [1] are retired" means that it was finished. Then
+  proceed as for none; the rows which were forged fail their seal, and the log names them.
 
 A replacement after a **leak** does not tell which rows someone who had the old source wrote while it was valid: a row sealed with the old key passes its seal check and is sealed anew
 with the new one, so it stays. Before you trust the stone again, check by hand what was written with SQL since the leak could have begun, at least: the roles and the Stone

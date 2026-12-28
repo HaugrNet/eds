@@ -47,9 +47,12 @@ public final class FeatureDao extends DataDao {
     // Every query of entries reads their Metadata and feature in the same
     // statement: read one by one afterwards, an entry which was removed
     // meanwhile would have lost them (EntityNotFoundException).
-    private static final String ENTRIES = "select e from EntryEntity e join fetch e.metadata join fetch e.circleFeature";
+    private static final String FROM_ENTRIES = " from EntryEntity e join fetch e.metadata join fetch e.circleFeature";
+    private static final String ENTRIES = "select e" + FROM_ENTRIES;
     private static final String OF_FEATURE = " where e.circleFeature = :feature";
     private static final String ENTRIES_OF_FEATURE = ENTRIES + OF_FEATURE;
+    // The external ID of what an entry is about is read with the entry too, as afterwards it could be gone. An entry about nothing is there as well.
+    private static final String ENTRIES_WITH_ABOUT = "select e, am.externalId" + FROM_ENTRIES + " left join EntryEntity a on a.id = e.aboutId left join a.metadata am";
     // Entries and their content as they are at one moment, in one statement, which sees one snapshot of the database: it chooses the
     // entries (the conditions and the order come between the two texts, the order again at the end), measures the stored length of
     // their content (the sum of the part_length column, as it is for the stored bytes of a Circle), and reads both. The left join
@@ -59,12 +62,14 @@ public final class FeatureDao extends DataDao {
              limit :limit),
             total as (select coalesce(sum(p.length), 0) as stored
                       from DataEntity x join x.parts p where x.metadata.id in (select q.objectId from page q))
-            select t.stored, e, d
+            select t.stored, e, am.externalId, d
             from page q
             join EntryEntity e on e.id = q.entryId
             join fetch e.metadata
             join fetch e.circleFeature
             cross join total t
+            left join EntryEntity a on a.id = e.aboutId
+            left join a.metadata am
             left join DataEntity d on d.metadata.id = q.objectId and t.stored <= :maximum
             left join fetch d.parts""";
     private static final String FIND_OWN_ENTRY = ENTRIES_OF_FEATURE + " and e.kind = :kind and e.ownerTag in :owners order by e.position desc";
@@ -228,13 +233,14 @@ public final class FeatureDao extends DataDao {
     }
 
     /**
-     * Entries and their content, as both were at one moment; neither of them if the content is more than was asked for.
+     * Entries, what they are about and their content, all as it was at one moment; none of it if the content is more than was asked for.
      *
      * @param entries The entries, in their order
+     * @param abouts  The external ID of what each is about, by the internal ID of that; none for an entry about nothing, or about one which isn't there
      * @param content The content of each which has any, by the internal ID of its Metadata
      * @param stored  The stored length of all the content together, also if it was not read
      */
-    public record EntriesWithContent(List<EntryEntity> entries, Map<Long, DataEntity> content, long stored) {
+    public record EntriesWithContent(List<EntryEntity> entries, Map<Long, String> abouts, Map<Long, DataEntity> content, long stored) {
     }
 
     /**
@@ -287,6 +293,7 @@ public final class FeatureDao extends DataDao {
     private EntriesWithContent withContent(final TypedQuery<Object[]> query, final int limit, final long maximum) {
         // A row for each part of a content, all with the same entry and content; the parts are put together by Hibernate.
         final Map<Long, EntryEntity> entries = new LinkedHashMap<>();
+        final Map<Long, String> abouts = new HashMap<>();
         final Map<Long, DataEntity> content = new HashMap<>();
         long stored = 0;
         for (final Object[] row : query
@@ -297,17 +304,20 @@ public final class FeatureDao extends DataDao {
             stored = ((Number) row[0]).longValue();
             final EntryEntity entry = (EntryEntity) row[1];
             entries.putIfAbsent(entry.getId(), entry);
-            if (row[2] instanceof DataEntity data) {
+            if (row[2] instanceof String about) {
+                abouts.put(entry.getAboutId(), about);
+            }
+            if (row[3] instanceof DataEntity data) {
                 content.put(entry.getMetadata().getId(), data);
             }
         }
-        final EntriesWithContent found = new EntriesWithContent(List.copyOf(entries.values()), content, stored);
+        final EntriesWithContent found = new EntriesWithContent(List.copyOf(entries.values()), abouts, content, stored);
         if (stored > maximum) {
             // Else the entries of a later look would be these, and not as they are stored then.
             letGo(found);
         }
 
-        return (stored > maximum) ? new EntriesWithContent(List.of(), Map.of(), stored) : found;
+        return (stored > maximum) ? new EntriesWithContent(List.of(), Map.of(), Map.of(), stored) : found;
     }
 
     /**
@@ -324,6 +334,15 @@ public final class FeatureDao extends DataDao {
     }
 
     /**
+     * Entries which were read without their content, and what they are about, as both were at one moment.
+     *
+     * @param entries The entries, in their order
+     * @param abouts  The external ID of what each is about, as in {@link EntriesWithContent}
+     */
+    public record EntriesWithoutContent(List<EntryEntity> entries, Map<Long, String> abouts) {
+    }
+
+    /**
      * A page of the entries of a feature in a Circle, without their content.
      *
      * @param circleFeature The feature of the Circle
@@ -331,14 +350,24 @@ public final class FeatureDao extends DataDao {
      * @param aboutId    Only entries about this entry (internal ID), or null
      * @param limit      The most entries to return
      * @param cutoffs    For each kind which is kept up to an age, the time before which its entries are expired and not given; empty for none
-     * @return The entries
+     * @return The entries, and what they are about
      */
-    public List<EntryEntity> findEntries(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit, final Map<String, LocalDateTime> cutoffs) {
-        final StringBuilder jpql = new StringBuilder(ENTRIES).append(conditions(filter, aboutId, cutoffs)).append(order(filter));
-        final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class);
+    public EntriesWithoutContent findEntries(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit, final Map<String, LocalDateTime> cutoffs) {
+        final StringBuilder jpql = new StringBuilder(ENTRIES_WITH_ABOUT).append(conditions(filter, aboutId, cutoffs)).append(order(filter));
+        final TypedQuery<Object[]> query = entityManager.createQuery(jpql.toString(), Object[].class);
         bind(query, circleFeature, filter, aboutId, cutoffs);
 
-        return query.setMaxResults(limit).getResultList();
+        final List<EntryEntity> entries = new ArrayList<>();
+        final Map<Long, String> abouts = new HashMap<>();
+        for (final Object[] row : query.setMaxResults(limit).getResultList()) {
+            final EntryEntity entry = (EntryEntity) row[0];
+            entries.add(entry);
+            if (row[1] instanceof String about) {
+                abouts.put(entry.getAboutId(), about);
+            }
+        }
+
+        return new EntriesWithoutContent(entries, abouts);
     }
 
     /** What a page of entries is chosen by; {@link #bind(TypedQuery, CircleFeatureEntity, EntryQuery, Long, Map)} gives the values. */

@@ -114,7 +114,7 @@ requests.
 
 A path under `/api/v1` which is not written in its plain form is answered 400 before anything of
 the body is read, and the connection is closed: a segment which is empty (a trailing slash is
-allowed), `.` or `..`, or ends in a dot, a `;`, a `\`, a `#`, a character outside ASCII or any
+allowed), `.` or `..`, or ends in a dot, a `;`, a `#`, a character outside ASCII or any
 `%` escape, but in the name of a Data Type (`/dataTypes/{typeName}`) and the label of a status key
 (`/status/keys/{label}`; a status key is not made with a label which is `.` or `..` or has such a part between `/` or `\`), where a character which is not a letter, a digit or one of
 `-._~!$&'()*+,:=@` is written `%HH` in upper case (as `encodeURIComponent` and `url.PathEscape`
@@ -127,7 +127,7 @@ value which does not fit the request and a missing body are 400
 with `returnCode` 406 (`VERIFICATION_WARNING`); an unknown path and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature) are 404 with `returnCode` 404
-(`IDENTIFICATION_WARNING`); every other 4xx of the HTTP layer, for example the wrong HTTP method
+(`IDENTIFICATION_WARNING`); a 4xx of the HTTP layer which has no code of its own, as the wrong HTTP method
 (405), an Accept header which names no JSON (406) or the wrong content type (415), has
 `returnCode` 400 (`WARNING`). A few answers are given before the stone reads the request. They have
 no `returnCode`, so a client looks at the HTTP status alone: 400 for a malformed `%` escape, a `\` in

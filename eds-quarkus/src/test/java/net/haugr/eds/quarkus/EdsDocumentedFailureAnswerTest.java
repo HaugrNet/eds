@@ -143,13 +143,17 @@ final class EdsDocumentedFailureAnswerTest {
         response.then().statusCode(status).contentType(ContentType.JSON);
         assertEquals(returnCode.getCode(), response.jsonPath().getInt("returnCode"));
         assertNotNull(response.jsonPath().getString("returnMessage"));
+        assertEquals(Boolean.FALSE, response.jsonPath().get("ok"));
     }
 
     private void refused(final String request, final int status, final ReturnCode returnCode) throws Exception {
         final String answer = send(request);
         assertTrue(answer.startsWith("HTTP/1.1 " + status + ' '), answer);
         assertTrue(answer.toLowerCase().contains("content-type: application/json"), answer);
-        assertTrue(answer.contains("\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":"), answer);
+        final JsonObject body = new JsonObject(answer.substring(answer.indexOf(END + END) + 4));
+        assertEquals(returnCode.getCode(), body.getInteger("returnCode"), answer);
+        assertNotNull(body.getString("returnMessage"), answer);
+        assertEquals(Boolean.FALSE, body.getBoolean("ok"), answer);
     }
 
     private void bare(final String request, final int status) throws Exception {

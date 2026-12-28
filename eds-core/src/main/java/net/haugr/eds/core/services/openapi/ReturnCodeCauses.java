@@ -35,7 +35,7 @@ final class ReturnCodeCauses {
 
     static {
         CAUSES.put(ReturnCode.SUCCESS, "The request was completed.");
-        CAUSES.put(ReturnCode.WARNING, "An answer of the HTTP layer with a 4xx status other than 400 and 404, for example the wrong HTTP method (405), " +
+        CAUSES.put(ReturnCode.WARNING, "An answer of the HTTP layer with a 4xx status which has no code of its own: the wrong HTTP method (405), " +
                 "an Accept header which names no JSON (406) or the wrong content type (415). The HTTP status is that of the HTTP layer; " +
                 "no operation raises it.");
         CAUSES.put(ReturnCode.AUTHORIZATION_WARNING, "The Member is known, but lacks the required role (an administrator; the Stone Administrator for the settings, " +

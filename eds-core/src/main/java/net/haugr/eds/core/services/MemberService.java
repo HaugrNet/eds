@@ -316,7 +316,8 @@ public class MemberService {
      * @param memberId ID of the Member.
      * @return FetchMemberResponse
      */
-    @Operation(operationId = "getMemberById", summary = "Get member", description = "Returns one Member with those of its Circles which the requesting Member may see; as fetchMembers with a memberId.")
+    @Operation(operationId = "getMemberById", summary = "Get member", description = "Returns one Member with those of its Circles which the requesting Member may see; as "
+            + "fetchMembers with a memberId.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,

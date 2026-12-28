@@ -42,7 +42,8 @@ import java.util.List;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder({ Constants.FIELD_MEMBERS, Constants.FIELD_CIRCLES })
-@Schema(description = "The Members found. A list of all Members has no Circles. One Member comes with Circles: the requesting Member with their own; another Member with all of theirs for an administrator "
+@Schema(description = "The Members found. A list of all Members has no Circles. One Member comes with Circles: the requesting Member with their own; another Member with "
+        + "all of theirs for an administrator "
         + "(the role ADMIN), or for everybody if eds.show.trustees is true, otherwise with those both share. The Circles carry no shared value.")
 public final class FetchMemberResponse extends EDSResponse {
 

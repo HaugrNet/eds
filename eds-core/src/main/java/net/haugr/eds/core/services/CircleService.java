@@ -346,9 +346,8 @@ public class CircleService {
      * @param body          The request body
      * @return ProcessTrusteeResponse
      */
-    @Operation(operationId = "putCircleTrusteeById", summary = "Alter trustee", description = "Changes the trust level of a Trustee, their secret, or both; as alterTrustee. "
-            + "A trust level is refused with 406 (the passphrase is needed, which this form cannot carry; use the JSON operation alterTrustee); "
-            + "a secret alone is not.")
+    @Operation(operationId = "putCircleTrusteeById", summary = "Alter trustee", description = "Sets the secret of a Trustee; as alterTrustee with only a secret. "
+            + "A trust level is refused with 406 (the passphrase is needed, which this form cannot carry; use the JSON operation alterTrustee).")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,

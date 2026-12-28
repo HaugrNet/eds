@@ -152,9 +152,12 @@ Lists the Trustees of the Circle `circleId`.
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## PUT /circles/{circleId}/trustees/{memberId}
-same-as: POST /trustees/alterTrustee
+permission: FETCH_TRUSTEE
+- IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle; or the requesting Member, who hasn't the role `ADMIN`, isn't a Trustee of the Circle.
+- AUTHORIZATION_WARNING: The requesting Member sets the secret of another Trustee and isn't an administrator of the Circle, or has the role `ADMIN` and isn't a Trustee of the Circle.
+- VERIFICATION_WARNING: The request is invalid (the `secret` is missing or too long, or an ID is invalid; `returnMessage` lists the fields). Or it has a `trustLevel`, which needs the passphrase of the requester: use `alterTrustee`.
 
-Changes the trust level of the Trustee `memberId`, their secret, or both; the body has `trustLevel` and `secret`. A trust level needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (use the JSON operation `alterTrustee`); a secret alone is set with a Session.
+Sets the secret of the Trustee `memberId`; the body has the `secret`, and an empty one removes it. Every Trustee sets their own, whatever their trust level, and an administrator of the Circle that of any Trustee. The rules of the secret are those of `POST /trustees/alterTrustee`. A `trustLevel` needs the passphrase of the requester, which the resource API can't carry: it is refused with 406.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

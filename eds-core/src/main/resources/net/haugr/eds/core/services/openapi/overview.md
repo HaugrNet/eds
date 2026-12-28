@@ -88,7 +88,7 @@ and each operation lists the codes it can return (`x-eds-return-codes` on the
 operation) and the trust level it requires (`x-eds-trust-level`).
 
 Only requests that don't reach EDS get another HTTP status: malformed JSON (or anything but
-white space after the JSON of the body) or invalid field values (400), a missing request body (400),
+white space after the JSON of the body) or invalid field values (400), a missing body of a JSON operation (400; `version` needs none),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415). Their body
 is an answer of EDS with a `returnCode` too, which is not always the HTTP status (see below).
 So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
@@ -133,7 +133,7 @@ its base address without a slash.
 
 What the HTTP layer answers itself keeps its HTTP status and has the answer of EDS (`EDSResponse`)
 with a fixed text, which does not name the field or the value the client sent: malformed JSON, a
-value which does not fit the request and a missing body are 400
+value which does not fit the request and a missing body of a JSON operation (the resource API takes it as an empty request) are 400
 with `returnCode` 406 (`VERIFICATION_WARNING`); an unknown path and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature) are 404 with `returnCode` 404
@@ -260,8 +260,9 @@ a large page; browsers and the usual libraries put them together.
    connections of that Member which joined the Circle; the sender may name themselves,
    to reach their other connections. It is neither stored nor answered. A feature must
    declare signals, with the least time between two of a connection (which may be 0);
-   one which comes sooner is dropped. A connection may send 256 KiB of signals at
-   once, and 32 KiB more each second; a signal over that is dropped too.
+   one which comes sooner is dropped. A connection may send 262144 characters of
+   signals at once, and 32768 more each second, in at most 100 frames at once, and 50 more
+   each second; a signal over that is dropped too.
 6. `FILES` with a `circleId` and a `dataId` is sent to the connections which joined
    the Circle, after its files changed: a Data Object was added, uploaded, updated,
    moved, copied or deleted, or got a thumbnail. A move gives the Data Object a new ID: the

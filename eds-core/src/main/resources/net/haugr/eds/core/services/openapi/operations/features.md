@@ -185,7 +185,7 @@ any content is loaded); a client asks for one such page after the other.
 
 | Query | Notes |
 |---|---|
-| `kind` | Only entries of this kind. |
+| `kind` | Only entries of this kind. It isn't checked against the declaration: an unknown one finds nothing. |
 | `about` | Only entries about the entry with this ID. |
 | `name` | Only entries whose name starts with this text, taken as it is (not trimmed: a space at its end asks for a space there), with the spaces inside made plain and single as an entry name is stored, and in normal form C. |
 | `after`, `before` | Only entries after, or before, this position. |
@@ -208,7 +208,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, `about` isn't an entry of it, or the name is used already.
 - VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind; or, in a chamber, the content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the content of a chamber is sealed by its client. The same for the entry which a Member's own entry is replaced by.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
-- ILLEGAL_ACTION: The feature is read-only in the Circle, the entry would be about a closed one, or the Member's own entry, which the new one replaces, would be about itself, through what it is about; or the new entry is about one, itself or through others, which the kind no longer keeps, so that it would be removed at once with it: remove the older entry first, or add the new one about another.
+- ILLEGAL_ACTION: The feature is read-only in the Circle, the entry would be about a closed one, or the Member's own entry, which the new one would replace, is closed or about a closed one, or the Member's own entry, which the new one replaces, would be about itself, through what it is about; or the new entry is about one, itself or through others, which the kind no longer keeps, so that it would be removed at once with it: remove the older entry first, or add the new one about another.
 - INSUFFICIENT_STORAGE: The content and the amount counted for the new entry (or for the hidden folder of a feature which is switched on) would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects. The Member's own entry which the new one replaces is given back, so one which isn't longer is always taken.
 
 **Fields:**

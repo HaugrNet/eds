@@ -56,6 +56,7 @@ They are part of the specification as they are. Paths start at the root of the p
 | `eds-core/src/test/resources/net/haugr/eds/core/jce/entropy-vectors.txt` | passphrases with their estimate |
 | `eds-api/src/main/resources/net/haugr/eds/api/common/name-confusables.txt` | the letters which look alike (`DATA.md`); stored values depend on it |
 | `eds-core/src/test/resources/test-vectors/*` | test values of the stored content and of the key wrapping |
+| `eds-core/src/test/resources/META-INF/data.sql` | a whole small database, to test the stored formats together (`DATA.md`) |
 | `eds-quarkus/src/main/webui/src/features/declarations/*.json` | the seven declarations of features which the clients bring (`FEATURES.md`) |
 | `eds-quarkus/src/main/webui/src/e2e/vectors.json` | test values of the chambers' formats (`E2E.md`); `eds-quarkus/src/main/webui/vectors/e2e-v1.py` makes them |
 | `eds-quarkus/src/main/webui/src/e2e/name-vectors.txt` | names which the rule of names takes and refuses |

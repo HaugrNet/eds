@@ -95,8 +95,8 @@ tell whether content is encrypted well, for the right context or with an existin
 **`setSecrets`** sets the shared value and the secrets of up to 500 Trustees, all or nothing, under the lock of the Circle, so that a change of the key never ends half done.
 Trustees who are not named keep theirs. The checks, in this order, before anything is changed:
 
-1. The requester is a Trustee with `ADMIN` (403). An administrator who is not in the Circle gets 405, anybody else who is not the
-   general refusal (`BEHAVIOUR.md`).
+1. The requester is a Trustee with `ADMIN` (403). An administrator (the role) who is not in the Circle, or has a lower level there, gets
+   405; anybody else who is not in it the general refusal (`BEHAVIOUR.md`).
 2. Each `memberId` is a Trustee of the Circle (404).
 3. A `circleKey` for a room: 405.
 4. `keyVersion`, if given, is the version of the stored shared value; a room counts as 0. Otherwise 412: "The key of the Circle is of version n, not m: it was changed

@@ -169,7 +169,7 @@ AES-256, SHA-384/512, P-384 and ML-KEM-1024 (`DATA.md`, "The keys"). The strengt
 | Only the crypto of the JDK, no third-party library at runtime. | A small group can't follow the advisories of a crypto library. It is why passphrases use PBKDF2-HMAC-SHA512 and not Argon2id, which the JDK doesn't have. |
 | No signatures, no other curve, no RSA, no CBC, no AES-128, no SHA-256 seals. | Each algorithm which isn't needed is attack surface. |
 | No upgrade from EDS 1.x in place. | Old formats would have to stay readable. |
-| Every sealed value has a key of its own, made from a random salt in the value, and is bound to its label, its key version and its place (Member, Circle, key). | One key for many values reaches the limit of random GCM nonces; without the place, a writer could move a sealed value to another account or Circle. |
+| Every value under the MasterKey and every stored content has a key of its own, made from a random salt in it, and every sealed value is bound to its label, the version of its key (by the label, or by the Circle Secret its key comes from) and its place (Member, Circle, key). | One key for many values reaches the limit of random GCM nonces; without the place, a writer could move a sealed value to another account or Circle. |
 | PBKDF2 for passphrases and the MasterKey source only, HKDF for everything which is random. | Stretching a random secret costs time and gives nothing. |
 | Secrets are compared in constant time and come from a secure random source. Buffers with keys, passphrases and tokens are wiped after use. | |
 | A failure of the crypto library reaches a client and its texts only as a fixed text of EDS. | "Tag mismatch" says how the inside works and is no help to anybody. |

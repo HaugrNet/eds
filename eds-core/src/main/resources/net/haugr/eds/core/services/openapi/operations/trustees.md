@@ -21,7 +21,7 @@ enough. A Member who may not add Trustees is told so first.
 ## POST /trustees/alterTrustee
 permission: PROCESS_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle; or the requesting Member, who hasn't the role `ADMIN`, isn't a Trustee of the Circle.
-- AUTHORIZATION_WARNING: The trust level is given, and the requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough). Or only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or has the role `ADMIN` and isn't a Trustee of it.
+- AUTHORIZATION_WARNING: A trust level is given, and the requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough). Or only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or has the role `ADMIN` and isn't a Trustee of it.
 - ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member is the Stone Administrator, but isn't an administrator of the Circle; or the Trustee is the last Administrator of the Circle and is given a lower level.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: a trust level needs the passphrase (a secret alone does not) (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
@@ -33,6 +33,8 @@ permission: PROCESS_TRUSTEE
 | `memberId` | yes | The Trustee's Member ID. |
 | `trustLevel` | without `secret` | The new trust level: `READ`, `WRITE` or `ADMIN`. |
 | `secret` | without `trustLevel` | The Trustee's secret in the Circle, up to 65536 characters. An empty value removes it. |
+
+The base permission below is that of a request with a `trustLevel`. One with only a `secret` asks for `READ` in the Circle (`FETCH_TRUSTEE`).
 
 Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator, and the passphrase of the requester in the request: a Session is not enough. A secret alone is set with a Session. Lowering an administrator of the Circle to `READ` or `WRITE` deletes the pending invitations into the Circle at once, also those of other administrators; a person who accepts one afterwards gets the account without the Circle, which an Administrator of the Circle then adds the account to.
 

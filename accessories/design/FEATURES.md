@@ -160,7 +160,7 @@ happen with entries stored under different declarations.
 ### Closing
 
 A closed entry cannot be changed, removed or replaced. Nothing new can be about it, and what is about it, directly
-or through others, cannot be changed, removed, closed or opened. Opening is the same right as closing.
+or through others, cannot be changed, replaced, removed, closed or opened. Opening is the same right as closing. Setting the state which the entry has already succeeds, and is announced as `CHANGED` like the first time.
 
 Removing an entry removes everything about it, whatever its kind, to the last level. It is refused while
 anything of that is closed (405, "An entry about this one is closed; open it first."), and that is checked before
@@ -174,7 +174,8 @@ open it, so what it is about stays too. Administrators do not get the right to o
 - **A listing** has 1 to 200 entries (50 by default), the newest position first or `oldestFirst`. Its filters are
   the kind, `about`, positions strictly `after` and `before`, and the start of the name. **The start of a name** is
   compared with the name as it is stored: upper and lower case differ. It is put in normal form C with
-  every run of spaces as one plain space, but not trimmed.
+  every run of spaces as one plain space, but not trimmed. **A kind** is not compared with the declaration, here and in a
+  count: one which isn't declared finds the entries which were stored under it, or nothing.
 - **A page is bounded in bytes too**: the stored content of its entries together is at most 16 MiB (16777216
   bytes; encrypted, so 44 bytes for each entry and 16 for each begun 64 KiB more than the plain
   content). A larger page is refused as a whole before anything is decrypted (413, "The page is too large: its
@@ -199,7 +200,7 @@ for it.
 
 | Request | Order |
 |---|---|
-| add | Session; a free place for a write; Trustee; feature on and not read-only; kind; trust level; content there, Base64, size; in a chamber its outer form; name; lock; `about`; for `member` kinds the own entry closed, then the cycle; pruning; name free; storage ceiling |
+| add | Session; a free place for a write; Trustee; feature on and not read-only; kind; trust level; content there, Base64, size; in a chamber its outer form; name; lock; `about`; for `member` kinds the own entry closed or about a closed one, then the cycle; pruning; name free; storage ceiling |
 | change | Session; place; Trustee; feature; a content or a name given; lock; entry known; kind declared; right; closed; content; outer form; name; ceiling |
 | remove | Session; place; Trustee; feature; lock; entry; kind; right; closed; closed below |
 | close, open | Session; place; Trustee; feature; `closed` given; lock; entry; kind; right; what it is about closed |

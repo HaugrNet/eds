@@ -136,7 +136,8 @@ public final class Member {
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** The Public Key. */
-    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given; it holds only letters (A to Z, a to z), digits and the characters . _ : + / = -",
+    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given; it holds only letters "
+            + "(A to Z, a to z), digits and the characters . _ : + / = -",
             maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable

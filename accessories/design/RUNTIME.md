@@ -47,12 +47,14 @@ EDS 2.0 has no upgrade from CWS or EDS 1.x.
 | Failure | Answer |
 |---|---|
 | A refusal of the operation | its return code and text |
-| SQL state `40001`, `40P01`, `55P03`, `23503`, `23505`, `23506` or `90131`, a lock not given, a row changed meanwhile, a commit which was rolled back | busy, "The request conflicted with another change of the same data and was not carried out; try again shortly." |
+| `23505` for a name (or a Name Key, a label, a first content, a first thumbnail) which another request took meanwhile | the refusal of the operation's own check (`BEHAVIOUR.md`). Not for a new Data Type or a new feature of the stone: those are busy, as below |
+| SQL state `40001`, `40P01`, `55P03`, `23503`, any other `23505`, `23506` or `90131`, a lock not given, a row changed meanwhile, a commit which was rolled back | busy, "The request conflicted with another change of the same data and was not carried out; try again shortly." |
 | No free connection of the database | busy, "The stone had no free database connection for the request and did not carry it out; try again shortly." |
 | SQL state `22021` (a text with U+0000) | 406, "The request holds a character which can't be stored (U+0000)." |
+| Another failure of the database | 594 "The database could not answer the query." from the reads of Sessions, accounts, Circles and objects; an upload and a copy have a 594 of their own (chapter 5). A write, a lock and other reads, those of features and entries among them: as anything else |
 | Anything else | 500 with a fixed text and a reference; the log has the cause under the same reference |
 
-The text of the database or of an exception never reaches a client. An opened Circle Secret is never cached: each request opens it anew. The answers of the second and third row are logged as one INFO line each, with the class of the failure and never its text.
+The text of the database or of an exception never reaches a client. An opened Circle Secret is never cached: each request opens it anew. The busy answers of this table are logged as one INFO line each, with the class of the failure and never its text.
 
 **What happens beside the transaction** happens by its end:
 
@@ -135,11 +137,11 @@ The source is a text by which the limits share out places.
 - Two segments hold a name a person chose: `/dataTypes/<name>` and `/status/keys/<label>`. They may hold, raw, letters, digits and `. _ ~ - ! $ & ' ( ) * + , : = @`; every other byte as `%HH` in upper case; no escape of `A-Z a-z 0-9 - . _ ~` (one of the other raw characters, as `%3A`, is accepted); no control character; and between `/`, `%2F` and `%5C` no part `.` or `..`.
 - Refused too: an absolute form (`GET http://…`), and a path which only becomes one of the API when it is normalised (`//api/v1/…`, `/x/../api/v1/…`, `/%61pi/v1/…`).
 
-The refusal is 400 with return code 406 and the text "The path of the request is not written in its plain form: no empty, dot or dotdot segment, no escapes but in the names of Data Types and status keys, escapes in upper case." The connection closes and the body is never read. The query is not part of the rule. The path is never logged. A Data Type whose name can't be written so is deleted by its operation with a body; a status key is not made with such a label. An escape which is broken (`%zz`) is a bare 400 on every path.
+The refusal is 400 with return code 406 and the text "The path of the request is not written in its plain form: no empty, dot or dotdot segment, no escapes but in the names of Data Types and status keys, escapes in upper case." The connection closes and the body is never read. The query is not part of the rule. The path is never logged. A Data Type whose name can't be written so is deleted by its operation with a body; a status key is not made with such a label. An escape which is broken (`%zz`) and a `\` are a bare 400 on every path.
 
 **Ids.** A UUID in a path segment or a query value is put in lower case before the path is matched.
 
-**Headers.** Every answer under `/api/v1` carries these, errors included, unless the endpoint set the header itself. Without them are only the 308 and 426 of 3.5, the bare 400 (no usable `Host`, a broken escape), and the answer to an upgrade on the path of the socket:
+**Headers.** Every answer under `/api/v1` carries these, errors included, unless the endpoint set the header itself. Without them are only the 308 and 426 of 3.5, the bare 400 (no usable `Host`, a broken escape, a `\` in the path), and the answer to an upgrade on the path of the socket:
 
 `Cache-Control: no-store` · `X-Content-Type-Options: nosniff` · `Referrer-Policy: no-referrer` · `X-Frame-Options: DENY` · `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`
 
@@ -159,7 +161,7 @@ No script or style comes from elsewhere, as a foreign script could read the keys
 
 ### 3.7 Other origins
 
-The setting `eds.cors.value` is a list of origins, separated by commas or blanks, empty by default. An origin is `https://host[:port]`, or `http://` with `localhost`, `127.0.0.1` or `[::1]`, at most 270 characters, port 1 to 65535. No path, no `*`, no `null`.
+The setting `eds.cors.value` is a list of origins, separated by commas or blanks, empty by default. An origin is `https://host[:port]`, or `http://` with `localhost`, `127.0.0.1` or `[::1]`, port 1 to 65535. The whole list has at most 256 characters, as any setting. No path, no `*`, no `null`.
 
 For a request whose `Origin` is in the list (compared without case) the answer has:
 
@@ -190,7 +192,7 @@ A preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered 204. Th
 
 - `Transfer-Encoding` and no length, but for the upload of content: 411, "A request body needs a Content-Length."
 - `Content-Length` which is not 1 to 18 digits, or is over the limit: 413. Large class: "The request body is larger than the N bytes allowed; content is uploaded with PUT /data/{dataId}/content." Thumbnail: "The thumbnail is larger than the N bytes allowed." Others: "The request body is larger than the N bytes allowed for this request."
-- Neither: no body.
+- Neither: no body. An upload of content then stores empty content, which a chamber refuses (406).
 - `Expect: 100-continue` is answered when the body is wanted.
 
 **While it arrives**, held in memory, on no worker thread:
@@ -224,7 +226,7 @@ A source may always hold two bodies of the largest size **in the pool** (so 2 ×
 |---|---|
 | too many tokens, a long name, no JSON | "The request could not be answered: Bad Request." |
 | a value of another type | "The request could not be answered: the body does not fit the request." |
-| no body, or one which breaks a rule of the request object | "The request could not be answered: the request is incomplete or not valid." |
+| no body for a JSON operation (a resource form takes it as an empty request), or one which breaks a rule of the request object | "The request could not be answered: the request is incomplete or not valid." |
 
 Every other error of the HTTP layer (404, 405, 415 and so on) keeps its status and gets the same JSON body with "The request could not be answered: <reason phrase>." and the return code 500 from 500 on, 406 for 400, 404 for 404, else the general warning.
 
@@ -308,7 +310,7 @@ Goals: objects of up to 1000 MiB with at most one part (4 MiB) of each stream in
 The stored bytes of an object (header, chunks, tags: `DATA.md`) lie in `eds_data_parts`, a row for each part, with its offset and its length.
 
 - A part says nothing about the format. A reader finds the part which holds a byte by offset and length; the length of the whole is the sum of the lengths.
-- The first part has at most 4096 bytes, so a listing and the preparation of a download read the header without the rest. The others have the size of `eds.stream.read.batch.size` when they are written (4 MiB), held between 64 KiB and 16 MiB. Parts of several sizes may stand beside each other in the database.
+- The first part has at most 4096 bytes, so a listing and the preparation of a download read the header without the rest. The others have the size of `eds.stream.read.batch.size` when they are written (4 MiB), held between 64 KiB and 16 MiB; content which comes in a JSON request always has parts of 4 MiB. Parts of several sizes may stand beside each other in the database.
 - Only comparisons on the two numbers, a sum, and whole parts are used, so memory stays bounded by a part on every database.
 
 **Writing.** In one transaction: the checksum is set to `pending`, the old parts are deleted, each part is read into memory and then inserted, and at the end the checksum of all stored bytes is set (`<algorithm>:<Base64>`, with `eds.crypto.hash.algorithm`). The write is undone to a savepoint if it fails. The body is never handed to the database driver as a stream, as a body which breaks off would break the connection.
@@ -326,7 +328,7 @@ The body is the content, `Content-Type: application/octet-stream`. The media typ
 | 1 | Another `Content-Type` | 415 |
 | 2 | No token, or an empty one | 401, "The Authorization header with a Session token is missing." |
 | 3 | `Content-Length` over `eds.stream.max.object.size` | 413, "The content is larger than the allowed N bytes." |
-| 4 | The Session | 401 |
+| 4 | The stone isn't ready; it is locked; the Session; a passphrase not chosen yet | 594; 591; 401; 428 |
 | 5 | The Member may write in no Circle | 403 |
 | 6 | No such object, or not the Member's to see | 404, "The Data Object could not be found." |
 | 7 | A folder ("Folders have no content."), an entry of a feature, a thumbnail | 405 |
@@ -376,7 +378,7 @@ The Session comes in `Authorization`, or a download token in the query as `token
 
 | # | Check | Answer |
 |---|---|---|
-| 1 | The Session or the token | 401 ("The download token is invalid or has expired.") |
+| 1 | The stone isn't ready; it is locked; the Session or the token; a passphrase not chosen yet | 594; 591; 401 ("The download token is invalid or has expired."); 428 |
 | 2 | No such object, not the Member's to see, an entry of a feature which is off, an entry past its age | 404, "The Data Object could not be found." |
 | 3 | A folder | 405, "Folders have no content." |
 | 4 | The Trustee row, with `READ` | 403, or 404 if it is gone |
@@ -422,7 +424,7 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 
 The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 
-**Copy, and a move to another Circle**, encrypt anew chunk by chunk, with a new header. Up to the inline limit this is done in memory. Above it, a second connection reads the source, read-only at `REPEATABLE READ`, and hands over pieces of 64 KiB, at most four waiting. Both run with the transaction timeout of the streams. A source which fails its check refuses the request (`INTEGRITY_ERROR`), and is marked `FAILED` after the rollback, for the checksum it had. A failure to read it is 503 or 594, never damage: "The copy was interrupted; try again." or "The content could not be copied, as the database failed while it was read; the stone's log has the cause." A move within a Circle changes the folder only.
+**`copyData` and `moveData`**, also into the same Circle, encrypt anew chunk by chunk, with a new header. Up to the inline limit this is done in memory. Above it, a second connection reads the source, read-only at `REPEATABLE READ`, and hands over pieces of 64 KiB, at most four waiting. Both run with the transaction timeout of the streams. A source which fails its check refuses the request (`INTEGRITY_ERROR`), and is marked `FAILED` after the rollback, for the checksum it had. A failure to read it is 503 or 594, never damage: "The copy was interrupted; try again." or "The content could not be copied, as the database failed while it was read; the stone's log has the cause." Only if the reader stops by a fault of the stone itself it is 592 without a mark. `updateData` with a `folderId` changes the folder only.
 
 Content which is replaced, moved away or deleted is never read.
 
@@ -550,7 +552,7 @@ Deriving a key costs about a fifth of a second of a processor, and anybody can a
 - The wait comes after every place for a passphrase is given back.
 - It keeps 10,000 names, 1000 of one source. A name not tried for `eds.auth.failed.window.minutes` (15) is forgotten. When it is full, the least recently tried name which delays nothing goes first; then the least recently tried of all. A source whose 1000 names all delay gets no new one, and that answer is not delayed.
 
-**A source of the MasterKey named to a locked stone** is read within a place, and never more than two at once: a third gets "The MasterKey source could not be read (other sources are being read).", which is not told as a wrong secret.
+**A source of the MasterKey named to a locked stone** is read within a place, and never more than two at once: a third gets 502 "The MasterKey source could not be read (other sources are being read).", which is not told as a wrong secret.
 
 - A stone with accounts reads only the source it is configured with, at most once in 10 s for requests, and answers a failure at once like a wrong secret.
 - A stone without accounts reads the URL of whoever has the claim code. All addresses of its host must be public, unless `EDS_MASTERKEY_PRIVATE_SOURCES=true`: no loopback, private, shared, link-local or multicast address, none of the special ranges which the internet does not route, IPv6 only in `2000::/3`, and with NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) the IPv4 address inside must be public too. A `file:` which group or others may read, or of another owner, is refused. Every failure, a weak secret too, is "Invalid credentials." after 10 s in all, so neither text nor time tells about files and hosts.
@@ -605,7 +607,7 @@ All but `AUTH`, `JOIN` and `LEAVE` need a Circle which this connection has joine
 | Frame | Fields | Answer |
 |---|---|---|
 | `AUTH` | `token` | `READY` |
-| `JOIN` | `circleId`; `unseen`: true is not shown as present | `JOINED`; needs `READ` |
+| `JOIN` | `circleId`; `unseen`: true is not shown as present | `JOINED`; needs `READ`, else 403 "The current Account is not allowed to perform the given action.", for an unknown Circle too. A second `JOIN` is answered like the first, and its `unseen` counts from then on |
 | `LEAVE` | `circleId` | `LEFT`, also if it was not joined |
 | `ADD` | `circleId`, `feature`, `kind`, `content` (Base64); optional `name`, `about` | `DONE` |
 | `CHANGE` | `circleId`, `feature`, `entryId`, `content` and/or `name` | `DONE` |
@@ -669,6 +671,7 @@ A committed change of Members, Circles, Trustees or the MasterKey is applied to 
 | 1013 | Too many connections | the 17th of a Member | yes |
 | 1013 | The stone failed, try again later | a failure during AUTH | yes |
 | 1013 | The stone was too slow, try again later | the AUTH was not answered in 5 s | yes |
+| none (a client sees 1006) | - | the stone stops: the transport is shut without a close frame | no |
 | 1013 | The connection failed | an error of the transport | no |
 | 1013 | The stone lost contact with the other stones, try again | chapter 10 | no |
 
@@ -992,7 +995,7 @@ The channel is `eds_stones`. A stone keeps two connections of its pool for it.
 
 **A message** is `{"s": number, "t": time in ms, "y": type, "b": body}`, sealed with the peers key of the MasterKey (`DATA.md`) with the associated data `eds/peers/v2/<sender>`. The sender is 16 random bytes in hex, new at each start. A locked stone neither sends nor reads.
 
-**Pieces.** The sealed message in Base64url without padding is cut into pieces of 7000 characters, each sent as `2.<sender>.<number>.<count>.<index>.<seal>.<piece>`. All but the last are whole; a message has at most 2 MiB. With one piece the seal is empty. With several each has its own: an empty sealed value with the associated data `eds/peers/v2/piece/<sender>.<number>.<count>.<index>.<piece>`, checked before the piece is kept.
+**Pieces.** The sealed message in Base64url without padding is cut into pieces of 7000 characters, each sent as `2.<sender>.<number>.<count>.<index>.<seal>.<piece>`. `<number>` counts the messages of the sender from 1, `<index>` the pieces from 0. All but the last are whole; a message has at most 2 MiB. With one piece the seal is empty. With several each has its own: an empty sealed value with the associated data `eds/peers/v2/piece/<sender>.<number>.<count>.<index>.<piece>`, checked before the piece is kept.
 
 **Dropped:** a number not above the last one of that sender, a time more than 2 minutes off, a time before this stone connected, a seal which fails, a body it does not know (one line in the log, never the body). So the clocks of the stones must agree; a time too far off is told in a WARN, at most one a minute.
 

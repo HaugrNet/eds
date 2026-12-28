@@ -90,7 +90,7 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.INTEGRITY_ERROR, "Stored data failed its integrity check (corrupted), or the Circle's " +
                 "folder structure is broken. Needs an administrator.");
         CAUSES.put(ReturnCode.SETTING_ERROR, "Never raised; the code is kept in the contract (meant: a stored setting could not be read).");
-        CAUSES.put(ReturnCode.DATABASE_ERROR, "The database is not ready or not valid, or a database operation failed.");
+        CAUSES.put(ReturnCode.DATABASE_ERROR, "The database is not ready or not valid, or a read of it failed (a write which fails is ERROR).");
         CAUSES.put(ReturnCode.CONSTRAINT_ERROR, "A unique value already exists: the account name of an invitation, or " +
                 "a new account name when renaming.");
         CAUSES.put(ReturnCode.ILLEGAL_SERVICE, "Never raised; the code is kept in the contract. Only methods which no request reaches throw it.");

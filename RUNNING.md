@@ -260,7 +260,7 @@ newer version than the EDS knows: EDS doesn't become ready, and says so in the l
 A database made before the chamber flag of `eds_circles` (the kind of a Circle, a room or a chamber, chosen when it is made) has
 the same version 4 and is refused too: the start stops with "The database was made before the chamber flag of eds_circles: create it
 anew"; it is created anew, not repaired. Create a fresh database for it.
-A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
+A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first. So is one whose `eds_circle_storage` has no column `object_count`.
 No check at the start refuses two other development databases: one made by a build before the identities were 64 bit (its `id` columns are `INTEGER`) and one made before `eds_members.public_key` was 16384 wide (4096 then) start, and fail only when an id passes 2^31 or a key does not fit; create such a development database anew.
 A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
 A database which lacks a table, a constraint or an index of the schema is refused as well, with their names in the log
@@ -390,9 +390,9 @@ second request renames something, Hibernate sends the statement once more, and o
 more WARN lines follow (25P02, "current transaction is aborted"): they belong to the same lost
 race and are no failure of their own; the answer is the same. Names are
 not secret from whoever runs the stone, so the stone leaves the lines. They are also the only
-trace in the log of the SQLState and the message of a real failure of the database (the
-answer of the stone for those, `DATABASE_ERROR`, has a fixed text, and the cause is not
-logged), so silencing the category blinds that too. An operator who wants them quiet anyway
+trace in the log of the SQLState and the message of a real failure of the database which is
+answered with `DATABASE_ERROR` (a fixed text, and the cause is not logged; one which is answered
+with `ERROR` is logged with its cause), so silencing the category blinds that too. An operator who wants them quiet anyway
 sets `QUARKUS_LOG_CATEGORY__ORG_HIBERNATE_ORM_JDBC_ERROR__LEVEL=ERROR`: in the settings file
 of `stone` (`~/.config/stone/stone.env`), which is passed on to the container whole, or in
 the environment of the process.
@@ -656,8 +656,7 @@ which also conflicts with the holders of a key share (an insert of a part of the
 the old update did not: it only skips the mark now and then. H2, the test stone, has no `FOR NO KEY
 UPDATE`. What has no limit of its own: the work of
 the Stone Administrator on the stone (settings, status, MasterKey, schema), which is not reachable
-by Members, the background work (the sanity check and the rotations, one at a time each), and the
-removal of an expired session at its first use.
+by Members, and the background work (the sanity check and the rotations, one at a time each).
 
 On the test stone (the in-memory H2), the limit on the wait is put back when a write
 commits; a write which is rolled back leaves it on the connection it used until the next
@@ -941,8 +940,8 @@ The reseal mode seals a key row which someone put in as well (it seals what is t
 The replacement of the MasterKey seals the key rows anew with the rest; a key row which fails its seal is left as it is and counted by the job, so the number of rows left under the old version stays above 0 and the job does not end: repair or delete the row, or use the reseal mode.
 While the job holds a batch of key rows locked (a few rows at a time), an upload on PostgreSQL waits for the batch and the end of a rotation of a Circle Secret answers that more is to be done and is tried again after an hour: accepted for the time of a replacement, which is rare and announced.
 
-A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone compares the version number of the schema
-only (still 4), it does not detect the missing column, so it starts and the login works, and the first request which loads a row of the metadata fails with a
+A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone does not detect
+that this column is missing (the version number of the schema is still 4), so it starts and the login works, and the first request which loads a row of the metadata fails with a
 database error. The start mode does not help, as it needs the column. A replacement of the MasterKey (above) seals every row of the metadata anew as well, and
 `eds_metadata` is the largest sealed table (every folder, Data Object, thumbnail and entry), so a stone with many objects takes proportionally longer to take over, and
 the status number of the rows left grows by them; a batch which spans many Circles reads up to one Circle row more for each row.
@@ -952,7 +951,7 @@ A test database of a 2.0 build from before the seal of a Circle covered its name
 once with `EDS_RESEAL_ON_START=true` and then without it; the names of the Circles in it are taken as they are, so
 check them in the list of Circles afterwards.
 
-The columns for failed logins, the lock and the display of a Member are not sealed, and change as before; neither is `recovery_issued` (when the account recovery code was made), which is only shown to the Member. A stone which finds the wrapper of an account recovery code changed with SQL answers a recovery for that account as a wrong code.
+The columns for failed logins and the lock of a Member are not sealed, and change as before; neither is `recovery_issued` (when the account recovery code was made), which is only shown to the Member. A stone which finds the wrapper of an account recovery code changed with SQL answers a recovery for that account as a wrong code.
 
 ### Rotating Circle Secrets
 
@@ -2226,7 +2225,7 @@ and replaced if it is dead, and every idle one is tried every 10 seconds. A try 
 not part of the 5 seconds of the wait for a free connection: where the database takes packets and does not answer, a
 request can wait up to 2 seconds for each dead connection it meets. A request which was under way when its connection was
 ended, or which takes a connection which was used less than half a second before, is answered once with `DATABASE_ERROR`
-(a WARN line in the log), or with busy (`503`) when the failure only shows when the change is committed, as for any
+(a WARN line in the log), with `ERROR` and a reference (an ERROR line in the log; a write, a lock and some reads), or with busy (`503`) when the failure only shows when the change is committed, as for any
 conflict. Under a steady load every connection in use fails once after a restart, so as many requests fail
 as were running at the same time, up to the size of the pool; a quiet stone loses at most the requests which were running at that moment. The
 stone does not repeat a request, and neither do Rune and Tolk (they repeat only what was answered `503`). A write which
@@ -2291,7 +2290,7 @@ request or hour does the work.
 **In front of the stones**, a load balancer or reverse proxy passes requests on to any of
 them. No stickiness is needed: a request is complete in itself, and a socket may be on
 any stone, as everything a socket is told reaches it from whichever stone made the
-change. A socket is closed when its stone stops, and its client connects again.
+change. A socket ends when its stone stops, without a close code of the stone (a client sees 1006), and its client connects again.
 
 **A stone which dies** takes its claims with it: a claim is held by a database
 connection, and goes when the connection does: at once if the stone or its host shuts down or the process is killed, and
@@ -2318,8 +2317,8 @@ one is refused, the reason is "Too many connections"; a Member who needs more is
 use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
 stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
 socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH)
-within the 5 seconds allowed for it, for instance while no database connection is free. The fourth: the connection itself failed, for instance
-by a message which is too large (the reason is "The connection failed", for a client which can still read it).
+within the 5 seconds allowed for it, for instance while no database connection is free. The fourth: the connection itself failed
+(the reason is "The connection failed", for a client which can still read it). A message which is too large is closed with 1009.
 
 The design, and what the channel does and does not protect against, are in
 `accessories/design/RUNTIME.md` and `accessories/design/SECURITY.md`

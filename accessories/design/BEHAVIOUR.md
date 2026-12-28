@@ -47,7 +47,7 @@ An administrator without the mark can't undo an account it made or an invitation
 | Answers | always HTTP 200; the outcome is in `returnCode` | the HTTP status which belongs to the `returnCode` (*Return codes*) |
 
 - `POST /features/declareFeature` is a JSON operation, the only one of the features.
-- Where both exist they run the same checks. A value in the path replaces the one in the body. A missing body is an empty request.
+- Where both exist they run the same checks. A value in the path replaces the one in the body. A resource form without a body is an empty request; a JSON operation without one is 400 (*Return codes*), but for `/version`, which reads none.
 - `Bearer` is read in any case of letters, the token trimmed, in standard or URL-safe Base64.
 - What needs the passphrase has no resource form, as that form can't carry one. So `POST /members`, `PUT` and `DELETE /members/{memberId}`, `DELETE /circles/{circleId}` and `POST /circles/{circleId}/trustees` don't exist (405).
 - Unknown fields of a request are ignored. Fields without a value are sent as `null`.
@@ -71,7 +71,7 @@ Each line stops at the first failure. The order is part of the behaviour: it dec
 | 11 | The storage ceiling, for what adds bytes or objects | 507 "The content cannot be stored, the storage limit of EDS is reached." |
 
 - **A refused or failed request changes nothing.** Everything it did is rolled back. Only the count of wrong passphrases and the mark on damaged content outlive it, as each has a transaction of its own.
-- Accepting an invitation, recovering an account and `POST /masterKey` do step 4 before step 3.
+- Accepting an invitation, recovering an account and `POST /masterKey` do step 4 before step 3. `POST /masterKey` leaves step 3 out: it is taken on a stone which is locked or not ready, and does not make it ready (`RUNNING.md`, *Sealed rows and repairs*).
 - Step 6 is for `updateCircle`, `rotateCircle`, `deleteCircle`, the Trustee operations, `addData`, `fetchData` and `sanitized`, with their resource forms. An unknown Circle gets the same answer, so it doesn't tell which Circles exist. With a passphrase, a wrong one is told first (401). The feature paths answer 403 "The current Account is not allowed to perform the given action." instead; `fetchCircles` has its own 404.
 - Step 7 lets through: `login`, `logout`, `updateMember` with the passphrase and a `newCredential`, and `fetchMembers` for the own `memberId`. A download token and the socket are refused too.
 - **Rights are checked twice.** What allowed the request is read again under the lock which the change holds, as the requester may have been removed or lowered while it waited:
@@ -92,6 +92,8 @@ Each line stops at the first failure. The order is part of the behaviour: it dec
 | `WRITE` | the same | `PROCESS_DATA` |
 | `ADMIN` | the same | `PROCESS_TRUSTEE`, `SANITY` |
 | `SYSOP` | an administrator | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
+
+`alterTrustee` with only a `secret` asks for `FETCH_TRUSTEE` (`READ`) at step 8, in both forms: every Trustee sets their own. `PROCESS_TRUSTEE` (`ADMIN`) is asked for with a `trustLevel`.
 
 Without a `circleId` in the request object, a level is met by having it in at least one Circle; the operation then checks the Circle of the object itself. `ALL` and `SYSOP` are not trust levels anybody can be given.
 
@@ -129,9 +131,9 @@ Refusals of a credential are all 401:
 4. Give the place back.
 5. If it was wrong, wait as long as the delay says, then answer.
 
-**The delay** is counted for the name (folded, account or not) and the source together. After `eds.auth.delay.free.attempts` wrong ones the wait starts at `eds.auth.delay.base.millis` and doubles up to `eds.auth.delay.max.millis`. Wrong ones in a row wait one after the other. An answer goes out at once if its turn is further away than the longest delay, if `eds.auth.delay.max.waiting` requests wait already, or if its source has its share of them. The count is forgotten after `eds.auth.failed.window.minutes` without a wrong one, and by an accepted passphrase from the same source. A stone remembers 10,000 pairs, 1,000 of one source. A passphrase is always checked first, and a right one never waits: a brake before the check would let anybody who knows a name keep its owner out.
+**The delay** is counted for the name (folded, account or not) and the source together. After `eds.auth.delay.free.attempts` wrong ones the wait starts at `eds.auth.delay.base.millis` and doubles up to `eds.auth.delay.max.millis`. A wrong answer goes out at the later of now and the turn of the one before it plus the delay; so one whose turn is past goes out at once. An answer goes out at once if its turn is further away than the longest delay, if `eds.auth.delay.max.waiting` requests wait already, or if its source has its share of them. The count is forgotten after `eds.auth.failed.window.minutes` without a wrong one, and by an accepted passphrase from the same source. A stone remembers 10,000 pairs, 1,000 of one source. A passphrase is always checked first, and a right one never waits: a brake before the check would let anybody who knows a name keep its owner out.
 
-**The lock** is off by default (`eds.auth.max.failed.attempts` 0). Switched on, that many wrong ones within the window lock the account for `eds.auth.lockout.minutes`. The attempt is counted before the check, or many at once would pass the limit. A locked account answers as a wrong passphrase does. An accepted passphrase, a new passphrase and a recovery clear the count and the lock, and the lock ends by itself. Every operation which checks a passphrase counts, nothing else does. A locked Member can't change the passphrase, as that checks the old one.
+**The lock** is off by default (`eds.auth.max.failed.attempts` 0). Switched on, that many wrong ones within the window lock the account for `eds.auth.lockout.minutes`. The window begins with the first one. The attempt is counted before the check, or many at once would pass the limit; the one which reaches the limit is still checked and may succeed. Attempts while the lock holds aren't counted and don't prolong it; the first one after the lock or the window counts as 1. A locked account answers as a wrong passphrase does. An accepted passphrase, a new passphrase and a recovery clear the count and the lock, and the lock ends by itself. Every operation which checks a passphrase counts, nothing else does. A locked Member can't change the passphrase, as that checks the old one.
 
 The source is the address of the connection, or the client which a trusted proxy names (`RUNTIME.md`).
 
@@ -188,7 +190,7 @@ A stone starts without accounts. The first `login` or `masterKey` request with t
 - **Order**: the code; no accounts; the account name; a lock; again no accounts; no Circles; the strength of the passphrase. Then the account is made, with the role `ADMIN`, the mark, and a recovery code if switched on. A stone with Circles but no accounts can't be claimed: emptying the table of accounts must not hand over the stone.
 - Any other operation on a fresh stone, and a claim with a wrong or missing code, gets the answer and cost of an unknown account. It leaves the code as it is and isn't counted by the delay. Only with the right code are the name (406 "The account name is not valid. …") and the strength (406) told.
 - The name may be exactly `admin`, in any case of letters; another name which looks like it is 405.
-- A claim which is rolled back leaves the code usable. Of two claims at the same moment one wins, also with two stones on one database; each stone has a code of its own.
+- A claim which is rolled back leaves the code usable. Of two claims at the same moment one wins, also with two stones on one database; each stone has a code of its own. The other gets the 401 of an unknown account, uncounted.
 - Claiming with `masterKey` also sets the MasterKey (*The MasterKey*).
 
 ## Sessions and download tokens
@@ -260,9 +262,9 @@ What the socket tells stands in *What the socket tells*; a row names it only whe
 
 Texts for a taken name: "An Account with the requested AccountName already exist.", "An Account with the requested AccountName exists already, or has a name which looks like it."; for a reserved one "The account name admin, and any name which looks like it, is kept for the Stone Administrator."
 
-**fetchMembers** returns all accounts by name, without paging and without their Circles; pending ones are in the list. Every Member sees every field of every account, `publicKey`, `avatar`, `memberRole`, `firstAdministrator` and `mustChangePassphrase` included, but these: `settings`, `vault`, `hasRecoveryKey` and `recoveryIssued` are filled for the own account only, in the answer for the own `memberId`, and `null` for others. One Member comes with Circles: the own; for others those shared with the requester, or all if the requester is an administrator or `eds.show.trustees` is on. A Circle there never has a `circleKey`.
+**fetchMembers** returns all accounts by name (*Order of lists*), without paging and without their Circles; pending ones are in the list. Every Member sees every field of every account, `publicKey`, `avatar`, `memberRole`, `firstAdministrator` and `mustChangePassphrase` included, but these: `settings`, `vault`, `hasRecoveryKey` and `recoveryIssued` are filled for the own account only, in the answer for the own `memberId`, and `null` for others. One Member comes with Circles: the own; for others those shared with the requester, or all if the requester is an administrator or `eds.show.trustees` is on. A Circle there never has a `circleKey`.
 
-**inviteMember**, in order:
+**inviteMember**, in order, once the fields are right (a `secret` without a `circleId` is 406 there):
 
 1. Passphrase, 406. `memberRole` `ADMIN`, 405: an invitation makes a user.
 2. No `circleId` and not an administrator, 403 "Members may only invite into a Circle which they administer."
@@ -270,10 +272,10 @@ Texts for a taken name: "An Account with the requested AccountName already exist
 4. `trustLevel` not `READ`, `WRITE` or `ADMIN`, 406.
 5. A name which isn't there: reserved 405; looks like an account 595.
 6. The name has a pending invitation, 595 "Cannot create an invitation, as one is pending for the name until <time> (UTC)."
-7. The name is an account: without a Circle 595 "Cannot create an invitation, as the account already exists."; with one, unchosen passphrase 405, already in it 404 "The Member is already a trustee of the requested Circle.", else it is added.
+7. The name is an account: without a Circle 595 "Cannot create an invitation, as the account already exists."; with one, unchosen passphrase 405, already in it 404 "The Member is already a trustee of the requested Circle.", else it is added: the answer has the `memberId` and no `invitation`.
 8. A new name: the Circle Secret is being replaced 405; the quotas, 405 "The stone allows <N> pending invitations of new names to you and those you invited; one must be accepted or expire first." and "The stone allows <N> invitations of new names an hour to you and those you invited; try again later."
 
-An invitation or name which changed while the request waited is 503.
+What changed while the request waited is 503: "The name became an account while it was invited; try again." (with a Circle) and "The invitation expired while the request waited; try again." Of two invitations of one new name at the same moment, the second is 595 "Cannot create an invitation, as an account or an invitation exists for the name."
 
 **updateMember** changes the account of the credentials; a `memberId` is ignored. Fields left out stay. In order:
 
@@ -298,7 +300,7 @@ An empty `settings`, `avatar` or `vault` removes the value. The first keys (`pub
 | `POST /circles/fetchCircles`, `GET /circles`, `GET /circles/{circleId}` | any Member, S | one which is unknown or not visible 404 "No Circle could be found with the given Id." | below |
 
 - **For another Member**: only the Stone Administrator's `memberId` counts: a chamber for another 405 "A chamber is made by its first administrator themselves." → unknown 404 → pending or unchosen passphrase 405. Then that Member is the only Trustee, and the Stone Administrator isn't one. Anybody else's `memberId` is ignored and the Circle is their own.
-- **fetchCircles** lists the requester's own Circles by name; an administrator gets all, and so does everybody with `eds.show.all.circles`. `circleKey` is filled only when one Circle is asked for, by a Trustee of it. The answer tells the state of the Circle Secret: `secretRotated`, `rotationDue`, and `rotation` with `started`, `objects` and `objectsDone` while one runs.
+- **fetchCircles** lists the requester's own Circles by name (*Order of lists*); an administrator gets all, and so does everybody with `eds.show.all.circles`. `circleKey` is filled only when one Circle is asked for, by a Trustee of it. The answer tells the state of the Circle Secret: `secretRotated`, `rotationDue`, and `rotation` with `started`, `objects` and `objectsDone` while one runs.
 - **rotateCircle** always answers 200 and tells in its text what is the case: one runs (with the objects left and failed), one is due already, or the secret is younger than 10 minutes; then it does nothing. Otherwise the rotation is due now. The stone can start it only while it handles a request of a Trustee, as it needs the old secret: at once if the requester is one, else at the next request which opens the secret. How a rotation works is in `RUNTIME.md` and `DATA.md`.
 
 ### Trustees
@@ -333,7 +335,7 @@ All take a Session. Content is sealed by the client in a chamber; what that adds
 
 | Operation | Needs | Checks, in order | Effect |
 |---|---|---|---|
-| `POST /data/addData`, `POST /data` | `WRITE` | an administrator without `WRITE` there 403 → folder unknown or not a folder 404 "Provided FolderId '<id>' is not a folder." → of another Circle 405 → of a feature 405 → name taken 404 "Another record with the same name already exists." → `nameKey` taken 404 → unknown `typeName` 409 → type `entry` 405 → type `thumbnail` 405 → content over `eds.data.max.inline.size` 413 → 507 | the object, in the root folder unless told; returns `dataId`. `data` given for a new folder is ignored |
+| `POST /data/addData`, `POST /data` | `WRITE` | an administrator without `WRITE` there 403 → folder unknown or not a folder 404 "Provided FolderId '<id>' is not a folder." → of another Circle 405, if the requester is a Trustee there, else it is unknown → of a feature 405 → name taken 404 "Another record with the same name already exists." → `nameKey` taken 404 → unknown `typeName` 409 → type `entry` 405 → type `thumbnail` 405 → content over `eds.data.max.inline.size` 413 → 507 | the object, in the root folder unless told; returns `dataId`. `data` given for a new folder is ignored |
 | `POST /data/updateData`, `PUT /data/{dataId}` | `WRITE` | unknown 404 → no `WRITE` 403 → of a feature 405 → a thumbnail 405 → the root folder renamed 405 → content for a folder 405 "Folders have no content." → `folderId`, below → name taken 404 "The name '<name>' provided is already being used in the given folder." → `nameKey` 404 → 413 → 507 | what is given; new content removes the thumbnail; a new name without a `nameKey` clears it |
 | `POST /data/copyData`, `POST /data/{dataId}/copy` and `POST /data/moveData`, `POST /data/{dataId}/move` | `WRITE` in both Circles | below | a copy with a new ID; a move also deletes the source. Name and `nameKey` may be given anew. The thumbnail isn't taken along |
 | `POST /data/deleteData`, `DELETE /data/{dataId}` | `WRITE` | 404 → no `WRITE` 403 → of a feature 405 → root folder 405 → folder not empty 409 "The Folder cannot be removed as it is not empty." | the object with its thumbnail; a thumbnail alone too |
@@ -345,22 +347,24 @@ All take a Session. Content is sealed by the client in a chamber; what that adds
 
 An object which is unknown, or in a Circle the requester isn't a Trustee of, is the same 404 "The Data Object could not be found." An administrator gets no more. An object the requester may see, but without the level needed, is 403 "The current Account is not allowed to perform the given action." What belongs to a feature which is switched off, and an entry past its age, is for `fetchData`, the content and its token as if it were not there.
 
-**A `folderId` in updateData**: unknown 409 "No existing Folder could be found."; not a folder 404; another Circle 405 "Moving Data from one Circle to another is not permitted."; for a folder 405 "It is not permitted to move Folders."; a feature's folder 405.
+**A `folderId` in updateData**: unknown 409 "No existing Folder could be found."; not a folder 404; in another Circle of the requester 405 "Moving Data from one Circle to another is not permitted.", in one they aren't a Trustee of unknown; for a folder 405 "It is not permitted to move Folders."; a feature's folder 405.
 
-**Copy and move**, in order: not a Trustee of the target Circle 404 "The member has no trustee relationship with the target Circle '<id>'." → no `WRITE` there 403 "Member is not permitted to perform this action for the target Circle." → source unknown 404 "No data could be found for the given Data Id '<id>'." → no `WRITE` in the source 403 (a copy too, by design) → a folder 405 "It is not permitted to copy or move folders." → an entry 405 → a thumbnail 405 → a chamber on either side 405 → target folder: unknown or not a folder 404, of another Circle 405, of a feature 405 → name, then `nameKey` taken 404 → 507 (copy only). If something is deleted while they run: 404 "The folder is gone, it was deleted meanwhile.", "The Data Type was deleted meanwhile.", "The Circle was deleted meanwhile." or "The content of <…> was deleted meanwhile." A source whose content fails its check is 592 and is marked as failed; nothing is copied or moved.
+**Copy and move**, in order: not a Trustee of the target Circle 404 "The member has no trustee relationship with the target Circle '<id>'." → no `WRITE` there 403 "Member is not permitted to perform this action for the target Circle." → source unknown 404 "No data could be found for the given Data Id '<id>'." → no `WRITE` in the source 403 (a copy too, by design) → a folder 405 "It is not permitted to copy or move folders." → an entry 405 → a thumbnail 405 → a chamber on either side 405 → target folder: as for `addData` → name, then `nameKey` taken 404 → 507 (copy only). If something is deleted while they run: 404 "The folder is gone, it was deleted meanwhile.", "The Data Type was deleted meanwhile.", "The Circle was deleted meanwhile." or "The content of <…> was deleted meanwhile." A source whose content fails its check is 592 and is marked as failed; nothing is copied or moved. The Circle of the source may be the target: `moveData` is a copy and a delete there too, with a new ID and `ETag`, and the object's own name counts as taken in its folder (404). `updateData` with a `folderId` keeps both.
 
 **fetchData** needs a `circleId`, a `dataId` or a `dataName`, else 406.
 
 - `pageNumber` and `pageSize` left out are 1 and 100; `null` is 406.
 - `dataId` wins over a name. By name it looks in the Circle given, or in all the requester reads. More than one match is refused, never chosen: 406 "The name matches more than one Data Object in the Circle; give the dataId of the one you want." or "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle." What is hidden as above isn't counted. If the object meant is gone and one other has the name, that one is returned: only a `dataId` names one object. The root folder of every Circle is named `/`. Names which start with a dot are found.
 - Nothing found 404 "No information could be found for the given Id."
-- A folder answers with a page of what is in it, newest first, and `records`, the number in all. Hidden objects are left out unless `includeHidden`.
+- A folder answers with a page of what is in it, the one made last first (*Order of lists*), and `records`, the number in all. Hidden objects are left out unless `includeHidden`.
 - An object answers with its content in `data`. Over `eds.data.max.inline.size` it is 413, with the metadata; the content endpoint has it then. `GET /data/{dataId}` never has content.
 - Content which fails its checksum is 592 "The Encrypted Data Checksum is invalid, the data appears to have been corrupted."; which can't be decrypted, 591. Both mark the object as failed (*sanitized*); a fetch which reads it as sound takes the mark away. Content which keeps changing while it is read is 503.
 
-**Upload and download**: the order of the refusals, the conditions, ranges and headers are in `RUNTIME.md` 5.2 and 5.3. An upload to a folder, an entry or a thumbnail is 405; one which fails leaves the old content, and its message is one of EDS, never one of the crypto library.
+**Upload and download**: the order of the refusals, the conditions, ranges and headers are in `RUNTIME.md` 5.2 and 5.3. An upload to a folder, an entry (whatever the state of its feature) or a thumbnail is 405; one which fails leaves the old content, and its message is one of EDS, never one of the crypto library.
 
 **Chambers** (`E2E.md`): content in `addData` or `updateData` 405 "A chamber takes no content in addData or updateData: register the Data Object, then upload its content with PUT /data/{dataId}/content, sealed for its ID (E2E.md)."; a copy or move 405, starting "A copy or move to or from a chamber is refused"; an upload, thumbnail or entry which is under 70 bytes or lacks the header `EDSE` 406, starting "The content of a chamber must be encrypted by a client".
+
+**Order of lists.** Accounts, Circles, Trustees and the Circles of a Member come by the lower case of their names in the collation of the database; only a Member's own list of `fetchCircles` is ordered by code units. A folder is ordered by the internal id, descending: neither a change nor a move within the Circle alters the place. Data Types come in the order in which they were added, the features of the stone and of a Circle (also in `JOINED`) by name. The list of `sanitized` has no order.
 
 ### Data Types
 
@@ -400,12 +404,20 @@ The contract names `READ` for all operations on entries, as the declaration deci
 | `POST /settings` | read: administrator, S; change: Stone Administrator, P | not an administrator 403 → with entries: no mark 403 → passphrase 406 → the seal of the settings is broken 592 → each entry 492 | *Settings*; always returns all settings, with `allowedValues` where only some values fit; the 492 has the settings too, without `allowedValues` |
 | `POST /sanitized` | Circle Administrator, administrator, S | a `circleId`: the general check of a Trustee | the objects whose stored content failed its check, changed `since`: of the Circle; without one, all for an administrator, and those of the Circles administered for others |
 | `POST /masterKey` | Stone Administrator, P or the recovery code; or the claimer | below | below |
-| `POST /masterKey/rotation` | Stone Administrator, P | not an administrator 403 → no mark 403 → a Session **401** → no next source 405 → one under way 405 → the last one not complete 405 → the version would pass 65535 405 | the job starts; `version`, `nextVersion` (`RUNTIME.md`) |
+| `POST /masterKey/rotation` | Stone Administrator, P | not an administrator 403 → no mark 403 → a Session **401** → no next source 405 → one under way 405 → the last one not complete 405 → the version would pass 65535 405; texts below | the job starts; `version`, `nextVersion` (`RUNTIME.md`) |
 | `GET /status` | a status key, or an administrator, S | neither 401; not an administrator 403 | `STATUS.md`; with a status key it works while the stone is locked |
 | `GET /status/keys` | administrator, S | 403 | the labels |
 | `POST /status/keys` | Stone Administrator, S | 403 → 403 → label 406 → taken 404 "A status key with the label '<label>' exists already." | a key of 32 random bytes, shown once |
 | `DELETE /status/keys/{label}` | the same | 403 → 403 → unknown 404 | the key no longer works |
 | `GET /openapi.json` | everybody | none; also `HEAD`, also while locked | the contract, byte for byte |
+
+Texts of `POST /masterKey/rotation`, in the order of the table:
+
+- 401 "The replacement of the MasterKey is only started with the passphrase of the Stone Administrator, not with a Session."
+- 405 "This stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL), or it was refused (it is a MasterKey this EDS used before, the current one or a replaced one, or it is too weak), or the stone locked itself since, which forgets it. Every stone must be started with it beside the current one."
+- 405 "A replacement of the MasterKey is already under way."
+- 405 "The last replacement of the MasterKey is not complete: the MasterKey before it is still used by values which have not been sealed anew."
+- 405 "The database has had as many MasterKeys as it can."
 
 ### The MasterKey
 
@@ -414,9 +426,10 @@ The contract names `READ` for all operations on entries, as the declaration deci
 | The stone is | What happens |
 |---|---|
 | unclaimed | The claim code is checked first, before the secret or the URL is used. A stone without a MasterKey takes the claimer's `secret` (too weak 406) or the source at `url` (its limits are in `RUNTIME.md` 6.7; any failure 401) as its MasterKey; then the account is made. A stone which has a MasterKey already, as it was started with a source, takes only that one: another is 405 if the stone is unlocked, 401 if it is locked, and nothing is claimed. `RECOVERY` 401; `nextSecret` with a new MasterKey 405 "Give the next MasterKey after the stone is set up." |
-| locked | The `secret` must fit the stored key check value. A `url` isn't read: it only says "read the source this stone is configured with", as nobody has authenticated yet. Then the name must be the Stone Administrator's and the credential right. **Every** failure of these is 401, so a stranger doesn't learn whether the secret was right; only a busy stone answers 503 |
+| locked | The `secret` must fit the stored key check value. A `url` isn't read: it only says "read the source this stone is configured with", as nobody has authenticated yet. Then the name must be the Stone Administrator's and the credential right. **Every** failure of these is 401, so a stranger doesn't learn whether the secret was right; only a busy stone answers 503, or 502 as below |
 | unlocked | First the name and the credential, 401 "Invalid credentials.", counted by the delay. Then another secret 405 "The secret is not the MasterKey of this EDS. To replace the MasterKey, start a replacement (RUNNING.md)."; a source which can't be read or holds another 405 "The source could not be read, or it does not hold the MasterKey of this EDS." |
 
+- While two other sources are read, a request which needs one is 502 in each state, and no wrong secret. An unclaimed stone tells it after the claim code, a locked one before it looks at the name and the credential, an unlocked one after them.
 - A Session is taken as a passphrase, so it is 401.
 - `nextSecret` is kept in memory only. It must be strong and never used before, and if the stone holds one already, or a replacement runs, it must be that one; else 405. If the replacement has finished meanwhile, so that `nextSecret` is the current MasterKey and `secret` the one before, a locked stone unlocks with it.
 - Success says "MasterKey unlocked.", and has a `recoveryKey` after a claim or a recovery. The settings are read anew, floors included.
@@ -428,7 +441,7 @@ A change is told after its commit, never for a refused request, to the connectio
 
 | Frame | After |
 |---|---|
-| `FILES` with `circleId`, `dataId` | an object is added, updated, uploaded, copied, moved or deleted, or gets a thumbnail. A copy tells the target Circle only. A move tells the source the old ID and the target the new one: neither Circle learns the ID in the other |
+| `FILES` with `circleId`, `dataId` | an object is added, updated, uploaded, copied, moved or deleted, or gets a thumbnail. A copy tells the target Circle only. A move tells the source the old ID and the target the new one: neither Circle learns the ID in the other. A move into the same Circle tells it both. A new thumbnail names its object, a thumbnail deleted alone its own ID |
 | `ADDED`, `CHANGED`, `REMOVED` | entries, as in *Features and entries* |
 | `FEATURE` | a feature of the Circle is set or removed; more than 200 entries go at once; the entries of Members who left are removed |
 | `ROTATING`, `ROTATED` | the rotation of the Circle Secret starts, ends |
@@ -475,8 +488,8 @@ What the HTTP layer answers before an operation runs keeps its HTTP status, with
 
 | HTTP | `returnCode` | When |
 |---|---|---|
-| 400 | 406 | malformed JSON, or text after it; a value which doesn't fit its field, such as an unknown enum value or wrong Base64; no body; a path which isn't in its plain form |
-| 404 | 404 | unknown path; a query parameter which must be a number and isn't |
+| 400 | 406 | malformed JSON, or text after it; a value which doesn't fit its field, such as an unknown enum value or wrong Base64; no body for a JSON operation; a path which isn't in its plain form |
+| 404 | 404 | unknown path; a query parameter which must be a number and isn't. (A Boolean there is true for `true` in any case, and false for anything else) |
 | 405, 406, 415 | 400 | wrong method, no JSON in `Accept`, wrong content type |
 | 408, 411 | 406 | the body is too slow; it has no `Content-Length` (an upload needs none) |
 | 413 | 413 | the body is over the limit of its kind |
@@ -491,6 +504,7 @@ What no operation caught:
 | the database rolled back because of another request: a deadlock, a stale row, a lock which didn't come free | 503 "The request conflicted with another change of the same data and was not carried out; try again shortly." |
 | no database connection in time | 503 "The stone had no free database connection for the request and did not carry it out; try again shortly." |
 | a text with U+0000, over REST or the socket | 406 "The request holds a character which can't be stored (U+0000)." |
+| another failure of the database, such as a connection which it ended | 594 "The database could not answer the query." from the reads of Sessions, accounts, Circles and objects, else (a write, a lock, features and entries) 500 as below. After either, a client reads again before it repeats a write |
 | anything else | 500 "An unexpected error occurred; the log of the stone has the details under the reference <hex>." The cause is never sent |
 
 ## Texts which clients read
@@ -564,7 +578,7 @@ A name whose fold is over 75 (a label: 512) or whose skeleton is over 256 charac
 
 ## Settings
 
-Read and changed with `POST /settings`; stored in the database, sealed as a whole, and the same for all stones of a database. The environment of a stone is in `RUNNING.md`.
+Read and changed with `POST /settings`; stored in the database, sealed as a whole, and the same for all stones of a database. The environment of a stone is in `RUNNING.md`. A request without `settings`, or with an empty map, only reads.
 
 - **A request with entries is stored whole or refused whole.** Keys and values are trimmed, and have at most 256 characters. The values are compared with the rows in the database, under the lock of the settings, not with the stone's memory, which may be behind; a value equal to the stored one changes nothing.
 - An unknown key is stored as a custom setting; an empty value deletes it. An empty value for a setting of the table is refused, but for `eds.stone.name` and `eds.cors.value`.
@@ -588,7 +602,7 @@ Refusals, all 492:
 | "The value for '<key>' must be hourly, nightly or a day of the week, monday to sunday." | |
 | "The value for '<key>' holds an entry which is no origin: …" | `eds.cors.value` |
 | "The value for '<key>' has at most 64 characters.", or its flaw | `eds.stone.name` |
-| "The setting eds.is.ready may not be changed with this request." | |
+| "The setting eds.is.ready may not be changed with this request." | another value than the present one; so all settings can be sent back as they were read |
 
 | Setting | Default | Range or values | Effect |
 |---|---|---|---|

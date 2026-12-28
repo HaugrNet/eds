@@ -67,7 +67,8 @@ public final class ProcessMemberResponse extends EDSResponse {
 
     /** The account recovery code. */
     @Schema(description = "The account recovery code, Base64-encoded, 32 bytes: returned when the stone made a new one for the Member (the first claim, "
-            + "an accepted invitation, the first passphrase the Member chose for an account an administrator made, a later change of the passphrase of an account which has a code, the recovery request, "
+            + "an accepted invitation, the first passphrase the Member chose for an account an administrator made, a later change of the passphrase of an account which "
+            + "has a code, the recovery request, "
             + "a recovery with the code, and a rotation of the keys). It is shown only here and the stone keeps no copy; the Member must "
             + "keep it where only they can find it. With the code and the account name the Member can choose a new passphrase "
             + "(update request, credential type RECOVERY). Not to be confused with the chamber recovery key of the end-to-end encryption, "

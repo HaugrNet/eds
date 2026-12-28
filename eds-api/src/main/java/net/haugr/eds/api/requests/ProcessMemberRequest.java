@@ -141,7 +141,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     private Action action = null;
 
     /** The MemberId. */
-    @Schema(description = "ID of the Member to alter or delete. The other requests ignore it, also the one which invalidates: that is for the own account only.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "ID of the Member to alter or delete. The other requests ignore it, also the one which invalidates: that is for the own "
+            + "account only.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_MEMBER_ID)
     @JsonbNillable
     private String memberId = null;
@@ -156,7 +157,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     // hence it is only stored but not used for anything.
     /** The Public Key. */
     @Schema(description = "Optional external public key to register for the Member, when updating the own account or accepting an invitation. "
-            + "It may only hold letters (A to Z, a to z), digits and the characters . _ : + / = -, or the request is refused (VERIFICATION_WARNING). Null leaves it as it is.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
+            + "It may only hold letters (A to Z, a to z), digits and the characters . _ : + / = -, or the request is refused (VERIFICATION_WARNING). Null leaves it as it "
+            + "is.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable
     private String publicKey = null;

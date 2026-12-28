@@ -13,6 +13,7 @@ Files which belong to this document (paths from the root of the repository):
 | `eds-api/src/main/resources/net/haugr/eds/api/common/name-confusables.txt` | The look-alikes of names |
 | `eds-core/src/test/resources/test-vectors/data-format-v1.properties` | Vectors of stored content |
 | `eds-core/src/test/resources/test-vectors/hybrid-kem-v1.properties` | Vectors of the wrapping to a Member |
+| `eds-core/src/test/resources/META-INF/data.sql` | A whole small database, all its rows sealed (the end of this document) |
 
 Why the crypto is as it is, and what it does not protect, is in `SECURITY.md`. When things are written, sealed anew or deleted is in `BEHAVIOUR.md` and `RUNTIME.md`. What the clients encrypt themselves is in `E2E.md`.
 
@@ -62,7 +63,7 @@ Every random value (nonce, salt, token, key, code) comes from a cryptographicall
 
 - One script serves PostgreSQL (16 or later) and H2, in use and in tests. So it holds only what both know: no procedural code, no index on an expression, no partial index. That is why a name which is unique ignoring case has a column with its folded form.
 - Every foreign key has an index which starts with its column. PostgreSQL makes none by itself, and without it each row a cascade reaches costs a read of a whole table.
-- A unique constraint is the last word where two requests race. The check before the write gives the usual answer, and the refusal of the constraint gives the same one (`BEHAVIOUR.md`).
+- A unique constraint is the last word where two requests race. The check before the write gives the usual answer, and the refusal of the constraint gives the same one, but for a new Data Type, a new feature of the stone and an invitation whose name became an account meanwhile: those are busy (503; `RUNTIME.md`, `BEHAVIOUR.md`).
 
 ### What the columns mean beyond the script
 
@@ -72,7 +73,7 @@ Every random value (nonce, salt, token, key, code) comes from a cryptographicall
 | `eds_settings` | Only a value which differs from the default needs a row. The row `eds.seal.manifest` is no setting, see "The settings and their manifest". `eds.is.ready` is never stored. |
 | `eds_members` | A login finds the account by `name_lower`. `external_key` is `publicKey` in the API (the Member's key for chambers), while `public_key` is the stone's own and never given out. `settings` is a JSON object of the clients. |
 | `eds_members`, the Stone Administrator | `stone_administrator` is TRUE for the one account which claimed the stone and NULL, never FALSE, for all others, so the unique constraint allows one. It is set at the insert only, and that account must have the role `ADMIN`. |
-| `eds_members`, invitations | A pending invitation has `private_key` and `public_key` = `INVITATION`, its lookup value in `salt`, `display_name` = `name`, the role `STANDARD`, `invitation_expire`, and the algorithms and iterations of the settings at that moment. Accepting keeps the row and its ids. |
+| `eds_members`, invitations | A pending invitation has `private_key` and `public_key` = `INVITATION`, its lookup value in `salt`, `display_name` = `name`, the role `STANDARD`, `invitation_expire`, and the algorithms and iterations of the settings at that moment. Accepting keeps the row and its ids, and sets `invitation_expire` to NULL. It must: the cleaning deletes every account whose `invitation_expire` has passed and looks at nothing else, so an accepted account which kept the time would be lost. |
 | `eds_members`, chain | `invited_by` is the internal id of the Member at the root of the chain of invitations, NULL if an administrator invited or made the account. It has no foreign key and stays when the root is deleted; a Member whose root is gone counts as a root. `invited_at` and `invited_by` stay after the acceptance. |
 | `eds_sessions` | One row for each login. `expire` is in whole seconds, as it is part of the key and the labels. |
 | `eds_circles` | `chamber` and the presence of `external_key` are chosen when the Circle is made and never change. `rotate_circle_key_due` NULL: no rotation is due by time. |
@@ -131,7 +132,7 @@ At its start the stone does this, in this order, and stays not ready with the re
 | 5 | The names of all tables, constraints and indexes of the script are looked for in the database, ignoring case. If some lack, they are all named in one error. |
 | 6 | An `eds_versions` without a row is refused. |
 
-Step 5 finds a restore which was cut: a dump loads the rows first and makes the keys and indexes last. Additional tables, columns and indexes are left alone. Neither columns nor definitions are compared, and an index or constraint which is there but not in force isn't noticed. There is no way back to an older version but the backup.
+Step 5 finds a restore which was cut: a dump loads the rows first and makes the keys and indexes last. Additional tables, columns and indexes are left alone. Definitions aren't compared, and columns only where the development of version 4 added one (`eds_circles.chamber`, `eds_keys.row_mac`, `eds_circle_storage.object_count`): a database without it is refused, and told to be made anew. These three checks go when 2.0 is out. An index or constraint which is there but not in force isn't noticed. There is no way back to an older version but the backup.
 
 ## The keys
 
@@ -570,7 +571,7 @@ The table is `name-confusables.txt`: `<hex code point>=<one ASCII letter or digi
 
 ## The strength of a secret
 
-One function rates every new passphrase and every new source of a MasterKey. It must give the same number everywhere, as clients show it before they send: so it uses `fixed-unicode.txt`, never the Unicode tables of the platform. `entropy-vectors.txt` decides: an implementation must meet each line, to four decimals. An existing passphrase is never rated again, and no change is ever forced.
+One function rates every new passphrase and every new source of a MasterKey. It must give the same number everywhere, as clients show it before they send: so it uses `fixed-unicode.txt`, never the Unicode tables of the platform. `entropy-vectors.txt` decides: an implementation must meet each line, to four decimals. All its lines are rated as passphrases; there is none for a source read as *machine*. An existing passphrase is never rated again, and no change is ever forced.
 
 | | Passphrase | MasterKey source |
 |---|---|---|
@@ -633,8 +634,8 @@ Sequences, alone or in turns, are looked for on the symbols themselves (without 
 | Symbol | Bits |
 |---|---|
 | Dense | 10 |
-| Other text | log of the pool, at least 2: 26 if the secret has a letter a to z, + 26 for A to Z, + 10 for digits, + 33 for other ASCII, + 32 for anything else; symbols as they are, dense ones left out |
-| Binary | log of the number of different bytes in the secret, at least 2 |
+| Other text | log of the pool, which counts as 2 at least: 26 if the secret has a letter a to z, + 26 for A to Z, + 10 for digits, + 33 for other ASCII, + 32 for anything else; symbols as they are, dense ones left out |
+| Binary | log of the number of different bytes in the secret; the number counts as 2 at least |
 | Machine | 8, if the different bytes are at least 0.7 * 256 * (1 - (255/256)^length); else as binary |
 
 **Runs** (1,086 symbols, counted in both directions). They are compared by the plain forms of these symbols:
@@ -665,7 +666,7 @@ It is the lowest of these readings. In each, the parts are looked for anew.
 |---|---|
 | The secret as it is | cost |
 | Without its first, its first two, its first three *separators* | see below |
-| Text: without all ASCII which is no letter or digit, the space included | see below |
+| Text: without all symbols whose plain form is ASCII and no letter or digit, the space included | see below |
 | In s streams (every s-th symbol, from each of the first s places), s = 2 and 3 | the sum of their costs + log s, with the literals of the whole secret |
 | With shortened runs, s = 2 and 3, if every run of one plain form has a length which s divides: each run cut to 1/s, keeping its 1st, (s+1)-th, ... symbol | cost + log s, with the literals of the whole secret |
 | Machine, 16 bytes or more, sorted as a whole up or down | 1 + the sum of log((255 + k) / k) for k from 1 to the length |
@@ -788,4 +789,4 @@ The input of the seal of `eds_keys`, in hex:
 00000b4145535f47434d5f3235360100000006414354495645
 ```
 
-A whole small database with this MasterKey (version 1) is `eds-core/src/test/resources/META-INF/data.sql`: every row in it is sealed. The passphrase of each account there is its name and ` pjvgr.yxupm-37i23.8kq4h_9s`, with 1,024 iterations.
+A whole small database with this MasterKey (version 1) is `eds-core/src/test/resources/META-INF/data.sql`: every row in it is sealed. The ids count from 1 in each table, in the order of the rows. Its manifest names a row `eds.is.ready` too, which a stone never writes. The only Data Objects in it are the root folders, so it has no content to open. The passphrase of each account there is its name and ` pjvgr.yxupm-37i23.8kq4h_9s`, with 1,024 iterations.

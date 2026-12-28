@@ -49,7 +49,8 @@ permission: PROCESS_DATA
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail, or the target folder is not in the target Circle or is the folder of a feature, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its content could not be read to the end, which marks nothing. Nothing was copied.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its reader stopped by a fault of the stone, which marks nothing. Nothing was copied.
+- DATABASE_ERROR: EDS is not ready (e.g. the database is invalid), or a database operation failed, also while the content was read; that marks nothing, and nothing was copied.
 
 **Fields:**
 
@@ -70,7 +71,8 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile."; in another folder than the root folder, a deleted Circle is answered as the folder).
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail, or the target folder is not in the target Circle or is the folder of a feature, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its content could not be read to the end, which marks nothing. Nothing was moved.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its reader stopped by a fault of the stone, which marks nothing. Nothing was moved.
+- DATABASE_ERROR: EDS is not ready (e.g. the database is invalid), or a database operation failed, also while the content was read; that marks nothing, and nothing was moved.
 
 **Fields:**
 
@@ -84,7 +86,8 @@ permission: PROCESS_DATA
 
 Requires `WRITE` in both Circles. Works like a copy followed by a delete, so the
 moved Data Object gets a **new ID**, returned in `dataId`. To move within a Circle,
-use `updateData` with `folderId`. A move doesn't count against
+use `updateData` with `folderId`, which keeps the ID; `moveData` into the same Circle
+gives a new ID as well, and finds the name of the Data Object taken in its own folder. A move doesn't count against
 `eds.data.max.total.size`, as it adds nothing.
 
 ## POST /data/deleteData

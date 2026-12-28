@@ -103,7 +103,8 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     private String avatar = null;
 
     /** The MemberId. */
-    @Schema(description = "When creating, and only for the Stone Administrator: ID of the Member who becomes the Circle's first administrator (another Member only for a room). Ignored if anybody else gives it.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "When creating, and only for the Stone Administrator: ID of the Member who becomes the Circle's first administrator (another Member only for a "
+            + "room). Ignored if anybody else gives it.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_MEMBER_ID)
     @JsonbNillable
     private String memberId = null;

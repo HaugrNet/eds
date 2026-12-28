@@ -44,7 +44,8 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
 public final class SanityRequest extends Authentication implements CircleIdRequest {
 
     /** The CircleId. */
-    @Schema(description = "Optional ID of a Circle, to limit the result to that Circle; the requester must be an administrator of it (trust level ADMIN), or have the role ADMIN.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "Optional ID of a Circle, to limit the result to that Circle; the requester must be an administrator of it (trust level ADMIN), or have the "
+            + "role ADMIN.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;

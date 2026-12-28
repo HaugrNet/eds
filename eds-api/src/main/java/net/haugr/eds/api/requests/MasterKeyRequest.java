@@ -59,7 +59,8 @@ import java.util.Map;
  */
 @JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEXT_SECRET,
         Constants.FIELD_NEW_CREDENTIAL })
-@Schema(description = "Request to give the MasterKey as a secret or a URL (Stone Administrator only): it unlocks a stone, or sets the MasterKey when a stone is first set up, and never changes it. The MasterKey protects the stored keys; without it, EDS can't read any data.")
+@Schema(description = "Request to give the MasterKey as a secret or a URL (Stone Administrator only): it unlocks a stone, or sets the MasterKey when a stone is first set "
+        + "up, and never changes it. The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
 
     /** The Secret as Bytes. */

@@ -785,6 +785,52 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(List.of(added, other), idsOf(list(ruled, EntryQuery.all())));
     }
 
+    // Whether an author has left is decided on the opened author.
+
+    @Test
+    void testAnOwnerTagOfNobodyDoesNotMakeItsAuthorOneWhoLeft() throws Exception {
+        inACircleOfItsOwn("tagofnobody", ruled -> {
+            declare(ruled, NOTE);
+            addWriter(ruled.circleId(), MEMBER_2_ID);
+            final byte[] writer = session(MEMBER_2);
+            final String changedTag = addNoteOf(ruled, writer);
+            final String noAuthor = addNoteOf(ruled, writer);
+            // Written with a right seal, as a tag which is only changed in the database fails the check of its row.
+            inOwnTransaction(em -> {
+                entity(em, changedTag).setOwnerTag("a tag of nobody");
+                entity(em, noAuthor).setOwnerTag("a tag of nobody");
+                entity(em, noAuthor).setAuthor(new byte[64]);
+                return null;
+            });
+
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, changedTag).getReturnCode());
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, noAuthor).getReturnCode());
+
+            removeTrustee(ruled.circleId(), MEMBER_2_ID);
+            accepted(removedByOwner(ruled, changedTag));
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removedByOwner(ruled, noAuthor).getReturnCode(), "nobody knows whether this author has left");
+        });
+    }
+
+    @Test
+    void testAnOwnerTagWhichIsChangedInTheDatabaseFailsTheSealOfItsRow() throws Exception {
+        inACircleOfItsOwn("tagchanged", ruled -> {
+            declare(ruled, NOTE);
+            final String note = addNote(ruled, "a note");
+            update("UPDATE eds_entries SET owner_tag = ? WHERE circle_feature_id = ?", "a tag of nobody", featureOf(ruled));
+
+            assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), removedByOwner(ruled, note).getReturnCode());
+        });
+    }
+
+    private String addNoteOf(final Ruled ruled, final byte[] writer) {
+        return idsOf(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(writer, ruled.circleId(), ruled.feature(), body("note", "a note")))).getFirst();
+    }
+
+    private EntryResponse removedByOwner(final Ruled ruled, final String entryId) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings).removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), entryId));
+    }
+
     private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {
         return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), state));
     }

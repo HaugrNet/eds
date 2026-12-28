@@ -81,8 +81,8 @@ mistyped rule is never silently no rule.
 - **An author who has left**: an entry whose author is no longer a Trustee of
   the Circle (removed from it, or the account deleted) may be **removed** by an Administrator of the Circle, whatever
   the rule of its kind names, as nobody else could and the entry (a position, a message) would stay for good. Only
-  the removal, and only for an author whom no Trustee's owner tag matches (the current or the retiring secret, read
-  under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
+  the removal, and only for an author who is no Trustee, decided on the **opened** author and not on the owner tag (the Trustees are read
+  under the lock of the Circle; an author which can't be opened has not left); a kind which nobody may remove stays so, a closed entry is opened first, and an
   author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
   the entries back to them (the tag is derived from the Member's id).
   **What goes by itself**: a kind which declares `leave: remove` (the shipped `position`

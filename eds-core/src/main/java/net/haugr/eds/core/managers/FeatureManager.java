@@ -1003,18 +1003,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
     }
 
-    /** True if no Trustee of the Circle has the owner tag of the entry, with the current or the retiring secret. */
+    /**
+     * True if the author of the entry is no Trustee of the Circle. It is decided on the opened author, never on the
+     * owner tag, as the rotation does (RotationManager.removeLeft): an author which can't be opened has not left.
+     */
     private boolean authorHasLeft(final EntryEntity entry, final SecretEDSKey circleSecret, final String circleId) {
-        final SecretEDSKey previous = retiringSecret();
-        for (final TrusteeEntity other : dao.findTrusteesByCircle(circleId)) {
-            final String memberId = other.getMember().getExternalId();
-            if (entry.getOwnerTag().equals(EntrySeals.ownerTag(circleSecret, circleId, memberId))
-                    || ((previous != null) && entry.getOwnerTag().equals(EntrySeals.ownerTag(previous, circleId, memberId)))) {
-                return false;
-            }
-        }
+        final String author = EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entry);
 
-        return true;
+        return (author != null) && dao.findTrusteesByCircle(circleId).stream().noneMatch(trustee -> author.equals(trustee.getMember().getExternalId()));
     }
 
     private static byte[] content(final String encoded, final FeatureDeclaration.Kind kind, final boolean required) {

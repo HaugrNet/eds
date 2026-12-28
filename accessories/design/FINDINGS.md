@@ -281,6 +281,7 @@ Old, harmless points which the reviews of other changes came across (Low or Info
 - On a fresh PostgreSQL database without statistics the page of entries with their content is slower until the first ANALYZE; look at the plan.
 - A socket client which connects in the first seconds after the start of a stone is closed once with 1013 ("lost contact with the other stones"), also on a single stone, and has to connect again. By reading: the first hello to the other stones fails, as the MasterKey is not loaded yet.
 - Tolk finds the ID of a path in one request and acts by the ID in a later one, so it can act on a file which was renamed in between.
+- An HTTP/1.1 request without `Host` is answered 400 with the error body of Quarkus and not that of EDS, and each one writes an ERROR line, so anybody who reaches the stone directly can fill the log without an account. Not tried behind nginx.
 - A removal of more than 30,000 entries asks the database once for every 500 of them.
 - With `eds.auth.acts.need.passphrase` on, "Update" of a feature in Rune and `offer` of Tolk are refused, as both send a session only; the setting is off by default.
 

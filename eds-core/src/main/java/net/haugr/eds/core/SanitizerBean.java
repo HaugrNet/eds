@@ -254,7 +254,8 @@ public class SanitizerBean {
         }
         second.tellFailures();
         if (counts.unreadable > 0) {
-            LOGGER.error("The database could not read the content of {} Data Objects in this run, the first {} of which are named above. They are not marked as failed. Check the disk and the database.",
+            LOGGER.error("The database could not read the content of {} Data Objects in this run, the first {} of which are named above. "
+                            + "They are not marked as failed. Check the disk and the database.",
                     counts.unreadable, Math.min(counts.unreadable, MAX_UNREADABLE_LOGGED));
         }
         if (counts.switchedOff) {

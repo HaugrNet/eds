@@ -72,7 +72,8 @@ final class SanityCleaningTest {
 
     private static long count(final Connection connection, final String sql) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet result = statement.executeQuery()) {
-            assertTrue(result.next());
+            final boolean row = result.next();
+            assertTrue(row);
             return result.getLong(1);
         }
     }

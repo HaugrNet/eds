@@ -84,7 +84,7 @@ final class SanityRunTest extends DatabaseSetup {
     /** The check of these ends by what nobody expects. */
     private final Set<Long> broken = new HashSet<>();
     /** The read of these fails with an SQL state, or with none. */
-    private final Map<Long, String> states = new HashMap<>();
+    private final Map<Long, SQLException> states = new HashMap<>();
     /** What happens while these are read. */
     private final Map<Long, Runnable> meanwhile = new HashMap<>();
     private final List<Long> tried = new ArrayList<>();
@@ -636,7 +636,7 @@ final class SanityRunTest extends DatabaseSetup {
     void testOneWhichTheDatabaseCannotReadRaisesTheAlarmAtOnceAndIsNotMarked(final String state) {
         final List<Long> ids = add(1, 2);
         final LocalDateTime checked = checkedOf(ids.getFirst());
-        states.put(ids.getFirst(), state);
+        states.put(ids.getFirst(), refusal(state));
         final SanitizerBean bean = bean(100);
 
         try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
@@ -666,7 +666,7 @@ final class SanityRunTest extends DatabaseSetup {
     void testOneWhichTheDatabaseFailedRaisesTheAlarmTheSecondTime(final String state) {
         final long id = add(1, 1).getFirst();
         final LocalDateTime checked = checkedOf(id);
-        states.put(id, state);
+        states.put(id, refusal(state));
         final SanitizerBean bean = bean(100);
 
         bean.sanitize();
@@ -682,7 +682,7 @@ final class SanityRunTest extends DatabaseSetup {
     @Test
     void testARunNamesTheFirstHundredWhichTheDatabaseCannotRead() {
         final List<Long> ids = add(1, 150);
-        ids.forEach(id -> states.put(id, "XX001"));
+        ids.forEach(id -> states.put(id, refusal("XX001")));
 
         try (LogCapture log = LogCapture.ofDebug(SanitizerBean.class)) {
             bean(1000).sanitize();
@@ -700,7 +700,7 @@ final class SanityRunTest extends DatabaseSetup {
     @Test
     void testThoseWhichTheDatabaseCannotReadCountToTheLimit() {
         final List<Long> ids = add(1, 4);
-        ids.forEach(id -> states.put(id, "XX001"));
+        ids.forEach(id -> states.put(id, refusal("XX001")));
         limitTo(2);
 
         bean(100).sanitize();
@@ -715,7 +715,7 @@ final class SanityRunTest extends DatabaseSetup {
         final List<Long> ids = add(1, 8);
         failing.addAll(ids);
         failing.remove(ids.get(3));
-        states.put(ids.get(3), "XX001");
+        states.put(ids.get(3), refusal("XX001"));
 
         bean(100).sanitize();
 
@@ -729,7 +729,7 @@ final class SanityRunTest extends DatabaseSetup {
         final List<Long> ids = add(1, 6);
         failing.addAll(ids);
         failing.remove(ids.get(place));
-        states.put(ids.get(place), "XX001");
+        states.put(ids.get(place), refusal("XX001"));
         final SanitizerBean bean = bean(100);
         for (int run = 0; run < 3; run++) {
             bean.sanitize();
@@ -749,7 +749,7 @@ final class SanityRunTest extends DatabaseSetup {
     @ValueSource(booleans = {false, true})
     void testOneWhichTheDatabaseCannotReadIsToldWhateverItsAge(final boolean large) {
         final long id = add(1, 1).getFirst();
-        states.put(id, "XX001");
+        states.put(id, refusal("XX001"));
         limitTo(2);
         final SanitizerBean bean = bean(100);
         bean.sanitize();
@@ -830,7 +830,15 @@ final class SanityRunTest extends DatabaseSetup {
 
     /** The internal Id which a line of the log names. */
     private static Long idIn(final String line) {
-        return Long.valueOf(line.replaceFirst("(?s).*?internal Id (\\d+),.*", "$1"));
+        final String before = "internal Id ";
+        final int start = line.indexOf(before) + before.length();
+
+        return Long.valueOf(line.substring(start, line.indexOf(',', start)));
+    }
+
+    /** What the database says with the SQL state, which may be none. */
+    private static SQLException refusal(final String state) {
+        return new SQLException("It said no.", state);
     }
 
     private LocalDateTime checkedOf(final long id) {
@@ -882,8 +890,9 @@ final class SanityRunTest extends DatabaseSetup {
             transaction.setRollbackOnly();
             throw new IllegalStateException("The read ran into the timeout.");
         }
-        if (states.containsKey(id)) {
-            throw new PersistenceException("The database failed.", new SQLException("It said no.", states.get(id)));
+        final SQLException refusal = states.get(id);
+        if (refusal != null) {
+            throw new PersistenceException("The database failed.", refusal);
         }
         if (broken.contains(id)) {
             throw new LinkageError("A bug.");

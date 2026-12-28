@@ -390,7 +390,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
     /** Who takes the queue of a Member alone, as the first lock of the transaction. */
     private static final Map<String, String> ALONE = Map.of(
             "ProcessMemberManager.lockAloneAndReread", "the deletion of another account and the change of its role",
-            "ProcessMemberManager.lockAndMarkCircles", "the deletion of an account, which may have the queue alone already, and the invalidation");
+            "AbstractManager.lockAloneAndRereadMember", "the deletion and the invalidation of the own account");
 
     /**
      * Whoever holds or locks the row of a Member or a Trustee passes its queue first ({@link Turnstile}), before anything is

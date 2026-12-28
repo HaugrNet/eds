@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -29,6 +30,7 @@ import java.util.function.Predicate;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -36,6 +38,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -75,6 +78,35 @@ abstract class AbstractEndOfAnAccountTest extends AbstractCommittedRequestsTest 
         assertTrue(answer.getReturnMessage().contains(leaveCircles ? "Left without a Member" : "is the last Member of"), answer.getReturnMessage());
         final int trustees = inTransaction(em -> new CommonDao(em).findTrusteesByCircle(circleId).size());
         assertEquals(leaveCircles ? 0 : 1, trustees);
+    }
+
+    /** The end of an account can't be undone: the passphrase which asked for it must still be the one of the account once the request has waited for it. */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = {"DELETE", "INVALIDATE"})
+    void testAPassphraseWhichWasChangedMeanwhileDoesNotEndTheAccount(final Action action) throws Exception {
+        final Scene scene = newScene("new passphrase " + action);
+        final byte[] fresh = "Quartz-Lantern-Mosaic-Thunder-9".getBytes(StandardCharsets.UTF_8);
+
+        final EDSResponse answer = beside(em -> ok(send(em, member(scene.name(), Action.UPDATE, request -> request.setNewCredential(fresh.clone())))), true,
+                () -> inTransaction(em -> send(em, member(scene.name(), action, request -> { }))));
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        ok(send(member(scene.name(), Action.LOGIN, request -> request.setCredential(fresh.clone()))));
+        assertEquals(1, inTransaction(em -> new CommonDao(em).findTrusteesByCircle(scene.circleId()).stream().filter(row -> row.getId() == scene.trustee()).toList()).size());
+    }
+
+    /** An administrator may not invalidate the own account, also one who became it while the request waited. */
+    @Test
+    void testWhoBecameAnAdministratorMeanwhileDoesNotInvalidateTheAccount() throws Exception {
+        final Scene scene = newScene("administrator meanwhile");
+
+        final EDSResponse answer = beside(em -> ok(send(em, member(Constants.ADMIN_ACCOUNT, Action.ALTER, request -> {
+            request.setMemberId(scene.memberId());
+            request.setMemberRole(MemberRole.ADMIN);
+        }))), true, () -> inTransaction(em -> send(em, member(scene.name(), Action.INVALIDATE, request -> { }))));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        ok(send(member(scene.name(), Action.LOGIN, request -> { })));
     }
 
     /** The wait for the writes of the Member may be long, and the Stone Administrator can do other things meanwhile. */

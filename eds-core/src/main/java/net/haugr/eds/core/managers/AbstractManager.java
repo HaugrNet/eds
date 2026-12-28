@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -66,6 +67,7 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
@@ -603,6 +605,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws IdentificationException If it was deleted meanwhile
      */
     protected final boolean lockAndRereadMember(final MemberEntity account) {
+        return lockWithAndReread(account, dao::lockMemberIfThere);
+    }
+
+    /**
+     * As {@link #lockAndRereadMember}, but alone in the queue of the account (see {@link CommonDao#lockMemberAloneIfThere}):
+     * for the end of the own account, which can't be undone.
+     *
+     * @param account The own account, whose queue the request hasn't passed
+     * @return Whether it still has the keys its passphrase opens, as they were when it was read
+     * @throws IdentificationException If it was deleted meanwhile
+     */
+    protected final boolean lockAloneAndRereadMember(final MemberEntity account) {
+        return lockWithAndReread(account, id -> dao.lockMemberAloneIfThere(id, LockTimeout.millis()));
+    }
+
+    private boolean lockWithAndReread(final MemberEntity account, final LongPredicate locked) {
         final MemberEntity read = new MemberEntity();
         read.setSalt(account.getSalt());
         read.setPbeAlgorithm(account.getPbeAlgorithm());
@@ -610,7 +628,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         read.setKeyAlgorithm(account.getKeyAlgorithm());
         read.setMemberKey(account.getMemberKey());
         read.setPublicKey(account.getPublicKey());
-        if (!dao.lockMemberIfThere(account.getId())) {
+        if (!locked.test(account.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
         dao.refresh(account);

@@ -3394,7 +3394,8 @@ connection, and nothing of the Circle is told until one succeeds. It costs, at o
 connection, on the pool of the REST requests: less than closing would (AUTH, a JOIN for each Circle, the pages again), but without the
 back-off of the clients, so a check may find no free connection of the database, and fails then. What is not told: what a stone started during the
 break said before it was heard (entries, signals, `FEATURE`, `FILES`, `ROTATING`, `ROTATED`, the waits of a rotation), and that a database came
-back with less than it had (a failover, a restore). Clients see both at their next read.
+back with less than it had (a failover, a restore). An entry whose check fails (no free connection within its time, or one which the
+database has just ended) isn't told to that client either, without a sign. Clients see all of it at their next read.
 
 A listening connection which fails is ended (aborted, in the thread which listens, so the pool finds it closed) and never given
 back to the pool alive; one which ends in peace, at the stop of the stone, or because the stone's own code failed on a good

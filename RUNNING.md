@@ -2304,15 +2304,16 @@ the only stone of its database, keeps its sockets, and checks the access of each
 database: at once, on the pool of the requests, so an instance with many sockets open is
 busy for a moment. If the database came back with less than it had (a failover, a restore from
 a backup), the clients show what is gone until they read again; restart the stone then, which
-closes the sockets. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
+closes the sockets (a stone without a source of its MasterKey comes back locked, and needs it given again). Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
 
-A socket is also closed with code 1013 for three other causes, and Rune reconnects after
+A socket is also closed with code 1013 for four other causes, and Rune reconnects after
 each with its back-off: the Member has 16 sockets open on this stone already (the new
 one is refused, the reason is "Too many connections"; a Member who needs more is told to
 use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
 stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
 socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH)
-within the 5 seconds allowed for it, for instance while no database connection is free.
+within the 5 seconds allowed for it, for instance while no database connection is free. The fourth: the connection itself failed, for instance
+by a message which is too large (the reason is "The connection failed", for a client which can still read it).
 
 The design, and what the channel does and does not protect against, are in
 `accessories/design/PLAN.md` (*Several stones on one database*) and

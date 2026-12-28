@@ -2391,7 +2391,8 @@ What happens at the start:
   (an accent as one character or as a letter and a combining mark, full width letters) opens the same account. A passphrase
   of only ASCII characters gives the same key as before; an account made before whose passphrase has other
   characters has its keys from the old input and does not open with any form of its passphrase: there is no
-  migration, make the database anew.
+  migration, make the database anew. A new passphrase with a character which the Unicode version of the stone's Java
+  doesn't know is refused, as a later version could normalise it otherwise.
 
 - **The declarations of location and chat are version 2** (administrators remove a position, a track and a
   message; a leaver's position and track go with them). The Stone Administrator offers them by hand (Rune, "Update" under the

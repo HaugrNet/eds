@@ -109,7 +109,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/AbstractManager.java#openRecovery
 1	eds-core/src/main/java/net/haugr/eds/core/managers/AbstractManager.java#stillAdministratorOf
 1	eds-core/src/main/java/net/haugr/eds/core/managers/AbstractManager.java#unwrap
-2	eds-core/src/main/java/net/haugr/eds/core/managers/AbstractManager.java#unwrapCircleKey
 2	eds-core/src/main/java/net/haugr/eds/core/managers/AbstractManager.java#verifyAccount
 1	eds-core/src/main/java/net/haugr/eds/core/managers/AuthAttempts.java#begin
 1	eds-core/src/main/java/net/haugr/eds/core/managers/AuthAttempts.java#findAccount

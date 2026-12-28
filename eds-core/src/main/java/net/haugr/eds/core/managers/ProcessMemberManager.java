@@ -201,7 +201,13 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             exemptFromTheCount();
         }
         return switch (request.getAction()) {
-            case CREATE -> createMember(request);
+            case CREATE -> {
+                try {
+                    yield createMember(request);
+                } finally {
+                    Arrays.fill(request.getNewCredential(), (byte) 0);
+                }
+            }
             case INVITE -> inviteMember(request);
             case LOGIN -> loginMember();
             case LOGOUT -> logoutMember();
@@ -1056,6 +1062,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @return New Response Object
      */
     private ProcessMemberResponse invalidate() {
+        // The role is that of the row as it is now, and so is what its seal is made of below.
+        lockOwnAccountToEndIt();
         // The Stone Administrator's account is the way back into the stone.
         if (member.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("The Stone Administrator Account may not be invalidated.");
@@ -1070,10 +1078,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // the others, and all of them could invalidate themselves out of a
         // Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member, false);
-        trustees.forEach(dao::delete);
-        // The account is locked by now, and read again, so that its seal is
-        // made with what another change of it committed while this waited.
-        dao.refresh(member);
+        dao.lockManyTrustees(trustees).forEach(dao::delete);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random
@@ -1110,12 +1115,19 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Read again under the lock: a Trustee row which is removed while this waits would be left here, and refer to
             // an account which is gone.
             dao.detach(trustees);
-            checkNotLastTrustee(member);
+            lockOwnAccountToEndIt();
             rotateAfterLeaving(member, false);
             response = new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(member) + " has been successfully deleted.");
         }
 
         return response;
+    }
+
+    /** Before anything of the end of the own account, which can't be undone: the passphrase of the request may have been changed while this waited. */
+    private void lockOwnAccountToEndIt() {
+        if (!lockAloneAndRereadMember(member)) {
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
     }
 
     /**
@@ -1131,7 +1143,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving, leaveCircles);
         // Under the locks of the Circles, and while the Trustee rows are there.
         final LeftCircles left = leaveCircles ? leftCircles(leaving) : new LeftCircles(List.of(), List.of());
-        // The Trustee rows go with the account, by the database.
+        // The Trustee rows go with the account, by the database, in an order of its own: a copy or a move of the same Member
+        // holds two of them in the order of their IDs, so they are locked in that order first.
+        dao.lockManyTrustees(trustees);
         trustees.forEach(dao::detach);
         dao.delete(leaving);
 
@@ -1139,7 +1153,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * Locks the Member and the Member's Circles, checks that the Member is
+     * Locks the Circles of a Member who is locked already, checks that the Member is
      * not the last Trustee of any of them, and marks each Circle for a
      * rotation of its Circle Secret now, as for a Trustee who leaves (PLAN.md,
      * Crypto C6), and deletes the pending invitations into it, as the leaving
@@ -1151,13 +1165,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @return The Trustee rows of the Member
      */
     private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving, final boolean leaveCircles) {
-        // The Member first, then its Circles in the order of their IDs, before
+        // The Member is locked, now its Circles in the order of their IDs, before
         // anything changes: the order every change of a Member and its Circles
-        // takes. A Member or Circle deleted while this waited for it is told as
-        // gone, or passed over.
-        if (!dao.lockMemberAloneIfThere(leaving.getId(), LockTimeout.millis())) {
-            throw new IdentificationException("No such Account exist.");
-        }
+        // takes. A Circle deleted while this waited for it is passed over.
         final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
         // Each is read again once locked, so a change committed meanwhile isn't
         // written back.
@@ -1366,6 +1376,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
         final byte[] token = request.getCredential();
         final byte[] recoveryCode;
+        boolean joined = false;
         try {
             if (!invitationMatches(account, token)) {
                 throw new AuthenticationException(INVALID_INVITATION);
@@ -1397,7 +1408,6 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
             account.setInvitationExpire(null);
             final MemberKeyPair pair = rekeyAndSetPassphrase(account, newSecret);
-            Arrays.fill(newSecret, (byte) 0);
             // The Member has just chosen the passphrase, so this is when the account recovery code is made.
             recoveryCode = issueRecoveryKeyIfEnabled(account, pair);
 
@@ -1420,13 +1430,16 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 trustee.setExternalKey(grant.getExternalKey());
                 dao.save(trustee);
                 dao.delete(grant);
+                joined = true;
             }
         } finally {
             Arrays.fill(token, (byte) 0);
+            Arrays.fill(request.getNewCredential(), (byte) 0);
         }
 
         touchedMemberId = account.getExternalId();
-        final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'.");
+        final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'."
+                + (joined ? "" : " The account is in no Circle yet; ask an Administrator of a Circle to add it."));
         response.setMemberId(account.getExternalId());
         response.setRecoveryKey(recoveryCode);
 

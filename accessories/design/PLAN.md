@@ -1026,6 +1026,8 @@ same server have the same mark without the address being told.
   in the API, at most 1,024 bytes). The stone decodes them as strict UTF-8, normalises the text to NFKC (NIST
   SP 800-63B) and gives the chars to `PBEKeySpec`, which JCE encodes as UTF-8: the
   PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces for a valid UTF-8 passphrase (for ASCII, the passphrase itself),
+  if its Unicode version knows every character: a later version may give a code point which isn't assigned yet another normal form, so a new
+  passphrase with one is refused (`Crypto.hasUnassignedCharacter`, by the tables of the runtime, which normalises by them too),
   and a passphrase typed in another form (an accent as a letter and a combining mark, full width letters, a
   non-breaking space) opens the same account. A secret which is no UTF-8 is binary (the strength check allows it)
   and is taken as it is, each byte as one char (a byte over 127 is sign extended: 0xE9 becomes U+FFE9), not normalised (a lone Latin-1 byte is such a secret; the same person on a client which sends UTF-8 would have another key, so a client sends UTF-8 always). The chars are not made over a String unless the text is not normalised
@@ -1324,7 +1326,7 @@ does that work) and no fixed-IV MasterKey encryption.
   keep. On acceptance the Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
   it goes with the invited Member or the Circle (foreign keys); the start of a rotation deletes the pending
   invitations into the Circle (they can't be sealed anew without the token), and a grant whose secret is no
-  longer the Circle's active one is dropped at acceptance. While a RETIRING secret exists no invitation of a new
+  longer the Circle's active one is dropped at acceptance (the answer then says that the account is in no Circle yet). While a RETIRING secret exists no invitation of a new
   name into the Circle is issued (`ILLEGAL_ACTION`, read under the lock of the Circle which the start of a rotation takes
   too): a grant holds one secret, and the invited Member would get the new one only and could not read what is
   still on the retiring one. An existing account is added at once with both secrets (`addToCircle`) and is not refused. The removal of a Trustee from a Circle
@@ -3913,8 +3915,9 @@ the last a transaction takes the classes below; a class which the request does n
 5. **The Trustee rows**, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`). The Trustee row comes
    before the stored bytes for every writer (below). A copy or move between two Circles holds two Trustee rows
    of the Member, in the order of their IDs, and the rotation of the Member's keys (which locks the Member's
-   Circles first) locks them in the same order before it changes the first: if the two meet, one waits for the other
-   (`MasterKeyLockOrderPostgresTest`).
+   Circles first) and the end of the account (before the cascade, whose order is that of an index, takes them) lock them in
+   the same order before they change the first: if two meet, one waits for the other
+   (`MasterKeyLockOrderPostgresTest`, `EndOfAnAccountPostgresTest`).
 6. **The stored bytes** of the Circles (`eds_circle_storage`), in the order of their IDs; every writer takes
    them after its Trustee row (5): the data writers hold their changes from the first one and write them after
    the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`).
@@ -4082,6 +4085,16 @@ which lock rows read the keys without a join (a lock on the nullable side of an 
 PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees`, `lockManyTrustees` and the two queries of
 `MasterKeyRotationManager.Table` (a batch, and one row).
 
+The Trustee row is read when the request is authorized, and what the secret opens afterwards. Content on a secret which
+the row doesn't have was moved by a rotation which began between: the row is read again, once, and only then the request ends
+with `CRYPTO_ERROR` (`AbstractManager.unwrapCircleKey`: a fetch, a download, a download token, a copy). In the list of the
+Trustees of a Circle each secret is opened by the key its own row names. The plain queries of Trustees fetch the Circle or the
+Member in the same statement (`left join fetch`), as the query of a Session fetches its Member and that of an invitation
+its Circle and key: the shared value of a Circle fits the secret of the Trustee row, and one which is deleted meanwhile is
+not looked for by a second statement (`OvertakenReadH2Test`, `OvertakenReadPostgresTest`). The list for one Member fetches
+only the Circles and the list for one Circle only the Members (`TrusteeLoadersTest`): the one asked for is loaded before,
+and would come again in every row, with a vault of up to 65,536 characters or the shared value.
+
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
 it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
 those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a
@@ -4102,10 +4115,10 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared) and, for a non-administrator while an invitation limit is on, the Member at the root of its chain (`lockChainRootIfThere`), the lower ID first, Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | the Member (alone in its queue), its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee and the last Administrator, unless `leaveCircles` is set) |
+| `ProcessMemberManager` delete another | the Member (alone in its queue), its Circles, the invitation rows of each of its Circles (deleted), then its Trustee rows (`lockManyTrustees`) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee and the last Administrator, unless `leaveCircles` is set) |
 | `ProcessMemberManager` role of another | the Member (alone in its queue) | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for delete self and invalidate the invitation rows of each of their Circles (deleted), then its Trustee rows in the order of their IDs (`lockManyTrustees`) | the keys read anew (delete self and invalidate too, once they have the queue: a passphrase changed meanwhile is answered as a wrong one, `lockAloneAndRereadMember`); for invalidate the role read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
@@ -4159,7 +4172,7 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
   is given at once.
 - **Rows taken in a loop don't pass**, as each pass takes a place in the lock table of the database (60,000 in one
   transaction end with `out of shared memory`): the sweep of the job, the pending invitations at the flip, the Trustee rows at the
-  start and the end of a rotation, of new keys (`lockManyTrustees`) and of the secrets of several. None of them is
+  start and the end of a rotation, of new keys and of the end of an account (`lockManyTrustees`), and of the secrets of several. None of them is
   held later in the same transaction.
 - **Two rows, the job at the second:** the holder of the first waits behind the job, which waits for a holder who may
   wait for the first. PostgreSQL finds it after `deadlock_timeout` and lets the shared one go ahead, without an error;
@@ -4215,10 +4228,7 @@ an entry write of the same Member in one Circle both take the Trustee row before
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
 order above exists to keep that to the few places where two locks cannot be ordered (the first
-content of an object against its delete or move, above; an add to a Circle which is deleted; the
-deletion of an account against a copy or a move of the same Member between two Circles, as the cascade takes
-the Trustee rows in the order in which it finds them and the copy in the order of their IDs: one of the two
-is answered busy, and nothing is damaged).
+content of an object against its delete or move, above; an add to a Circle which is deleted).
 
 ## Authenticated rows
 

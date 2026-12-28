@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -66,6 +67,7 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
@@ -603,6 +605,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws IdentificationException If it was deleted meanwhile
      */
     protected final boolean lockAndRereadMember(final MemberEntity account) {
+        return lockWithAndReread(account, dao::lockMemberIfThere);
+    }
+
+    /**
+     * As {@link #lockAndRereadMember}, but alone in the queue of the account (see {@link CommonDao#lockMemberAloneIfThere}):
+     * for the end of the own account, which can't be undone.
+     *
+     * @param account The own account, whose queue the request hasn't passed
+     * @return Whether it still has the keys its passphrase opens, as they were when it was read
+     * @throws IdentificationException If it was deleted meanwhile
+     */
+    protected final boolean lockAloneAndRereadMember(final MemberEntity account) {
+        return lockWithAndReread(account, id -> dao.lockMemberAloneIfThere(id, LockTimeout.millis()));
+    }
+
+    private boolean lockWithAndReread(final MemberEntity account, final LongPredicate locked) {
         final MemberEntity read = new MemberEntity();
         read.setSalt(account.getSalt());
         read.setPbeAlgorithm(account.getPbeAlgorithm());
@@ -610,7 +628,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         read.setKeyAlgorithm(account.getKeyAlgorithm());
         read.setMemberKey(account.getMemberKey());
         read.setPublicKey(account.getPublicKey());
-        if (!dao.lockMemberIfThere(account.getId())) {
+        if (!locked.test(account.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
         dao.refresh(account);
@@ -899,12 +917,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * the settings {@code eds.passphrase.min.length} and
      * {@code eds.passphrase.min.entropy.bits}. It must only be invoked for
      * new passphrases, not for existing ones used to unlock something, as
-     * these may have been set under a lower bar.
+     * these may have been set under a lower bar. A code point which is not
+     * assigned is refused, see {@link Crypto#hasUnassignedCharacter}.
      *
      * @param name       Name of the secret, used in the error message
      * @param passphrase The new passphrase to verify
      * @param context    Terms an attacker can guess, such as the account name
-     * @throws VerificationException if the passphrase is too weak
+     * @throws VerificationException if the passphrase is too weak, or may not open the account for ever
      */
     protected final void verifyPassphrase(final String name, final byte[] passphrase, final String... context) {
         final int minLength = settings.getPassphraseMinLength();
@@ -914,6 +933,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         if (!result.isAcceptable()) {
             throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters, " + EntropyVerifier.MINIMUM_DISTINCT + " of them different,"
                     + " and an estimated entropy of " + minBits + " bits; longer is better, and several random words work well.");
+        }
+        if (Crypto.hasUnassignedCharacter(passphrase)) {
+            throw new VerificationException("The " + name + " has a character which this stone's version of Unicode doesn't know. A later version could read it otherwise,"
+                    + " and the passphrase would no longer open the account; choose another character.");
         }
     }
 
@@ -1289,26 +1312,45 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * The Circle Secret a Data Object is encrypted with: the current one,
      * or, while the Circle's secret is rotated, the retiring one for an
-     * object which isn't re-encrypted yet (PLAN.md, Crypto C6).
+     * object which isn't re-encrypted yet (PLAN.md, Crypto C6). If the row
+     * has neither, it is read again, once.
      *
      * @param trustee The Trustee relation of the requesting Member
      * @param keyId   The key row of the object, {@code eds_data.key_id}
      * @return The Circle Secret of the object
      * @throws CryptoException if the Trustee has no such secret
+     * @throws EDSException    if the row was removed meanwhile
      */
     protected final SecretEDSKey unwrapCircleKey(final TrusteeEntity trustee, final long keyId) {
-        if (Objects.equals(trustee.getKey().getId(), keyId)) {
-            return unwrapCircleKey(trustee);
+        SecretEDSKey secret = secretOf(trustee, keyId);
+        if (secret == null) {
+            // A rotation which began since the row was read has moved the object to a secret which the row has now.
+            refreshTrustee(trustee);
+            secret = secretOf(trustee, keyId);
         }
+        if (secret == null) {
+            throw new CryptoException("The Circle Secret of the object is not available.");
+        }
+
+        return secret;
+    }
+
+    /** The secret of the key row, or null if the Trustee, as it was read, doesn't have it. */
+    private SecretEDSKey secretOf(final TrusteeEntity trustee, final long keyId) {
         final KeyEntity previous = trustee.getPreviousKey();
-        if ((previous != null) && Objects.equals(previous.getId(), keyId)) {
+        final SecretEDSKey secret;
+        if (Objects.equals(trustee.getKey().getId(), keyId)) {
+            secret = unwrapCircleKey(trustee);
+        } else if ((previous != null) && Objects.equals(previous.getId(), keyId)) {
             // The current secret is unwrapped as well, so a rotation which
             // waits for a Trustee gets both.
             unwrapCircleKey(trustee);
-            return unwrap(trustee, previous, trustee.getPreviousCircleKey());
+            secret = unwrap(trustee, previous, trustee.getPreviousCircleKey());
+        } else {
+            secret = null;
         }
 
-        throw new CryptoException("The Circle Secret of the object is not available.");
+        return secret;
     }
 
     /**

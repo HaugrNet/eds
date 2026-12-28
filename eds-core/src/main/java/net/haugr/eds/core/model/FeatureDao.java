@@ -419,12 +419,6 @@ public final class FeatureDao extends DataDao {
         return query.getSingleResult();
     }
 
-    public List<EntryEntity> findEntriesAbout(final Long entryId) {
-        return entityManager.createQuery(ENTRIES + " where e.aboutId = :about", EntryEntity.class)
-                .setParameter(ABOUT, entryId)
-                .getResultList();
-    }
-
     public List<EntryEntity> findEntriesOlderThan(final CircleFeatureEntity circleFeature, final String kind, final LocalDateTime before) {
         return entityManager.createQuery(ENTRIES_OF_FEATURE + " and e.kind = :kind and e.added < :before order by e.position", EntryEntity.class)
                 .setParameter(FEATURE, circleFeature)

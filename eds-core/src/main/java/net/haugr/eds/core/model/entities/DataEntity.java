@@ -105,12 +105,21 @@ import jakarta.persistence.Table;
                 "  and t.member = :member" +
                 "  and t.trustLevel in :levels")
 @NamedQuery(name = "data.findIdsForSanityCheck",
-        query = "select d.id " +
+        query = "select new net.haugr.eds.core.model.DueObject(d.id, d.sanityChecked) " +
                 "from DataEntity d " +
                 "where d.sanityStatus = :status" +
                 "  and d.sanityChecked <= :date" +
-                "  and d.id > :after " +
-                "order by d.id asc")
+                "  and (d.sanityChecked > :lastChecked or (d.sanityChecked = :lastChecked and d.id > :lastId)) " +
+                "order by d.sanityChecked asc, d.id asc")
+@NamedQuery(name = "data.countDueForSanityCheck",
+        query = "select count(d.id) " +
+                "from DataEntity d " +
+                "where d.sanityStatus = :status" +
+                "  and d.sanityChecked <= :date")
+@NamedQuery(name = "data.findOldestSanityCheck",
+        query = "select min(d.sanityChecked) " +
+                "from DataEntity d " +
+                "where d.sanityStatus = :status")
 @Table(name = "eds_data")
 public class DataEntity extends EDSEntity {
 

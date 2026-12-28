@@ -110,14 +110,14 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         assertNotEquals(checksumOf(oldId).substring(0, 7), checksumOf(newId).substring(0, 7));
 
         final SanityManager manager = new SanityManager(mine, entityManager);
-        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(oldId)));
-        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(newId)));
+        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(oldId)).status());
+        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(newId)).status());
 
         // Damaged content fails, whichever algorithm it was stored with.
         damage(dataIdOf(oldId));
         damage(dataIdOf(newId));
-        assertEquals(SanityStatus.FAILED, manager.processEntity(dataIdOf(oldId)));
-        assertEquals(SanityStatus.FAILED, manager.processEntity(dataIdOf(newId)));
+        assertEquals(SanityStatus.FAILED, manager.processEntity(dataIdOf(oldId)).status());
+        assertEquals(SanityStatus.FAILED, manager.processEntity(dataIdOf(newId)).status());
     }
 
     @ParameterizedTest
@@ -141,11 +141,11 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         assertTrue(Checksum.isWellFormed(checksumOf(known)));
         assertTrue(Checksum.isWellFormed(checksumOf(unknown)));
         final SanityManager manager = new SanityManager(mine, entityManager);
-        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(known)));
-        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(unknown)));
+        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(known)).status());
+        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(unknown)).status());
         // The sanity check and the stored value stay right whatever the setting is now.
         use(first);
-        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(unknown)));
+        assertEquals(SanityStatus.OK, manager.processEntity(dataIdOf(unknown)).status());
     }
 
     @Test
@@ -221,7 +221,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
             final List<String> errors;
             final SanityStatus status;
             try (LogCapture log = LogCapture.of(SanityManager.class)) {
-                status = new SanityManager(mine, entityManager).processEntity(internalId);
+                status = new SanityManager(mine, entityManager).processEntity(internalId).status();
                 errors = log.errors();
             }
             assertEquals(SanityStatus.FAILED, status, value);
@@ -340,7 +340,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         final Object checked = checkedOf(internalId);
         final SanityManager manager = new SanityManager(mine, acting("data.findChecksum", true, () -> replace(internalId)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "nothing is decided, the check is done again later");
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "nothing is decided, the check is done again later");
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
         assertEquals(checked, checkedOf(internalId), "the check date is not set");
@@ -352,7 +352,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         damage(internalId);
         final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> replace(internalId)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId));
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status());
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
     }
@@ -367,7 +367,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
                     .setParameter("checked", dateOfTheReplacement).setParameter("id", internalId).executeUpdate();
         }));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "the digest was made for the content before");
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "the digest was made for the content before");
         assertEquals(SanityStatus.OK, statusOfRow(internalId));
         assertEquals(dateOfTheReplacement, checkedOf(internalId), "the check date is the one of the replacement");
     }
@@ -379,7 +379,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
                 .setParameter("id", internalId).getSingleResult();
         final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "a mark which came meanwhile is not taken back");
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "a mark which came meanwhile is not taken back");
         assertEquals(SanityStatus.FAILED, statusOfRow(internalId));
     }
 
@@ -391,7 +391,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
                 .setParameter("id", internalId).getSingleResult();
         final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "the mark is there, the job does not write it again");
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "the mark is there, the job does not write it again");
         assertEquals(SanityStatus.FAILED, statusOfRow(internalId));
     }
 

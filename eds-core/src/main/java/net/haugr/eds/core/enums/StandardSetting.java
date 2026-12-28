@@ -125,10 +125,11 @@ public enum StandardSetting {
     // the default for the kind of system (2 GiB test, 250 GiB production).
     // Concurrent writes may exceed it by what they add together.
     DATA_MAX_TOTAL_SIZE("eds.data.max.total.size", "0"),
-    // Most Data Objects checked by one sanity run (the hourly one and the one
-    // after a start); 0 for no limit. A run also stops after as many objects which
-    // could not be checked now; the next run tries them again.
-    SANITY_MAX_OBJECTS("eds.sanity.check.max.objects", "1000"),
+    // The most one sanity run reads, in percent of the ceiling above; 100 for
+    // no limit. The next run goes on with the oldest which is left.
+    SANITY_MAX_PERCENT("eds.sanity.check.max.percent", "100"),
+    // When the regular sanity check runs, see SanityFrequency.
+    SANITY_FREQUENCY("eds.sanity.check.frequency", "nightly"),
     // The name of the stone, which may be a technical one, for those who
     // look after several stones (STATUS.md). Told with the status only.
     STONE_NAME("eds.stone.name", ""),

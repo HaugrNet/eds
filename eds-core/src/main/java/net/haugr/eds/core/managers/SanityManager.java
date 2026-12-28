@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.managers;
 
+import jakarta.persistence.NoResultException;
 import jakarta.persistence.Query;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.Utilities;
@@ -28,6 +29,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.DueObject;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.SanityDao;
 import net.haugr.eds.core.model.Settings;
@@ -54,6 +56,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanityManager.class);
     private static final String STATUS = "status";
+    private static final int ALL_PERCENT = 100;
 
     public SanityManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new SanityDao(entityManager));
@@ -86,23 +89,41 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     /**
-     * Whether a run has checked as many Data Objects as allowed
-     * ({@code eds.sanity.check.max.objects}, 0 for no limit).
+     * The most a run reads: {@code eds.sanity.check.max.percent} of the
+     * storage capacity in force, counted as the capacity is, or no limit with
+     * 100 percent. If a full stone would not be checked within the age of the
+     * setting {@code eds.sanity.check.interval.days} with it, the log says so.
      *
-     * @param checked Checked so far
-     * @return True if the run must stop
+     * @return The limit in bytes
      */
-    public boolean reachedLimit(final long checked) {
-        final int max = settings.getSanityMaxObjects();
-        return (max > 0) && (checked >= max);
+    public long findRunLimit() {
+        final int percent = settings.getSanityMaxPercent();
+        final int days = settings.getSanityInterval();
+        final int runs = settings.getSanityFrequency().runsWithin(days);
+        if ((days > 0) && (((long) percent * runs) < ALL_PERCENT)) {
+            LOGGER.warn("A sanity run reads at most {} % of the storage capacity, and {} runs are made in {} days: a full stone is not checked within that time. "
+                    + "Raise eds.sanity.check.max.percent to at least {}, or let the check run more often.", percent, runs, days, Math.ceilDiv(ALL_PERCENT, runs));
+        }
+
+        return (percent >= ALL_PERCENT) ? Long.MAX_VALUE : ((StorageCeiling.ceiling(settings, dao) / ALL_PERCENT) * percent);
     }
 
     /**
-     * Removes expired Sessions and Invitations.
+     * Removes the Sessions which have expired. The time is the one of the
+     * stone (UTC), as the rows are written with, not the clock of the
+     * database session.
      */
-    public void clearExpired() {
-        clearExpireSessions();
-        clearExpiredInvitations();
+    public void clearExpiredSessions() {
+        final Query query = dao.createNamedQuery("session.removeExpired").setParameter("now", Utilities.newDate());
+        LOGGER.debug("expired {} sessions.", query.executeUpdate());
+    }
+
+    /**
+     * Removes the accounts whose invitation has expired.
+     */
+    public void clearExpiredInvitations() {
+        final Query query = dao.createNamedQuery("member.removeExpiredInvitations").setParameter("now", Utilities.newDate());
+        LOGGER.debug("removed {} expired invitations.", query.executeUpdate());
     }
 
     /**
@@ -117,26 +138,73 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     /**
-     * The next Data Objects which are due for a check, in the order of their
-     * ids, after the given one. A run goes on from the last id it tried, so an
-     * object which could not be resolved (and keeps its status) does not
-     * stop the ones behind it from being checked.
+     * How many Data Objects are due for a check.
      *
-     * @param maxResults Most ids to return
-     * @param afterId    Only the ids above this one
-     * @return The ids
+     * @param dueDate The date from {@link #findDueDate()}
+     * @return The number, 0 without a date
      */
-    public List<Long> findNextBatch(final int maxResults, final long afterId) {
-        final int days = settings.getSanityInterval();
-        final LocalDateTime date = Utilities.newDate().minusDays(days);
+    public long countDue(final LocalDateTime dueDate) {
+        return (dueDate != null) ? (Long) dao.createNamedQuery("data.countDueForSanityCheck")
+                .setParameter(STATUS, SanityStatus.OK)
+                .setParameter("date", dueDate)
+                .getSingleResult() : 0L;
+    }
 
+    /**
+     * The longest ago that a Data Object which is not marked as failed was
+     * checked.
+     *
+     * @return The date, or null if there is no such Data Object
+     */
+    public LocalDateTime findOldestCheck() {
+        return (LocalDateTime) dao.createNamedQuery("data.findOldestSanityCheck")
+                .setParameter(STATUS, SanityStatus.OK)
+                .getSingleResult();
+    }
+
+    /**
+     * A Data Object is due if it was last checked at this date or before it.
+     * A run asks once, when it begins: with a later date, what it has just
+     * checked could be due again.
+     *
+     * @return The date, or null if the checks are switched off
+     */
+    public LocalDateTime findDueDate() {
+        final int days = settings.getSanityInterval();
+
+        return (days > 0) ? Utilities.newDate().minusDays(days) : null;
+    }
+
+    /**
+     * The next Data Objects which are due for a check, the one whose check is
+     * the longest ago first, after the given one. A run goes on from the last
+     * one it passed, so an object which could not be resolved (and keeps its
+     * date) does not stop the ones behind it from being checked.
+     *
+     * @param dueDate    The date from {@link #findDueDate()}
+     * @param maxResults Most Data Objects to return
+     * @param after      Only the ones behind this one
+     * @return The Data Objects
+     */
+    public List<DueObject> findNextBatch(final LocalDateTime dueDate, final int maxResults, final DueObject after) {
         final Query query = dao.createNamedQuery("data.findIdsForSanityCheck")
                 .setParameter(STATUS, SanityStatus.OK)
-                .setParameter("date", date)
-                .setParameter("after", afterId)
+                .setParameter("date", dueDate)
+                .setParameter("lastChecked", after.checked())
+                .setParameter("lastId", after.id())
                 .setMaxResults(maxResults);
 
         return CommonDao.findList(query);
+    }
+
+    /**
+     * The outcome of the check of one Data Object.
+     *
+     * @param status The new Sanity status, BLOCKED if no verdict was stored
+     * @param length The stored length of the content, 0 if it is not known
+     * @param ended  Whether the check came to its end; also if the content is gone, or was changed or marked meanwhile
+     */
+    public record Outcome(SanityStatus status, long length, boolean ended) {
     }
 
     /**
@@ -153,14 +221,15 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      * algorithm. It is logged by the id only, never the stored text.</p>
      *
      * @param id Internal Id of the content
-     * @return The new Sanity status
+     * @return The outcome
      */
-    public SanityStatus processEntity(final Long id) {
-        SanityStatus status;
+    public Outcome processEntity(final Long id) {
+        Outcome outcome;
 
         try {
             final String stored = (String) dao.createNamedQuery("data.findChecksum").setParameter("id", id).getSingleResult();
-            status = verdict(id, stored);
+            final long length = Math.max(0L, new DataDao(dao.getEntityManager()).<Long>withConnection(connection -> EncryptedDataStore.length(connection, id)));
+            final SanityStatus status = verdict(id, stored, length);
             // The check date is set, so the record is not checked again for a
             // while. A result for content which changed meanwhile is not
             // stored, and a result of OK is not stored over a mark of FAILED
@@ -177,27 +246,30 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                 // Nothing is stored and the check date is not set: changed content is checked again later, and a row
                 // which was marked FAILED meanwhile keeps its mark (only OK rows are picked).
                 LOGGER.info("The Data Object with the internal Id {} was changed or marked FAILED while it was checked; its status is left as it is.", id);
-                status = SanityStatus.BLOCKED;
             }
+            outcome = new Outcome((updated == 0) ? SanityStatus.BLOCKED : status, length, true);
+        } catch (NoResultException e) {
+            LOGGER.debug("The Data Object with the internal Id {} was deleted before it was checked.", id, e);
+            outcome = new Outcome(SanityStatus.BLOCKED, 0, true);
         } catch (RuntimeException e) {
             // Another EDS instance may be processing the record, or the
             // database failed; the record is checked again later.
             LOGGER.error("The sanity check of the Data Object with the internal Id {} failed: {}", id, e.getMessage());
             LOGGER.debug("The failure of the sanity check of the Data Object with the internal Id {}.", id, e);
-            status = SanityStatus.BLOCKED;
+            outcome = new Outcome(SanityStatus.BLOCKED, 0, false);
         }
 
-        return status;
+        return outcome;
     }
 
-    private SanityStatus verdict(final Long id, final String stored) {
+    private SanityStatus verdict(final Long id, final String stored, final long length) {
         final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
         if (algorithm == null) {
             LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
             return SanityStatus.FAILED;
         }
         final int batchSize = settings.getStreamReadBatchSize();
-        final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, algorithm, batchSize));
+        final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, length, algorithm, batchSize));
         if (checksum == null) {
             LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data has a gap.", id);
             return SanityStatus.FAILED;
@@ -210,13 +282,12 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     /**
-     * The digest of the stored content, or null if the content has a gap. A failure to read from the database is thrown.
+     * The digest of the stored content of the given length, or null if the content has a gap. A failure to read from the database is thrown.
      */
-    static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
+    static String digest(final java.sql.Connection connection, final long id, final long length, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
         try {
             final java.security.MessageDigest digest = java.security.MessageDigest.getInstance(algorithm.getAlgorithm());
-            final long length = EncryptedDataStore.length(connection, id);
-            try (java.io.InputStream stream = EncryptedDataStore.open(connection, id, 0, Math.max(0, length), batchSize)) {
+            try (java.io.InputStream stream = EncryptedDataStore.open(connection, id, 0, length, batchSize)) {
                 final byte[] buffer = new byte[64 * 1024];
                 int read = stream.read(buffer);
                 while (read != -1) {
@@ -235,17 +306,6 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
             }
             return null;
         }
-    }
-
-    private void clearExpireSessions() {
-        // The time of the stone (UTC), as the rows are written with, not the clock of the database session.
-        final Query query = dao.createNamedQuery("session.removeExpired").setParameter("now", Utilities.newDate());
-        LOGGER.debug("expired {} sessions.", query.executeUpdate());
-    }
-
-    private void clearExpiredInvitations() {
-        final Query query = dao.createNamedQuery("member.removeExpiredInvitations").setParameter("now", Utilities.newDate());
-        LOGGER.debug("removed {} expired invitations.", query.executeUpdate());
     }
 
     private List<DataEntity> findRecords(final SanityRequest request) {

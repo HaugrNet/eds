@@ -127,9 +127,9 @@ abstract class OneAtATimeCases {
     @Test
     void testARequestWithALargeBodyWaitsAndIsServed() throws Exception {
         final String content = encode("x".repeat(1_000_000));
-        final String circleId = circle();
+        final String circleId = circle("large");
         final String body = "{\"circleId\": \"%s\", \"dataName\": \"waited\", \"mediaType\": \"text/plain\", \"data\": \"%s\"}".formatted(circleId, content);
-        final String session = session();
+        final String session = session("large");
         final String add = head("POST", "/data") + "Authorization: Bearer " + session + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + END_OF_HEAD;
 
         try (ExecutorService client = Executors.newVirtualThreadPerTaskExecutor();
@@ -151,6 +151,35 @@ abstract class OneAtATimeCases {
             final byte[] stored = given().header("Authorization", "Bearer " + session).when().get("/data/{dataId}/content", dataId).then().statusCode(200).extract().asByteArray();
             assertEquals(1_000_000, stored.length);
         }
+    }
+
+    /** Such an upload may come a moment early, too: it waits, and is stored as it was sent. */
+    @Test
+    void testAnUploadInTinyChunksWaitsAndIsStored() throws Exception {
+        final String body = "{\"circleId\": \"%s\", \"dataName\": \"tiny chunks\", \"mediaType\": \"text/plain\"}".formatted(circle("tiny"));
+        final String session = session("tiny");
+        final String dataId = given().header("Authorization", "Bearer " + session).contentType(ContentType.JSON).body(body)
+                .when().post("/data").then().statusCode(200).extract().path("dataId");
+        final String content = "0123456789".repeat(500);
+        final StringBuilder upload = new StringBuilder(head("PUT", "/data/" + dataId + "/content"))
+                .append("Authorization: Bearer ").append(session).append("\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked").append(END_OF_HEAD);
+        content.chars().forEach(digit -> upload.append("1\r\n").append((char) digit).append("\r\n"));
+        upload.append("0").append(END_OF_HEAD);
+
+        try (Socket socket = connected();
+             InputStream in = new BufferedInputStream(socket.getInputStream())) {
+            send(socket, version() + HeldRequests.HELD + "\r\n");
+            final HeldRequests.Held first = requests.next();
+            send(socket, upload.toString());
+            BodyTestSupport.waitFor(() -> first.received().get() > 0);
+            first.settle();
+            first.release();
+
+            served(in);
+            served(in);
+        }
+        assertEquals(content, given().header("Authorization", "Bearer " + session).when().get("/data/{dataId}/content", dataId)
+                .then().statusCode(200).extract().asString());
     }
 
     /**
@@ -256,28 +285,28 @@ abstract class OneAtATimeCases {
         return socket;
     }
 
-    private String member() {
-        return "waiting-" + root().getProtocol();
+    private String member(final String name) {
+        return "waiting-" + name + '-' + root().getProtocol();
     }
 
     /** A Circle with a Member of its own, for each of the two classes. */
-    private String circle() {
+    private String circle(final String name) {
         RestAssured.basePath = Constants.REST_API;
         MadeMembers.claimed("admin", ADMIN);
         final String memberId = posted("/members/createMember", "memberId", """
                 {"accountName": "admin", "credential": "%s", "newAccountName": "%s", "newCredential": "%s"}
-                """.formatted(ADMIN, member(), MadeMembers.madeWith(MEMBER)));
-        MadeMembers.choose(member(), MEMBER);
+                """.formatted(ADMIN, member(name), MadeMembers.madeWith(MEMBER)));
+        MadeMembers.choose(member(name), MEMBER);
 
         return posted("/circles/createCircle", "circleId", """
                 {"accountName": "admin", "credential": "%s", "circleName": "%s", "memberId": "%s"}
-                """.formatted(ADMIN, member(), memberId));
+                """.formatted(ADMIN, member(name), memberId));
     }
 
-    private String session() {
+    private String session(final String name) {
         return posted("/members/login", "session", """
                 {"accountName": "%s", "credential": "%s"}
-                """.formatted(member(), MEMBER));
+                """.formatted(member(name), MEMBER));
     }
 
     private static String posted(final String path, final String field, final String request) {

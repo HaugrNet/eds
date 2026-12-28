@@ -258,7 +258,8 @@ or an account recovery code in web storage: they are shown once.
 - **Busy stone**: when the stone answers SERVICE_BUSY (503 with its own return code; it has done
   nothing), Rune sends the request again, twice at most, for the requests of `busy.json` only: every
   read, the delete of a Data Object, the replacement of a thumbnail (once), a download token and the
-  JSON read of the trustees. The pause before the first repeat is 0.5 to 1.5 seconds, before the second
+  JSON read of the trustees. On the socket the same holds for `LIST` and `GET` (`repeatingFrame`), and for
+  no other frame. The pause before the first repeat is 0.5 to 1.5 seconds, before the second
   1 to 3 seconds (a random unit, so refused requests do not come back together): 4.5 seconds at the
   worst. A pause which the caller cancels (a paused download) ends with the reason of the cancel. Not
   repeated: every write which is not safe to send twice (add, rename, move, copy, create, invite,

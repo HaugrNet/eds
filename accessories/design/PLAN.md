@@ -2060,11 +2060,12 @@ stone would fail. The stone limits them instead of reading differently:
    The answer to a write is never refused, as the write is done and would be repeated; for `POST /settings`,
    which reads and writes, the service marks a request with changes.
 8. **Places of the answers with large content** (`LargeContent`, `StreamLimit.CONTENT`). An answer with more than
-   256 KiB of content as stored (a page of entries or one entry over REST, `POST /data/fetchData`) takes one before the content is loaded, and then none of
+   256 KiB of content as stored (a page of entries or one entry, over REST or the socket, `POST /data/fetchData`) takes one before the content is loaded, and then none of
    point 7. The managers measure first: the statement which reads the content reads none over 256 KiB, the manager
    tells the stored bytes to the `ContentGate` of the request, which takes the place or refuses (`SERVICE_BUSY`),
    and a second statement measures and reads it all anew. The gate is open where no
-   answer is written (tests, the jobs, and the socket, which has budgets of its own). There are as many places as fit
+   answer is written (tests, the jobs). On the socket each `LIST` and `GET` has a gate of its own (`FramePlace`), and its place is
+   given back when the answer is queued, as it counts as unsent from there on. There are as many places as fit
    into a third of the heap at 48 MiB each, or 4.7 times `eds.data.max.inline.size` if that is more, at least 2 and at most
    32, half of them (at least one) for a Member; worked out at each take, as the setting can change. The shares are those of point 2,
    with two rules more. A place whose content is still being loaded is never taken away, as nothing could free its memory. And
@@ -2217,10 +2218,10 @@ Connections are held for as short a time as the work allows:
   large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
   where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
-  large repeats that work. Concurrent listings over REST are bounded by the places of the answers with large content
+  large repeats that work. Concurrent listings, over REST and on the socket, are bounded by the places of the answers with large content
   (*Streaming*, 8): each may hold up to
   16 MiB of stored content, in several copies, roughly three to four times (the stored parts, the
-  decrypted content, its Base64 and the body written from it). Listings on the socket are not bounded by them.
+  decrypted content, its Base64 and the body written from it).
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2946,6 +2947,24 @@ take (more than 1100 characters, or a huge exponent), or has no known `type` is 
 the JSON object of a frame is ignored, as in a feature declaration and the settings of a Member; only a request body is refused for it. The
 Origin isn't checked: a cross-site page can't use a browser's connection without the token.
 
+**A large answer is sent in parts.** An answer to `LIST` or `GET` whose content is large (over 256 KiB as
+stored) takes a place of `StreamLimit.CONTENT` before the content is loaded, the same places as over REST
+(*Streaming*, 8; `FramePlace`, with the Member and the source of the connection). It gives it back when the
+answer is queued and counted. Such an answer is queued as the `SocketFrame` with its entries, not as a text:
+the texts of the contents are there already, so nothing is copied. When its turn comes, `SocketCodec` writes
+the JSON into a `PartWriter`, which sends 32 Ki characters at a time as the frames of **one** message
+(`SocketConnection.send(part, last)`), and waits for each until it is written. A page of 16 MiB costs 22.4 MB
+while it waits, where one text of it cost up to 151 MB while it was made (calculated). What must hold:
+- The whole page is **one** task of the thread which sends for the connection. As a task for each part, the
+  frame of another answer would come between two parts; the library refuses that, and the frame is lost.
+- A part never ends between the two halves of a character outside the basic plane: each part becomes UTF-8
+  by itself, and a half would become a question mark.
+- The end of the message is sent by `PartWriter.finish()` only, after the JSON is complete. If the connection
+  is closed meanwhile, the page only stops, so that the client gets the code of the close. After any other
+  failure the transport is shut, as nothing can be sent behind a message without an end.
+- A part is smaller than the 64 KiB at which the channel counts as full, so the pings go out between the parts,
+  and a slow reader who answers them gets his page however long it takes.
+
 **Connecting and AUTH.**
 1. The connection first waits for AUTH, in a place of `PreAuthSlots`: at most **256** at once, at
    most **8** of one source. When all are taken, a connection of a source which holds fewer takes
@@ -2987,8 +3006,8 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
 | `CHANGE` | `circleId`, `feature`, `entryId`, `content` and/or `name` | `DONE` |
 | `REMOVE` | `circleId`, `feature`, `entryId` | `DONE` (the entries removed, without content, the entry itself last) |
 | `CLOSE` | `circleId`, `feature`, `entryId`, `closed` | `DONE` |
-| `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content |
-| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` with the code 413 if the content of the page is more than a page may hold (16 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
+| `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content; `ERROR` with 503 as for `LIST` |
+| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` with the code 413 if the content of the page is more than a page may hold (16 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`), or with 503 if there is no place for a large answer (the connection stays) |
 | `COUNT` | `circleId`, `feature`, optionally `kind`, `after` | `COUNTED` with `count` |
 | `SIGNAL` | `circleId`, `feature`, `signal` (at most 32768 characters), optionally `to` (a Member ID) | none |
 
@@ -3043,7 +3062,9 @@ expired ones every minute.
 
 **Limits per connection.** What waits for a connection is bounded both ways: at most **4096 frames**
 each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters** to send (some
-pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
+pages of entries). A text which waits to be sent counts what it costs in memory: Java keeps two bytes for each
+character of a text if one of them is outside Latin-1, and then it counts two for each. An answer which is held as
+its entries counts its characters (`pageCharacters`), as its contents are Base64. A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
 and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
@@ -4353,7 +4374,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
+| Unsent frames, all sockets (`UnsentBudget`) | Counted in characters, two for each character of a text with one outside Latin-1. The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |

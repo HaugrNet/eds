@@ -327,7 +327,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#open
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#pageCharacters
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#read
-2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#sendText
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#show
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#shownElsewhere
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#shownRemotely

@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -65,7 +66,7 @@ final class SchemaUpgradeTest {
     /** The statements of the checks, a closed set of constants: nothing is built from a string. */
     private enum Sql {
         MARKER_OF_SETTING, SETTING_OF_SETTING, LAST_EDS_VERSION, VERSION_ROWS, SECOND_MARKER_COLUMNS, MARKER_COLUMNS,
-        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION
+        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION, INSERT_HALF
     }
 
     private static String sql(final Sql statement) {
@@ -79,6 +80,7 @@ final class SchemaUpgradeTest {
             case HALF_DONE_ROWS -> "SELECT COUNT(*) FROM eds_settings WHERE name = 'half.done'";
             case SCHEMA_VERSION -> "SELECT schema_version FROM eds_versions ORDER BY id DESC";
             case INSERT_SETTING -> "INSERT INTO eds_settings (name, setting) VALUES ('upgrade.marker', 'kept')";
+            case INSERT_HALF -> "INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')";
             case OLD_VERSION -> "UPDATE eds_versions SET schema_version = ?";
             case NEWER_VERSION -> "INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, '9.9.9')";
         };
@@ -178,6 +180,26 @@ final class SchemaUpgradeTest {
         assertEquals(Outcome.FAILED, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(throwing))).prepare());
 
         assertEquals(FIRST, version(database));
+    }
+
+    /** An error of the JVM in an upgrade undoes what it can, as any other failure, and comes out as it is. */
+    @Test
+    void testAnErrorInAnUpgradeLeavesTheVersionAndIsUndone() throws SQLException {
+        final DataSource database = StoreTestDatabases.h2("upgrade-error-" + UUID.randomUUID());
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+        final AssertionError error = new AssertionError("an error of the JVM");
+        final Migration failing = new Migration(FIRST, "2.1.0", "ends in an error", connection -> {
+            try (PreparedStatement half = connection.prepareStatement(sql(Sql.INSERT_HALF))) {
+                half.execute();
+            }
+            throw error;
+        });
+        final SchemaManager manager = new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(failing)));
+
+        assertSame(error, assertThrows(AssertionError.class, manager::prepare));
+
+        assertEquals(FIRST, version(database));
+        assertEquals(0, count(database, Sql.HALF_DONE_ROWS));
     }
 
     /** A database from a development build before 2.0 is not upgraded, and says so: it is made anew. */

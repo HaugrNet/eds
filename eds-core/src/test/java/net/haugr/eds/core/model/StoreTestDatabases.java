@@ -16,7 +16,9 @@
  */
 package net.haugr.eds.core.model;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -85,6 +87,19 @@ public final class StoreTestDatabases {
      * @throws SQLException if the database can't be prepared
      */
     public static void freshSchema(final DataSource dataSource) throws SQLException {
+        emptySchema(dataSource);
+        if (new SchemaManager(dataSource).prepare() != SchemaManager.Outcome.READY) {
+            throw new SQLException("The EDS schema could not be created.");
+        }
+    }
+
+    /**
+     * Drops the EDS schema and leaves an empty one.
+     *
+     * @param dataSource The test database
+     * @throws SQLException if the schema can't be dropped
+     */
+    public static void emptySchema(final DataSource dataSource) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
                 final String schema = (dataSource instanceof PGSimpleDataSource pg) && (pg.getCurrentSchema() != null) ? pg.getCurrentSchema() : "public";
@@ -104,8 +119,20 @@ public final class StoreTestDatabases {
                 }
             }
         }
-        if (new SchemaManager(dataSource).prepare() != SchemaManager.Outcome.READY) {
-            throw new SQLException("The EDS schema could not be created.");
+    }
+
+    /**
+     * The script which makes the EDS schema.
+     *
+     * @return The script
+     * @throws IOException if it can't be read
+     */
+    public static String schemaScript() throws IOException {
+        try (InputStream stream = StoreTestDatabases.class.getClassLoader().getResourceAsStream("META-INF/eds-schema.sql")) {
+            if (stream == null) {
+                throw new IOException("The schema script must be on the class path.");
+            }
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

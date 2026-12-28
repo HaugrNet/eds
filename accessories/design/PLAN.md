@@ -107,7 +107,7 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
 | `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
-| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `Turnstile` (the queue before the row of a Member or a Trustee), `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
+| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `Turnstile` (the queue before the row of a Member or a Trustee), `ConnectionSource`, `LocalTransaction`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
 | `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `LargeContent`, `ContentGate` (asked before large content is loaded), `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
@@ -3742,7 +3742,10 @@ what a database lacks: one transaction for all of it, with the row of each versi
 version again once it holds it. Of several stones which start at once, the first migrates
 and the others wait and find the new version. A failed upgrade is rolled back where the
 database can (PostgreSQL; H2 commits a change of the schema at once, so a step is written to
-be run again), and the stone stays down with the reason in its log. The database is never
+be run again), and the stone stays down with the reason in its log. The creation and an
+upgrade are transactions of their own (`LocalTransaction`): whatever ends them, an error of
+the JVM included, they are rolled back before auto-commit is switched on again, as JDBC
+commits an open transaction at that switch. The database is never
 taken back: the way back is the backup (`RUNNING.md`, *A New Version*).
 
 **The golden schema test.** `SchemaFingerprintTest` keeps the schema of the current version as

@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -31,7 +32,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -215,6 +218,16 @@ final class PostgresSchemaTest {
         return database;
     }
 
+    /** The test database with an empty schema of its own. */
+    private static DataSource empty(final String name) throws SQLException {
+        final String url = StoreTestDatabases.postgresqlUrl(name);
+        assumeTrue(url != null, "No PostgreSQL test database configured");
+        final DataSource database = StoreTestDatabases.postgresql(url);
+        StoreTestDatabases.emptySchema(database);
+
+        return database;
+    }
+
     /** A Circle, and its id. */
     private static long circle(final Connection connection) throws SQLException {
         execute(connection, Sql.INSERT_CIRCLE);
@@ -273,6 +286,70 @@ final class PostgresSchemaTest {
         // The first migrated, the others waited and found the new version: one row for it.
         assertEquals(2, id(database, Sql.COUNT_VERSIONS));
         assertEquals(FIRST + 1, id(database, Sql.LAST_SCHEMA_VERSION));
+    }
+
+    /**
+     * The schema is made as a whole or not at all, wherever its creation ends and whatever ends it: after each of
+     * its statements (the lock is the first) and in place of the commit. The next start makes it.
+     */
+    @Test
+    void testACreationWhichFailsLeavesNothing() throws Exception {
+        final DataSource database = empty("eds_schema_failed");
+        final int statements = 1 + SqlScript.split(StoreTestDatabases.schemaScript()).size();
+        assertEquals(37, statements);
+
+        for (int number = 1; number <= statements + 1; number++) {
+            for (final Throwable failure : List.of(new AssertionError("an error of the JVM"), new IllegalStateException("a bug in a driver"),
+                    new SQLException("the database failed"))) {
+                final WatchedDatabase watched = new WatchedDatabase(database);
+                if (number > statements) {
+                    watched.failingAtCommit(failure);
+                } else {
+                    watched.failingAfter(number, failure);
+                }
+                final SchemaManager manager = new SchemaManager(watched.dataSource());
+
+                if (failure instanceof SQLException) {
+                    assertEquals(Outcome.FAILED, manager.prepare());
+                } else {
+                    assertSame(failure, assertThrows(failure.getClass(), manager::prepare));
+                }
+                assertEquals(0, id(database, Sql.COUNT_TABLES), failure + " after the statement " + number);
+            }
+        }
+
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+        assertEquals(18, id(database, Sql.COUNT_TABLES));
+        assertEquals(1, id(database, Sql.COUNT_VERSIONS));
+    }
+
+    /** Three stones on an empty database, of which the first to get the lock fails halfway: the others make the schema, once. */
+    @Test
+    void testTheOthersMakeTheSchemaWhenTheFirstStoneFails() throws Exception {
+        final DataSource database = empty("eds_schema_first_fails");
+        final CountDownLatch halfway = new CountDownLatch(1);
+        final AssertionError error = new AssertionError("an error of the JVM");
+        final WatchedDatabase first = new WatchedDatabase(database).after(20, () -> {
+            halfway.countDown();
+            // The others wait for the lock meanwhile.
+            Thread.sleep(500);
+            throw error;
+        });
+
+        try (ExecutorService stones = Executors.newFixedThreadPool(3)) {
+            final Future<Outcome> failing = stones.submit(() -> new SchemaManager(first.dataSource()).prepare());
+            assertTrue(halfway.await(30, TimeUnit.SECONDS));
+            final List<Future<Outcome>> others = List.of(
+                    stones.submit(() -> new SchemaManager(database).prepare()),
+                    stones.submit(() -> new SchemaManager(database).prepare()));
+            for (final Future<Outcome> stone : others) {
+                assertEquals(Outcome.READY, stone.get(60, TimeUnit.SECONDS));
+            }
+            assertSame(error, assertThrows(ExecutionException.class, failing::get).getCause());
+        }
+
+        assertEquals(18, id(database, Sql.COUNT_TABLES));
+        assertEquals(1, id(database, Sql.COUNT_VERSIONS));
     }
 
     private static Outcome startAfter(final CyclicBarrier together, final DataSource database, final Migration migration) throws Exception {
@@ -346,12 +423,14 @@ final class PostgresSchemaTest {
         DELETE_ROOT, INSERT_KEY, COUNT_KEYS, KEY_ID, OBJECT_ID, INSERT_DATA_ONE, INSERT_DATA_TWO, INSERT_MEMBER, INSERT_MEMBER_AGAIN,
         INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
-        LAST_SCHEMA_VERSION, SET_VERSION, INSERT_MEMBER_LARGE_KEY, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO
+        LAST_SCHEMA_VERSION, SET_VERSION, INSERT_MEMBER_LARGE_KEY, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO,
+        COUNT_TABLES
     }
 
     private static String sql(final Sql statement) {
         return switch (statement) {
             case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c1', 'circle', 'circle', 'clrcle')";
+            case COUNT_TABLES -> "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()";
             case CHAMBER_OF -> "SELECT chamber FROM eds_circles WHERE id = ?";
             case INSERT_CIRCLE_CHAMBER -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, chamber) VALUES ('c4', 'chamber', 'chamber', 'chamber', 1)";
             case CHAMBER_CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c4'";

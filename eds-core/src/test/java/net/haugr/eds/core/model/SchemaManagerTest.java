@@ -18,6 +18,8 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -34,6 +36,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -216,6 +219,41 @@ final class SchemaManagerTest {
         execute(dataSource, Sql.CREATE_VERSIONS_VIEW);
 
         assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+    }
+
+    /** Whatever ends the creation, its transaction is undone before auto-commit is switched on, which would commit it. */
+    @Test
+    void testAFailedCreationIsUndoneBeforeAutoCommitIsSwitchedOn() {
+        for (final Throwable failure : List.of(new AssertionError("an error of the JVM"), new IllegalStateException("a bug in a driver"))) {
+            final WatchedDatabase watched = new WatchedDatabase(newDatabase()).failingAfter(5, failure);
+            final SchemaManager manager = new SchemaManager(watched.dataSource());
+
+            assertSame(failure, assertThrows(failure.getClass(), manager::prepare));
+            assertEquals(List.of(WatchedDatabase.BEGIN, WatchedDatabase.ROLLBACK, WatchedDatabase.END), watched.events());
+        }
+    }
+
+    /** A rollback which fails does not hide what ended the creation, and auto-commit stays off, as it would commit. */
+    @Test
+    void testARollbackWhichFailsKeepsTheFirstFailure() {
+        final IllegalStateException failure = new IllegalStateException("a bug in a driver");
+        final SQLException second = new SQLException("the rollback failed");
+        final WatchedDatabase watched = new WatchedDatabase(newDatabase()).failingAfter(5, failure).failingAtRollback(second);
+        final SchemaManager manager = new SchemaManager(watched.dataSource());
+
+        assertSame(failure, assertThrows(IllegalStateException.class, manager::prepare));
+        assertEquals(List.of(second), List.of(failure.getSuppressed()));
+        assertEquals(List.of(WatchedDatabase.BEGIN, WatchedDatabase.ROLLBACK), watched.events());
+    }
+
+    /** The creation fails, as another instance has made the schema meanwhile: that schema is used. */
+    @Test
+    void testASchemaMadeByAnotherInstanceMeanwhileIsUsed() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        final WatchedDatabase watched = new WatchedDatabase(dataSource).atBegin(() -> assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare()));
+
+        assertEquals(Outcome.READY, new SchemaManager(watched.dataSource()).prepare());
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
     }
 
     /**

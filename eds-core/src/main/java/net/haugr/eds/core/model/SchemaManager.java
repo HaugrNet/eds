@@ -41,7 +41,8 @@ import org.slf4j.LoggerFactory;
  * database of a version older than the first supported one, or newer than
  * this EDS knows, is refused: {@link Outcome#FAILED}, with the reason in the
  * log. EDS 2.0 has no upgrade yet, as it is the first release of its
- * schema.</p>
+ * schema. A creation or an upgrade which fails is undone, whatever ends it,
+ * as far as the database can ({@link LocalTransaction}).</p>
  *
  * <p>The database, user and password are a prerequisite, as creating them
  * requires administrative rights, which EDS should not have.</p>
@@ -242,16 +243,14 @@ public class SchemaManager {
         final List<String> statements = SqlScript.split(readSchema());
         final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
 
-        final boolean autoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
+        try (LocalTransaction transaction = LocalTransaction.begin(connection); Statement statement = connection.createStatement()) {
             if (postgresql) {
                 // Blocks while another instance holds the lock, i.e. while it
                 // creates the schema. The lock is released by the commit or
                 // rollback, or if the connection is lost.
                 statement.execute(SCHEMA_LOCK);
                 if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
-                    connection.commit();
+                    transaction.commit();
                     LOGGER.info("The EDS schema was created by another EDS instance.");
                     return;
                 }
@@ -261,10 +260,9 @@ public class SchemaManager {
             for (final String sql : statements) {
                 statement.execute(sql);
             }
-            connection.commit();
+            transaction.commit();
             LOGGER.info("The EDS schema was created.");
         } catch (SQLException e) {
-            connection.rollback();
             // Safety net: if another instance created the schema at the same
             // time, the creation fails here, but the schema is fine.
             if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
@@ -272,8 +270,6 @@ public class SchemaManager {
                 return;
             }
             throw e;
-        } finally {
-            connection.setAutoCommit(autoCommit);
         }
     }
 
@@ -372,9 +368,7 @@ public class SchemaManager {
      * not at all, where the database can undo a change of the schema.
      */
     private void migrate(final Connection connection) throws SQLException {
-        final boolean autoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
+        try (LocalTransaction transaction = LocalTransaction.begin(connection); Statement statement = connection.createStatement()) {
             if (POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
                 statement.execute(SCHEMA_LOCK);
             }
@@ -384,16 +378,12 @@ public class SchemaManager {
                 migration.step().run(connection);
                 recordVersion(connection, migration);
             }
-            connection.commit();
+            transaction.commit();
             LOGGER.info("The EDS schema has the version {}.", migrations.currentVersion());
         } catch (SQLException e) {
-            connection.rollback();
             throw new SQLException("The upgrade of the EDS schema failed, and is undone as far as the database can: " + e.getMessage(), e);
         } catch (RuntimeException e) {
-            connection.rollback();
             throw new SQLException("The upgrade of the EDS schema failed: " + e.getMessage(), e);
-        } finally {
-            connection.setAutoCommit(autoCommit);
         }
     }
 

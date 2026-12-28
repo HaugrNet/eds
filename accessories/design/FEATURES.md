@@ -111,17 +111,19 @@ mistyped rule is never silently no rule.
   Administrator opening an entry, which would give them the right to open what its author closed.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
-  up to 16 levels). That it is closed is noted by the stone, like author and time.
+  to its end, however long it is). That it is closed is noted by the stone, like author and time.
   **Entries which are about each other** in a cycle can only be from an older stone (see "Position"). The entry itself is not
   among those it is about, so one which is closed there is opened as any other, if its kind is declared and its `close` names
   the Member. An entry of a cycle leaves it when it is added again about another one (`keep: member`), or it is removed:
-  one removal takes 17 entries, the entry and 16 levels, so a longer cycle is broken by the first, and what is left is removed by a
-  further one. A cycle which nobody touches stays.
+  one removal takes the whole cycle, with all that is about its entries. A cycle which nobody touches stays.
   **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
-  while anything about it, as deep as the removal goes, is closed**, so a closed entry
-  does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
-  about the post (the removal then walks the same tree), under the lock of the Circle: a post with thousands of
-  comments is thousands of queries, which the 16 levels and the size of a Circle's entries bound. The removal of a feature from a Circle, and
+  while anything about it, directly or through others, is closed**, so a closed entry
+  does not go with its open parent; the check is before anything is removed. The removal takes everything about the entry,
+  to the last level, so none is left which is about an entry that is gone. What is about it is read once, level by level,
+  under the lock of the Circle: one query for each level (and for each 500 entries of it), not one for each entry. A
+  declaration allows 16 kinds in a chain. A chain of entries can be longer after a declaration was replaced: by the kinds of
+  the new one, and by the Members who add their own entry again about another one (`keep: member`). So it is limited by the
+  declarations of the Stone Administrator and the number of Members, and the levels have no bound of their own. The removal of a feature from a Circle, and
   what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
   entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
   its parent back until the kind is declared again.
@@ -189,7 +191,7 @@ mistyped rule is never silently no rule.
   unique with a cascading foreign key to the folder, `next_position` from 1; unique per
   Circle and feature); `eds_entries` (`metadata_id` unique, `circle_feature_id`, `kind`,
   `position`, `about_id`, `owner_tag`, `author`, `closed`, `changed`; unique `(circle_feature_id,
-  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, as deep as a declaration lets a chain go; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
+  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, to the end of the chain, however long that is; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
   data type row `('entry', 'Entry of a Feature')` is in the schema.
 - **What the stone notes** is the kind, the position, the entry it is about, whether it is
   closed, the time of the last change (null if never) and the author. The author and the
@@ -227,8 +229,8 @@ mistyped rule is never silently no rule.
   (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
   Base64 text which is given; Base64 makes that about 22.4 million characters. The stone chooses the entries of the page,
   measures their content and loads both with one statement (for content over 256 KiB with a second one, which does it all anew, once the answer has its place), so the page which is measured is the page which is loaded,
-  whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name and the content it
-  had at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
+  whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name, the content and the entry
+  it is about as they were at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
   the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
   stored; ask for fewer entries, or without the content."), over REST and on the socket alike, before any of its
   content is decrypted or encoded. The socket's own count of a page it was given, against what one connection may hold,
@@ -258,6 +260,9 @@ mistyped rule is never silently no rule.
   feature which was switched off or removed meanwhile is answered as one which isn't switched on); with no free write slot it deletes nothing and
   still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
+  **A declaration which changes to `member` or `member-about` removes nothing**: a Member who has several entries of the
+  kind by then (for `member-about`, about one entry) keeps them. A new one replaces only the newest, and the older ones stay until they
+  are removed: an automatic removal could take the replies of others along.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
   hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,
   change, move, copy or remove them, nor create anything in or move anything into the
@@ -351,7 +356,9 @@ ignored, the answer being a success.
 `/api/v1/socket` (`SocketEndpoint`, `SocketHub`, `SocketCodec`), beside the REST API, not
 below its path. Frames are JSON text frames, the schemas `SocketFrame` and `SocketFrameType`
 of the contract; a frame has at most 256 KiB, and a message sent as several frames at most
-256 Ki characters in all (an entry too large for a frame is written with the resource API). A client puts its own `ref` on a request and gets it back on the answer.
+256 Ki characters in all (an entry too large for a frame is written with the resource API). A message
+of the stone may come in several frames as well, and a large page always does; a browser and
+the usual libraries give the program the whole message. A client puts its own `ref` on a request and gets it back on the answer.
 The hub knows nothing of what a feature is for: every request is authenticated and checked by
 `FeatureBean`/`FeatureManager` as a request of the resource API, and what happened is passed
 on after the transaction committed.
@@ -362,7 +369,7 @@ on after the transaction committed.
 | `JOIN` a Circle (needs READ there); `unseen: true` joins without being shown | `JOINED` with `features` (with state) and `present` |
 | `LEAVE` | `LEFT` |
 | `ADD`, `CHANGE`, `REMOVE`, `CLOSE`, `GET` (a joined Circle, a feature, `kind`, `entryId`, `about`, `name`, `content`, `closed`) | `DONE` with the entries and the message |
-| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` with the code 413 when the content of the page is more than a page may hold (16 MiB as stored, refused before it is read; "The bytes of a page" above) or the page is too large for a connection (ask for fewer, or `bare`) |
+| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` with the code 413 when the content of the page is more than a page may hold (16 MiB as stored, refused before it is read; "The bytes of a page" above) or the page is too large for a connection (ask for fewer, or `bare`), or with 503 when too many large answers are under way: the connection stays open and joined, ask again shortly; `GET` of a large entry is answered so too |
 | `COUNT` (`kind`, `after`) | `COUNTED` |
 | `SIGNAL` (`signal`, optionally `to`) | none |
 
@@ -390,7 +397,7 @@ after AUTH"):
 | time to the first frame, which must be a valid AUTH | 5 seconds (a first frame which is not answered by then is closed with 1013) |
 | characters of one message, in one frame or in several, before AUTH and after | 64 Ki and 256 Ki; over it the connection is closed with 1009 "Message too big" |
 | characters waiting to be handled, before AUTH and after | 64 KiB and 4 MiB |
-| characters and frames waiting to be sent, for one connection | 32 MiB (less where the heap is small) and 4096 frames |
+| characters and frames waiting to be sent, for one connection | 32 Mi (less where the heap is small) and 4096 frames; a text with a character outside Latin-1 counts two for each of its characters, a large page its characters |
 | a connection over a limit | closed with 1013 "Too much is waiting" |
 | budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
 | frames of signals after AUTH, for each connection | 100 at once, 50 a second back; over it a signal is dropped silently, before its access is looked up |

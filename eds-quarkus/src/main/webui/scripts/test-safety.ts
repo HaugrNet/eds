@@ -10,7 +10,9 @@ import { sizedEventPicture } from '../src/event-icons.ts';
 import { checkChamberName, checkStoredName, MAX_NAME_LENGTH, MAX_STORED_NAME_LENGTH, nameFlaw, NameError, nameProblem, normalisedName, plainName, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { managesRoom, mayChangeStone, roleOf } from '../src/access-rules.ts';
-import { realPause, repeatable, repeatDelay, repeatingFetch, stoneBusy } from '../src/busy.ts';
+import { realPause, repeatable, repeatDelay, repeatingFetch, repeatingFrame, StoneBusy, stoneBusy } from '../src/busy.ts';
+import { SocketFrameType } from '../src/api/models/SocketFrameType.ts';
+import { socketChecks } from './socket-checks.ts';
 import busy from '../src/busy.json' with { type: 'json' };
 import messageTable from '../src/messages.json' with { type: 'json' };
 import { invitationFragment } from '../src/e2e/convention.ts';
@@ -687,6 +689,26 @@ const refusedByWrite = (): Response => busyBody(503);
   pauses.length = 0;
   const answered = await repeatingFetch(stone.fetch, noPause, () => 0.999)(`/api/v1/circles`, undefined);
   same('a read is sent again twice at most, the last busy answer is returned, and a plain call is a GET', [answered.status, stone.calls.length, pauses], [503, 3, [1499, 2998]]);
+}
+{
+  // The socket: a frame which only reads is sent again, any other is not, and only for a busy stone.
+  const sent = async (type: string, busyTimes: number, refusal: Error): Promise<[string, number, number[]]> => {
+    let times = 0;
+    pauses.length = 0;
+    const answer = await repeatingFrame(type, async () => { times++; if (times <= busyTimes) { throw refusal; } return 'answer'; }, noPause, () => 0)
+      .catch((error: Error) => error.message);
+    return [answer, times, [...pauses]];
+  };
+  const stoneBusyNow = new StoneBusy('busy');
+  same('a busy LIST and GET of the socket are sent again, with the pauses', [await sent('LIST', 2, stoneBusyNow), await sent('GET', 1, stoneBusyNow)], [['answer', 3, [500, 1000]], ['answer', 2, [500]]]);
+  same('a LIST is sent again twice at most, then its user gets the text', await sent('LIST', 3, stoneBusyNow), ['busy', 3, [500, 1000]]);
+  const again: string[] = [];
+  for (const type of Object.values(SocketFrameType)) {
+    if ((await sent(type, 1, stoneBusyNow))[1] > 1) { again.push(type); }
+  }
+  same('of all types of frames only a busy LIST and GET are sent again', again.sort(), ['GET', 'LIST']);
+  await socketChecks(same);
+  same('a LIST which is refused is not sent again', await sent('LIST', 1, new Error('refused')), ['refused', 1, []]);
 }
 {
   // The method of a Request object counts when the init has none; the init wins when it has one (as fetch does).

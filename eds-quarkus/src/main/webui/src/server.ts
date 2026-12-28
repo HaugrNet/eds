@@ -70,7 +70,7 @@ export function settingGroups(): SettingGroup[] {
       { key: 'eds.stream.transaction.timeout.seconds', label: t('Transfer timeout'), help: t('How long an upload or download may take.'), kind: 'number', unit: t('seconds') },
     ] },
     { title: t('Integrity checks'), settings: [
-      { key: 'eds.sanity.check.startup', label: t('Check at startup'), help: t('Checks the stored data when EDS starts.'), kind: 'switch' },
+      { key: 'eds.sanity.check.startup', label: t('Check after a start'), help: t('Also checks the stored data in the background after each start of EDS; the regular checks run by their frequency.'), kind: 'switch' },
       { key: 'eds.sanity.check.frequency', label: t('Check frequency'), help: t('How often the stored data is checked; nightly and the days of the week mean 02:00 UTC.'), kind: 'choice' },
       { key: 'eds.sanity.check.interval.days', label: t('Check interval'), help: t('How long until a file is checked again.'), kind: 'number', unit: t('days') },
       { key: 'eds.sanity.check.max.percent', label: t('Most per run'), help: t('The most one run reads, in percent of the storage capacity, 1 to 100; 100 for no limit.'), kind: 'number', unit: t('percent') },

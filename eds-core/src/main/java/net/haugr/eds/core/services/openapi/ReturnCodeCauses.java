@@ -80,6 +80,7 @@ final class ReturnCodeCauses {
                 + "the same moment, and the database refused one of them (nothing was changed); or a write finds that the writes and the downloads under way "
                 + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way; "
                 + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size); "
+                + "or (for a read with an answer over 48 KiB, or with over 256 KiB of content) the stone or the Member has as many of them under way as are allowed; "
                 + "or a copy or a move of content was cut off, as the stone stops (nothing was changed). "
                 + "The request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content, or the objects (the amount the stone counts for each), would exceed "

@@ -105,6 +105,8 @@ public final class StatusCollector {
     private long loadSequence = 0;
     private long inventorySequence = 0;
     private long loadInterval = 0;
+    // Whether the gathering of the load is switched off: what is counted meanwhile is of no sample.
+    private boolean loadPaused = false;
     private long inventoryInterval = 0;
     private long lastLoadNanos = 0;
     private long lastInventoryNanos = 0;
@@ -227,8 +229,10 @@ public final class StatusCollector {
 
     /**
      * True if a sample of the load is due. While the interval is 0, what was
-     * counted is dropped at each call, and so is an unfinished step when the
-     * interval changes: neither is of a step of the interval which comes next.
+     * counted is dropped at each call, and at the first one after it, and so is
+     * an unfinished step when the interval changes: neither is of a step of the
+     * interval which comes next. What was counted before the first call of all
+     * belongs to the first sample.
      *
      * @param nanos    The time, as of {@link System#nanoTime()}
      * @param interval The load interval in seconds; 0 for no gathering
@@ -236,9 +240,10 @@ public final class StatusCollector {
      */
     public boolean loadDue(final long nanos, final long interval) {
         synchronized (lock) {
-            if ((interval == 0) || ((loadInterval > 0) && (interval != loadInterval))) {
+            if ((interval == 0) || loadPaused || ((loadInterval > 0) && (interval != loadInterval))) {
                 takeCounts();
             }
+            loadPaused = interval == 0;
             if (interval == 0) {
                 // The share of the processors is that since the last sample, and never of a pause.
                 lastProcessorNanos = -1;
@@ -470,6 +475,7 @@ public final class StatusCollector {
             loadSequence = 0;
             inventorySequence = 0;
             loadInterval = 0;
+            loadPaused = false;
             inventoryInterval = 0;
             lastLoadNanos = 0;
             lastInventoryNanos = 0;

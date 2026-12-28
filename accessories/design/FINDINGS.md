@@ -255,7 +255,6 @@ Old, harmless points which the reviews of other changes came across (Low or Info
 - With `eds.auth.acts.need.passphrase` on, "Update" of a feature in Rune and `offer` of Tolk are refused, as both send a session only; the setting is off by default.
 - When the check of a client's access fails, the entry which was about to be sent to it is dropped without a sign to the client (`SocketHub`).
 - When a second replacement of the MasterKey is started with its two sources in the wrong order, the log still says that the replacement is done.
-- On H2, the database of the test stone, the pool logs a WARN "Closing 1 open connection(s) prior to commit" at many writes; not seen on PostgreSQL. The cause was not looked for.
 
 **Rune**
 - `accept.ts` shows raw text of the generated client; the same at a connection lost while joining.

@@ -189,7 +189,7 @@ public final class MasterKeyRotationJob {
     /** Why this stone does not seal with the next version: it is older than the one in use, or its key is not here; null if it does. */
     private Result refusal(final int next) {
         Result refused = null;
-        if (steps.run(manager -> manager.refusesOlder(next))) {
+        if (Boolean.TRUE.equals(steps.run(manager -> manager.refusesOlder(next)))) {
             refused = Result.LOST;
         } else if (!MasterKey.getInstance().isLoaded(next)) {
             LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its key (no EDS_MASTERKEY_NEXT_URL, "
@@ -209,7 +209,7 @@ public final class MasterKeyRotationJob {
             grace.accept(retireGraceMillis);
         }
         final int current = steps.run(MasterKeyRotationManager::currentVersion);
-        final Result sealed = steps.run(manager -> manager.refusesOlder(current)) ? Result.LOST : sealWith(current, false);
+        final Result sealed = Boolean.TRUE.equals(steps.run(manager -> manager.refusesOlder(current))) ? Result.LOST : sealWith(current, false);
         if (sealed != Result.DONE) {
             tellNotLoaded();
             return sealed;

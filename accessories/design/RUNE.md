@@ -459,9 +459,9 @@ and decide every text, time and date of Rune.
   administrator.
 - **Access**: nobody changes their own access, and the only administrator of a room keeps theirs: these rows show
   the access as text, with the reason as a hint. With two administrators each can change the other's. The
-  question about the last administrator is asked when the Stone Administrator removes them. The rule is the
-  clients' (Tolk has no command for it); the stone still accepts such a change, and the only administrator can
-  still leave, after the warning.
+  question about the last administrator is asked when the Stone Administrator removes them. The stone has
+  the rule for the last administrator too: it refuses to lower, remove or let go the only one (`SECURITY.md`, "A Circle keeps
+  an Administrator").
 - **The lists follow the stone**: the stone does not tell a member that they were added to a room, or that a room
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is

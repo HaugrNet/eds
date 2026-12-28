@@ -4029,7 +4029,7 @@ copied again and again can keep the rotation from re-encrypting it for a while).
 
 **The deletion of a Member** (`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its Circles,
 reads each Circle again and marks its rotation due, before anything changes, and checks under the locks that the
-Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and a Circle deleted
+Member isn't the last Trustee of a Circle (but with `leaveCircles` in the request of the Stone Administrator, below); a Member deleted meanwhile is answered as gone and a Circle deleted
 meanwhile is passed over. A Trustee added to a Circle while the deletion of its Member waits for another Circle
 goes with the Member, and its Circle isn't marked for a rotation (a known limit).
 

@@ -238,7 +238,9 @@ a large page; browsers and the usual libraries put them together.
    this too, and before its `DONE`. A long content, of more than 16384 characters as
    Base64, is left out of the announcement and read with `GET`; a removed entry comes
    without content. `FEATURE` with the `feature` tells that it was switched on, off or to
-   read-only in the Circle, or removed from it.
+   read-only in the Circle, or removed from it. It also comes in place of the `REMOVED` of each
+   entry when one request removes more than 200 entries, and when the entries of a Member
+   who left are removed: a client which holds entries of the feature lists them again.
 5. `SIGNAL` with a `feature` and a `signal`, a text of at most 32768 characters, is passed
    on to the others which joined the Circle, with the `memberId` and `accountName`;
    "is typing" is one. With `to`, the ID of a Member, it is passed on only to the

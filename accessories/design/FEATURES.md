@@ -81,17 +81,19 @@ mistyped rule is never silently no rule.
 - **An author who has left**: an entry whose author is no longer a Trustee of
   the Circle (removed from it, or the account deleted) may be **removed** by an Administrator of the Circle, whatever
   the rule of its kind names, as nobody else could and the entry (a position, a message) would stay for good. Only
-  the removal, and only for an author whom no Trustee's owner tag matches (the current or the retiring secret, read
-  under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
+  the removal, and only for an author who is no Trustee, decided on the **opened** author and not on the owner tag (the Trustees are read
+  under the lock of the Circle; an author which can't be opened has not left); a kind which nobody may remove stays so, a closed entry is opened first, and an
   author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
-  the entries back to them (the tag is derived from the Member's id).
+  the entries back to them (the tag is derived from the Member's id). An entry whose author can't be opened (a damaged row, counted
+  as a failed row) is removed by those whom the rule of its kind names (its author only while the owner tag is still
+  theirs), and it goes with the entry it is about, by a prune, or with the feature.
   **What goes by itself**: a kind which declares `leave: remove` (the shipped `position`
   and `track`) loses the entries of a Member who is no longer a Trustee in **the next rotation of the Circle Secret**,
   which every way of leaving sets due (the Member leaves, an Administrator removes them, the Stone Administrator deletes
   or the account is invalidated). It is the step `RotationManager.removeLeft`, the first step of the job (a sweep which has not gone through is repeated in the next round), in
   batches of 100 under a short lock of the Circle, with the Trustees read anew for each batch. It selects by the
   feature and kind of each Circle feature (a second feature with a kind of the same name and no `leave` is not touched),
-  also in a read-only or switched-off feature, and decides on the **opened** author: an author which opens with neither
+  also in a read-only or switched-off feature, takes closed entries too, and decides on the **opened** author: an author which opens with neither
   secret (a damaged row, counted as a failed row) is never taken for one who left. A step which fails is tried again
   in the next round, and while it has not gone through the rotation does not end, so its next due date is not set
   (the Circle is tried again in an hour, as for an object which failed its check); the sockets are told one
@@ -161,8 +163,8 @@ mistyped rule is never silently no rule.
   are locked first, then the rows of the Data Objects, then the stored bytes of the Circle are taken down by the sum
   of the parts (once, after the last group), then the rows are deleted: the order of the locks of PLAN.md. The
   request has the time of one transaction (60 s). A prune of more entries than one transaction can remove is refused as busy (503) and nothing is removed: every add
-  and every listing which would prune then answers busy again, until an Administrator removes the feature (which loads
-  no entries, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
+  and every listing which would prune then answers busy again, until an Administrator removes the feature (which reads
+  only the ids of its entries and loads none of them, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
   the request ends.
 - **An Administrator of a Circle** switches an offered feature in that Circle to `ON`,
   `READONLY` or `OFF`. Switching on for the first time creates the folder (a name that is
@@ -294,7 +296,7 @@ mistyped rule is never silently no rule.
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | a declaration would be replaced with a Session while `eds.auth.acts.need.passphrase` is on | `VERIFICATION_WARNING` (406), "It is only permitted to replace the declaration of a feature when authenticating with Passphrase." |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
-| a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
+| a name which the feature has already, unless it is the name of an entry which the new one displaces (`count`, `age`) | `IDENTIFICATION_WARNING` (404) |
 | a listing page with its content, whose content is over 16 MiB as stored; a page which is too large for a connection of the socket | `CONTENT_TOO_LARGE` (413), "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content." (the socket's own count: "The page is too large; ask for fewer entries, or without the content."); ask for fewer entries, or without the content |
 | a feature name or a declaration which is not valid, or one over 16384 characters | `VERIFICATION_WARNING` (406) |
 | in a chamber, content of an entry without the magic `EDSE` or under 70 bytes | `VERIFICATION_WARNING` (406) |
@@ -381,11 +383,13 @@ Announcements to the connections that joined the Circle, also to the one that as
 its answer as well and tells the two apart by the entry): `ADDED`, `CHANGED` (also for a
 close, an opening and a replaced entry) and `REMOVED` with the entry (feature, kind, ID,
 author, times; content for add and change when its Base64 is at most 16384 characters, never
-for a removed entry), `FEATURE` (a feature switched or removed, no entry), `FILES` (the files
+for a removed entry), `FEATURE` (a feature switched or removed, or many of its entries removed at once, no entry), `FILES` (the files
 of the Circle changed, with the `dataId`), `PRESENT` and `ABSENT`, `SIGNAL`, and `ROTATING`
 and `ROTATED` (the Circle Secret is being rotated or is done, `PLAN.md`, Crypto C6). They are
 fired by the bean when the transaction succeeds, so they are the same for a change through
-the socket and through the resource API, and a request that fails tells nothing.
+the socket and through the resource API, and a request that fails tells nothing. An add which displaces older
+entries tells their `REMOVED` before its `ADDED`. A request which removes more than 200 entries
+(`FeatureBean.MAX_REMOVED_TOLD`) tells one `FEATURE` in place of their `REMOVED`: the client reads the entries of the feature again.
 
 **Limits and ends of access** (reasons and details in `SECURITY.md`, "The socket before and
 after AUTH"):

@@ -15,7 +15,8 @@ import { forgetPresence, memberCame, memberWent, setPresent, showMe } from './pr
  *
  * Events, each with the frame as detail: `added`, `changed` and `removed`
  * (an entry of a feature of a joined room, whoever changed it, also this
- * connection), `feature` (a feature of a room was switched or removed), `signal`
+ * connection), `feature` (a feature of a room was switched or removed, or many
+ * of its entries were removed at once: they are listed again), `signal`
  * (a signal of another connection), `files` (the files of a joined room
  * changed), `left` (access to a room ended), `joined` (a room was joined, or
  * joined again; its features are known anew), and `state` (connected or

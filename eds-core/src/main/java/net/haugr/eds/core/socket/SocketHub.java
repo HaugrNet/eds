@@ -1437,9 +1437,24 @@ public class SocketHub {
         return (identity != null) && memberId.equals(identity.memberId());
     }
 
-    /** The answer to a request about entries; the others are told by the event of the change. */
-    private static void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
-        client.send(done(frame, circleId, response));
+    /**
+     * The answer to a write of entries; the others are told by the event of the change. The write is done, so it can't be refused
+     * any more: an answer which is more than the connection may hold has no long content, and no entries if that is not enough.
+     */
+    private void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
+        final SocketFrame done = done(frame, circleId, response);
+        if (!fitsAsText(done)) {
+            done.setEntries(done.getEntries().stream().map(EntryContent::withoutLong).toList());
+        }
+        if (!fitsAsText(done)) {
+            done.setEntries(null);
+        }
+        client.send(done);
+    }
+
+    /** Whether the connection may hold the frame as one text, which costs two for each character if one is outside Latin-1 ({@link #cost}). */
+    private boolean fitsAsText(final SocketFrame frame) {
+        return (2 * pageCharacters(frame.getEntries())) <= unsent.connectionLimit();
     }
 
     private static SocketFrame done(final SocketFrame frame, final String circleId, final EntryResponse response) {

@@ -503,6 +503,25 @@ final class SocketHubPageTest extends DatabaseSetup {
         assertShutAfter(new AssertionError("As a lack of memory, an Error ends the page."));
     }
 
+    /** The transport is shut before the library tells that the connection is closed: only then the Member is absent. */
+    @Test
+    void testAMemberWhosePageFailsIsToldAsAbsentOnceTheConnectionIsClosed() {
+        final Peer watcher = joined(MEMBER_3);
+        final Peer reader = joined(MEMBER_2);
+        reader.tell(frame("JOIN", "\"unseen\":false"));
+        assertEquals("JOINED", reader.next().getString("type"));
+        assertEquals("PRESENT", watcher.next().getString("type"));
+        reader.failure.set(new IOException("The transport broke."));
+        reader.tell(frame("LIST", "\"feature\":\"fast\""));
+        awaitTrue(() -> reader.events.contains("abort") && (hub.unsentHeld() == 0) && (StreamLimit.CONTENT.running() == 0));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+        assertTrue(watcher.frames.isEmpty());
+
+        hub.closed(reader.id);
+        final JsonObject gone = watcher.next();
+        assertEquals(List.of("ABSENT", MEMBER_2_ID), List.of(gone.getString("type"), gone.getString("memberId")));
+    }
+
     /** The transport is shut on a thread of its own: until it is, nothing may follow the page which was cut. */
     @Test
     void testNothingFollowsAPageWhichWasCutUntilTheTransportIsShut() {

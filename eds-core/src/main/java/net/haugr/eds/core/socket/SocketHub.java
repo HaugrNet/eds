@@ -769,7 +769,7 @@ public class SocketHub {
             }
             remoteSeats(message.stone(), seats);
         });
-        peers.on(Peers.HELLO, message -> say(PRESENCE_ALL, seats().toString()));
+        peers.on(Peers.HELLO, _ -> sayAll());
         peers.onGone(stone -> remoteSeats(stone, Map.of()));
         peers.onGap(this::lostTheOthers);
     }
@@ -819,10 +819,17 @@ public class SocketHub {
                 .add("c", circleId).add("m", memberId).add("a", (accountName != null) ? accountName : "").add("p", shown).build();
     }
 
-    /** The seats which the connections of this stone have, one for each Member and Circle. */
+    /** Says who is present here: under the lock, so nobody comes or goes between the look and its message, which would undo what is said of them. */
+    private void sayAll() {
+        synchronized (presenceLock) {
+            say(PRESENCE_ALL, seats().toString());
+        }
+    }
+
+    /** The seats which the connections of this stone have, one for each Member and Circle; called with the lock of the presence. */
     private JsonObject seats() {
         final Map<String, JsonObject> found = new TreeMap<>();
-        for (final Client client : clients.values()) {
+        for (final Client client : visible) {
             final FeatureManager.Identity identity = client.identity();
             if (identity != null) {
                 for (final String circleId : client.shown) {
@@ -2345,7 +2352,7 @@ public class SocketHub {
                 Arrays.fill(secret, (byte) 0);
             }
             circles.clear();
-            shown.clear();
+            // Where it is shown stays, until it is told that it went: a page which fails shuts the transport first.
             checked.clear();
             handler.shutdown();
             // The send under way is not interrupted: that would end the wait for the frame, and leave the frame in the

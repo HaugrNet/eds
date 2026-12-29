@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.function.Consumer;
+import net.haugr.eds.core.JsonFactories;
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
@@ -2097,7 +2099,7 @@ final class SocketHubTest extends DatabaseSetup {
                     inside.countDown();
                     try {
                         release.await(WAIT_SECONDS, TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 }
@@ -2127,6 +2129,71 @@ final class SocketHubTest extends DatabaseSetup {
         watcher.tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
         final JsonArray present = watcher.next("JOINED").getJsonArray("present");
         assertEquals(Set.of(MEMBER_1_ID, MEMBER_3_ID), Set.copyOf(present.getValuesAs(JsonString::getString)));
+    }
+
+    /** What this stone says of who is present here, in its order, gives another stone who is: also if it is asked while they come and go. */
+    @Test
+    void testAnotherStoneWhichAsksWhileAMemberComesBackHearsThatItIsPresent() throws InterruptedException {
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicReference<Consumer<Peers.Message>> asked = new AtomicReference<>();
+        final Set<String> heard = ConcurrentHashMap.newKeySet();
+        final Peers link = new Peers() {
+            @Override
+            public void on(final String type, final Consumer<Peers.Message> handler) {
+                if (Peers.HELLO.equals(type)) {
+                    asked.set(handler);
+                }
+            }
+
+            @Override
+            public boolean publish(final String type, final String body) {
+                hear(heard, type, body);
+                if (SocketHub.PRESENCE.equals(type) && body.contains(MEMBER_1_ID)) {
+                    inside.countDown();
+                    try {
+                        release.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return true;
+            }
+        };
+        replace(new SocketHub(features, 200, link));
+        final Peer first = joined(MEMBER_2);
+        final Peer second = authenticated(MEMBER_2);
+        final Peer holder = authenticated(MEMBER_1);
+        final String join = "{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}";
+        holder.tell(join);
+        assertTrue(inside.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        // The lock of the presence is held: the Member comes with a second connection, its first one goes, and the other stone asks.
+        second.tell(join);
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(300));
+        final Thread closing = Thread.startVirtualThread(() -> hub.closed(first.id()));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+        final Thread asking = Thread.startVirtualThread(() -> asked.get().accept(new Peers.Message("other", Peers.HELLO, "")));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+        release.countDown();
+        closing.join();
+        asking.join();
+        second.next("JOINED");
+        holder.next("JOINED");
+        assertEquals(Set.of(MEMBER_1_ID, MEMBER_2_ID), heard);
+    }
+
+    /** Who is present on a stone, for another one which hears what it says. */
+    private static void hear(final Set<String> members, final String type, final String body) {
+        final JsonObject said = JsonFactories.readObject(body.isEmpty() ? "{}" : body);
+        if (SocketHub.PRESENCE_ALL.equals(type)) {
+            members.clear();
+            said.getJsonArray("all").getValuesAs(JsonObject.class).forEach(seat -> members.add(seat.getString("m")));
+        } else if (SocketHub.PRESENCE.equals(type) && said.getBoolean("p")) {
+            members.add(said.getString("m"));
+        } else if (SocketHub.PRESENCE.equals(type)) {
+            members.remove(said.getString("m"));
+        }
     }
 
     @Test

@@ -45,7 +45,6 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
-import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.LargeContent;
@@ -142,7 +141,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     /** The page of the folder which was asked for, or null if what was found is no folder. */
-    private Page listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
+    private FetchDataResponse listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
         // It is not possible to directly compare a sub-object against a defined
         // value if the methods are all final - this is because it prevents the
         // Hibernate proxy, using ByteBuddy, to override the method. Hence, the
@@ -150,7 +149,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         // will help override the proxying.
         //   See: https://github.com/HaugrNet/eds/issues/45
         final DataTypeEntity folder = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        Page page = null;
+        FetchDataResponse response = null;
 
         if (Objects.equals(folder, root.getType())) {
             final int pageNumber = request.getPageNumber();
@@ -173,10 +172,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 found = dao.findVisibleMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
                 count = dao.countVisibleFolderContent(root.getId());
             }
-            page = new Page(prepareResponse(root.getExternalId(), found, count), found);
+            response = prepareResponse(root.getExternalId(), found, count);
         }
 
-        return page;
+        return response;
     }
 
     /**
@@ -259,10 +258,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * Answers a page of the folder, or the Data Object, with its content unless only its metadata is wanted. The request holds no
      * row, so another one may change it at any time: what is answered of a Data Object is read by one statement
      * ({@link DataDao#findWholeObject}), so its name, folder, media type, thumbnail, size and content were committed together. If
-     * the row was changed since it was looked up, what the request asks for is looked up again ({@link #meantNow}), which can be
+     * the row was changed since it was looked up, what the request asks for is looked up again ({@link #lookUpAgain}), which can be
      * another Data Object, or a folder, if it asks by name.
      *
-     * <p>What was read for a name is answered only if the name still means the same one afterwards: it may have
+     * <p>What was read for a name is answered only if the name still means the same one afterwards ({@link #isStillMeant}): it may have
      * been given to a second object, or have been taken from the folder, before the content or the page was read.</p>
      *
      * <p>The first look is for small content; more than that is announced to who gives the answer before it is loaded
@@ -288,14 +287,14 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             if (missing > 0) {
                 announce(missing);
                 maxStored = Math.max(missing, mostStored);
+            } else if (isStillMeant(request, look)) {
+                response = answer(look);
             } else {
-                metadata = meantNow(request, look);
+                metadata = lookUpAgain(request, look.read());
                 if (!isSame(look.read(), metadata)) {
                     // Another one has the name now: it is read as if it had been found at first, and has nothing of the place of the other one.
                     contentGate().giveBack();
                     maxStored = atFirst;
-                } else if (look.current()) {
-                    response = answer(look);
                 }
             }
         }
@@ -306,32 +305,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return response;
     }
 
-    /** A page of a folder: its answer, and the rows it was made of. */
-    private record Page(FetchDataResponse response, List<MetadataEntity> rows) {
-    }
-
-    /** What was read of a folder or Data Object: one of the page and the whole object is null. */
-    private record Look(MetadataEntity read, Page page, DataDao.WholeObject whole) {
-
-        /** Whether it was read of the row which was looked up; of a folder, only the name matters, which is looked up again. */
-        private boolean current() {
-            return (whole == null) || whole.current();
-        }
-
-        private List<EDSEntity> rows() {
-            final List<EDSEntity> rows = new ArrayList<>();
-            rows.add(read);
-            if (page != null) {
-                rows.addAll(page.rows());
-            } else {
-                rows.add(whole.folder());
-                rows.add(whole.thumbnail());
-                rows.add(whole.content());
-            }
-            rows.removeIf(Objects::isNull);
-
-            return rows;
-        }
+    /** What was read of a folder, its page, or of a Data Object: the other one is null. */
+    private record Look(MetadataEntity read, FetchDataResponse page, DataDao.WholeObject whole) {
     }
 
     private static boolean isSame(final MetadataEntity one, final MetadataEntity other) {
@@ -339,7 +314,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     private Look lookAt(final FetchDataRequest request, final MetadataEntity metadata, final long maxStored) {
-        final Page page = listIfFolder(request, metadata);
+        final FetchDataResponse page = listIfFolder(request, metadata);
 
         return new Look(metadata, page, (page == null) ? findWholeObject(metadata, maxStored) : null);
     }
@@ -363,14 +338,15 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
 
     /** The stored length of content which is wanted and within the limit, but was not read, as it is longer than was asked for; else 0. */
     private long lengthOfMissingContent(final Look look) {
-        final EncryptedDataStore.StoredHead stored = (look.whole() != null) ? look.whole().stored() : null;
-        final boolean missing = !metadataOnly && look.current() && (stored != null) && (look.whole().content() == null);
+        final DataDao.WholeObject whole = look.whole();
+        final EncryptedDataStore.StoredHead stored = (whole != null) ? whole.stored() : null;
+        final boolean missing = !metadataOnly && (stored != null) && whole.current() && (whole.content() == null);
 
         return (missing && (sizeOverTheLimit(stored) == NOT_OVER)) ? stored.storedLength() : 0;
     }
 
     private FetchDataResponse answer(final Look look) {
-        return (look.page() != null) ? look.page().response() : answer(look.read(), look.whole());
+        return (look.page() != null) ? look.page() : answer(look.read(), look.whole());
     }
 
     private FetchDataResponse answer(final MetadataEntity metadata, final DataDao.WholeObject whole) {
@@ -391,31 +367,38 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     /**
-     * What the request asks for, once it was read. By ID that is what was read, whatever it is called now; its row is read anew if
-     * it was changed since it was looked up. By name it is what has the name now, by the same rules as at first: it can be another
-     * one, or none. What was read is let go if it is not answered, as a later look must not be given any of it from memory.
+     * Whether what was read may be answered: the row of a Data Object is still the one which was looked up, and for a request by
+     * name, that still means the same one, by the same rules as at first.
+     *
+     * @throws EDSException If nothing has the name any more, or more than one
+     */
+    private boolean isStillMeant(final FetchDataRequest request, final Look look) {
+        final boolean current = (look.whole() == null) || look.whole().current();
+
+        return current && (!isByName(request) || isSame(look.read(), lookUp(request)));
+    }
+
+    /**
+     * Looks up again what the request asks for. By ID that is the same Data Object, whatever it is called now. By name it is what
+     * has the name now, by the same rules as at first: it can be another one, or none. All that was read before is forgotten then,
+     * as anything of it (an object of a page, the folder of an object) may be read again for what has the name now, and must not
+     * be given from memory, as it was.
      *
      * @param request The request
-     * @param look    What was read
-     * @return What the request asks for, as it is now; the one which was read if that has not changed
+     * @param read    What was read, and is not to be answered
+     * @return What the request asks for, as it is now
      * @throws EDSException If there is nothing any more, or the name matches more than one now
      */
-    private MetadataEntity meantNow(final FetchDataRequest request, final Look look) {
-        MetadataEntity meant = look.read();
+    private MetadataEntity lookUpAgain(final FetchDataRequest request, final MetadataEntity read) {
+        MetadataEntity found = read;
         if (isByName(request)) {
-            if (!look.current()) {
-                // Before the lookup, so it gives the row as it matched the name, and not as it was read before.
-                dao.detach(look.rows());
-            }
-            meant = lookUp(request);
-            if (look.current() && !isSame(look.read(), meant)) {
-                dao.detach(look.rows());
-            }
-        } else if (!look.current()) {
-            readAnew(meant);
+            dao.startAnew();
+            found = lookUp(request);
+        } else {
+            readAnew(read);
         }
 
-        return meant;
+        return found;
     }
 
     private MetadataEntity lookUp(final FetchDataRequest request) {

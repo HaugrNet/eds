@@ -420,7 +420,8 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 
 1. It is sent with a bound of 256 KiB of stored bytes. If there is more, the fetch takes a place for large content (6.5) and sends it again with the stored length of the inline limit.
 2. If what the request read before (folder, name, Name Key, media type) differs, it starts again: by id with the row read anew, by name with a new lookup of the name. An object which is gone is 404, "No information could be found for the given Id."
-3. After six tries: 503, "The Data Object was changed while it was read; try again."
+3. By name, the name is looked up once more after the look, by the same rules, before anything is answered: if it means another object or folder by now it starts again with that one; none is 404, more than one 406. A folder is listed the same way: its page is read, then its name is looked up again, also if the page is empty. By id a folder is listed whatever it is called.
+4. After six tries: 503, "The Data Object was changed while it was read; try again."
 
 The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 

@@ -98,6 +98,7 @@ final class SocketHubPageTest extends DatabaseSetup {
     private final AtomicInteger mostLoading = new AtomicInteger();
     private final AtomicReference<CountDownLatch> loadingGate = new AtomicReference<>(new CountDownLatch(0));
     private final AtomicBoolean small = new AtomicBoolean(false);
+    private final AtomicBoolean huge = new AtomicBoolean(false);
     private EntityManager shared = null;
     private FeatureBean features = null;
     private SocketHub hub = null;
@@ -153,9 +154,15 @@ final class SocketHubPageTest extends DatabaseSetup {
                 loading.decrementAndGet();
             }
             final EntryResponse response = new EntryResponse();
-            response.setEntries(made(count, small.get() ? "QUJD" : CONTENT));
+            response.setEntries(made(count, contentNow()));
             return response;
         }
+    }
+
+    private String contentNow() {
+        final String large = huge.get() ? CONTENT.repeat((int) (SocketHub.MAX_PENDING_SENT / CONTENT.length())) : CONTENT;
+
+        return small.get() ? "QUJD" : large;
     }
 
     private static List<Entry> made(final int count, final String content) {
@@ -265,6 +272,30 @@ final class SocketHubPageTest extends DatabaseSetup {
         } finally {
             all.forEach(StreamLimit.Place::release);
         }
+    }
+
+    /** Its content alone is as much as the connection may hold, so with its name it is more. */
+    @Test
+    void testAnEntryWhichIsMoreThanTheConnectionMayHoldIsRefusedAndTheConnectionStays() {
+        final Peer peer = joined(MEMBER_2);
+        final String entry = "\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\"";
+        huge.set(true);
+        peer.tell(frame("GET", entry + ",\"ref\":\"huge\""));
+        awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
+
+        assertEquals(List.of(), peer.events);
+        final JsonObject refused = peer.next();
+        assertEquals("ERROR", refused.getString("type"));
+        assertEquals("huge", refused.getString("ref"));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+        assertEquals("The entry is too large for this connection; read it with GET /circles/{circleId}/features/{feature}/entries/{entryId}.",
+                refused.getString("returnMessage"));
+        assertEquals(0, hub.unsentHeld());
+
+        huge.set(false);
+        peer.tell(frame("GET", entry + ",\"ref\":\"large\""));
+        assertEquals("large", peer.next().getString("ref"));
+        assertEquals(List.of(), peer.events);
     }
 
     // =========================================================================

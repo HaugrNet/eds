@@ -576,7 +576,7 @@ One WebSocket, `/api/v1/socket`, for live work with the features of Circles. Ope
 |---|---|
 | 406 | "The frame must be a JSON object." (also for a number of more than 1100 characters or a huge exponent) · "The frame has no known type." · "The field 'x' must be text." · "… must be true or false." · "… must be a whole number." · "… must be a valid ID." · "The field 'feature' must name a feature." · "The frame type X is sent by EDS, not by clients." · "A signal has at most 32768 characters." |
 | 405 | "Join the Circle first." · "The connection is already authenticated." (a second AUTH) |
-| 413 | "The page is too large; ask for fewer entries, or without the content." |
+| 413 | "The page is too large; ask for fewer entries, or without the content." · for one entry "The entry is too large for this connection; read it with GET /circles/{circleId}/features/{feature}/entries/{entryId}." |
 | 503 | "Too many changes of entries at once; try again shortly." |
 | as the operation | what the REST operation of the same name refuses |
 | 500 | an unexpected failure, with a reference |

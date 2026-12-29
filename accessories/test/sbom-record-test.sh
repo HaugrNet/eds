@@ -235,6 +235,18 @@ mkreport "${tmp}/report.json"
 check "no findings" "no findings" "$(sbomCounts "${tmp}/report.json")"
 
 # ------------------------------------------------------------------------------
+echo "sbomSevereList: with and without the program column"
+mkreport "${tmp}/report.json" Critical:aaa High:bbbbbb
+check "with column: two findings" 2 "$(sbomSevereList "${tmp}/report.json" all | grep -c .)"
+mkdir -p "${tmp}/nocolumn"
+for tool in jq cat; do
+    ln -sf "$(command -v "${tool}")" "${tmp}/nocolumn/${tool}"
+done
+check "column is not found on the PATH of the next cases" "" "$(PATH="${tmp}/nocolumn"; command -v column)"
+check "without column: the same two findings" "$(sbomSevereList "${tmp}/report.json" all | tr -s ' ')" \
+    "$( (PATH="${tmp}/nocolumn"; sbomSevereList "${tmp}/report.json" all) | tr '\t' ' ')"
+
+# ------------------------------------------------------------------------------
 echo "sbomScan (the function of eds.sh)"
 scriptDir="${tmp}"
 targetDir="${tmp}/target"

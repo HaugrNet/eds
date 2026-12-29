@@ -172,7 +172,13 @@ function sbomReportOk() {
 function sbomSevereList() {
     sbomSevere "${1}" "${2}" | jq -r -s 'map("\(.vulnerability.severity)\t\(.vulnerability.id)\t\(.artifact.name) \(.artifact.version)\t\(
             if (.vulnerability.fix.versions | length) > 0 then "fixed in " + (.vulnerability.fix.versions | join(", ")) else "no fix" end)")
-        | unique | .[]' | column -t -s $'\t'
+        | unique | .[]' | {
+        if command -v column >/dev/null 2>&1; then
+            column -t -s $'\t'
+        else
+            cat
+        fi
+    }
 }
 
 # The version line of a tool, or "not available"

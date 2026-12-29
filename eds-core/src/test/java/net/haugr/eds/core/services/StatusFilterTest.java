@@ -17,6 +17,7 @@
 package net.haugr.eds.core.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
@@ -26,6 +27,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.source.RequestEnd;
@@ -80,7 +83,20 @@ final class StatusFilterTest {
     void testAnAnswerWithoutAStartTakesNoTime() {
         properties.clear();
         filter.filter(request, response(200, null));
-        assertCounted(1, 0, 1000);
+        assertEquals(0.0, StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues().get("requestMillisMax"));
+    }
+
+    @Test
+    void testTheTimeOfADownloadIsThatUntilItsSendingBegan() {
+        final long before = System.nanoTime();
+        properties.put("eds.status.started", before - TimeUnit.SECONDS.toNanos(5));
+        filter.filter(request, response(200, CONTENT));
+        final double atMost = 5000 + ((System.nanoTime() - before) / 1_000_000.0);
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+        ends.getFirst().run();
+
+        final double millis = StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues().get("requestMillisMax");
+        assertTrue((millis >= 5000) && (millis <= atMost), millis + " of at most " + atMost);
     }
 
     @Test

@@ -180,27 +180,27 @@ final class EdsSlowReaderTest {
         slowDownload(session);
         assertEquals(Map.of(OK, 1), answers());
         assertEquals(1, StreamLimit.SHARED.running());
-        assertEquals(0.0, countedSince(before, "requests"));
+        assertEquals(0, countedSince(before, "requests"));
 
-        // Its client leaves: it is counted, once, with the time it took and the bytes its headers told.
+        // Its client leaves: it is counted, once, with the bytes its headers told.
         downloads.forEach(Download::cancel);
         assertTrue(noPlacesTaken(), STILL_TAKEN + StreamLimit.SHARED.running());
         assertTrue(await(() -> countedSince(before, "requests") > 0, 30), "The download was not counted.");
-        assertEquals(1.0, countedSince(before, "requests"));
+        assertEquals(1, countedSince(before, "requests"));
         assertEquals(CONTENT_SIZE, countedSince(before, "bytesOut"));
 
         // And one which is read to its end.
         given().header("Authorization", "Bearer " + session).when().get(CONTENT, dataId).then().statusCode(200);
         assertTrue(await(() -> countedSince(before, "requests") > 1, 30), "The second download was not counted.");
-        assertEquals(2.0, countedSince(before, "requests"));
-        assertEquals(0.0, countedSince(before, "failed"));
+        assertEquals(2, countedSince(before, "requests"));
+        assertEquals(0, countedSince(before, "failed"));
     }
 
     /** What the samples after the given one add up to: the scheduler of the stone takes samples too. */
-    private static double countedSince(final long sequence, final String name) {
+    private static long countedSince(final long sequence, final String name) {
         StatusCollector.getInstance().sampleLoad(System.nanoTime());
 
-        return StatusCollector.getInstance().load(sequence).getSamples().stream().mapToDouble(sample -> sample.getValues().get(name)).sum();
+        return StatusCollector.getInstance().load(sequence).getSamples().stream().mapToLong(sample -> Math.round(sample.getValues().get(name))).sum();
     }
 
     @Test

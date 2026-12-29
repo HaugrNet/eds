@@ -70,7 +70,8 @@ Once a second the stone looks whether a sample is due. Counting must cost next t
 for a sample.
 
 - Every request of the REST API is counted when its answer is made, just before it is written; a download, whose answer is made while it is sent,
-  when it has ended, sent or left by its client. Counted are its time until then, the bytes the headers tell in both directions (a body without a length counts 0), and
+  when it has ended, sent or left by its client, and once, also if it is refused before its first byte. Counted are its time until the answer is made (of a
+  download until the sending begins, as the rest is up to the client), the bytes the headers tell in both directions (a body without a length counts 0), and
   whether it failed. Failed is an HTTP status from 400, or a return code which is not a success, since the JSON operations
   answer 200. `GET /openapi.json` counts when it begins, with its bytes and no time.
 - A sample takes all counts at once and starts them anew, so a request is in exactly one. `requestMillis` is 0 without a request.

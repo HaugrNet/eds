@@ -685,7 +685,7 @@ public class SocketHub {
      */
     private void sendChecked(final Client client, final String circleId, final String json, final long cost) {
         client.held.incrementAndGet();
-        client.run(() -> {
+        client.heldTexts.add(() -> {
             try {
                 if (stale(client, circleId)) {
                     check(client);
@@ -699,6 +699,20 @@ public class SocketHub {
                 client.held.decrementAndGet();
             }
         });
+        client.run(() -> sendHeld(client, 1));
+    }
+
+    /**
+     * Sends the first of what is held for a connection, on the thread which handles its frames. The answer to a write sends all
+     * of it early, so the task which was queued for a text may find nothing left.
+     */
+    private static void sendHeld(final Client client, final int most) {
+        for (int sent = 0; sent < most; sent++) {
+            final Runnable next = client.heldTexts.poll();
+            if (next != null) {
+                next.run();
+            }
+        }
     }
 
     // =========================================================================
@@ -1452,6 +1466,8 @@ public class SocketHub {
             done.setEntries(null);
             text = SocketCodec.write(done);
         }
+        // What the write announced comes first, also if it waits for a check of the access.
+        sendHeld(client, client.held.get());
         client.sendText(text, cost(text), false);
     }
 
@@ -1972,6 +1988,8 @@ public class SocketHub {
         private final AtomicLong access = new AtomicLong(0);
         /** What is told to the connection behind a check of its access, not yet sent. */
         private final AtomicInteger held = new AtomicInteger(0);
+        /** The announcements which wait for a check of the access, in their order: each is sent, or dropped, by the thread which handles the frames. */
+        private final Queue<Runnable> heldTexts = new ConcurrentLinkedQueue<>();
         /** Whether the connection still waits for its AUTH. */
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         /** A whole message of the connection has arrived: the stone owes it an answer. */

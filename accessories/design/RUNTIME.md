@@ -641,7 +641,7 @@ The frames for entries are the REST operations of the same name, with the same r
 
 An entry has `entryId`, `circleId`, `feature`, `kind`, `position`, `about`, `name`, `memberId`, `accountName`, `added`, `changed`, `closed`, `content`; what is empty is left out. `ADDED` and `CHANGED` leave out a content of more than 16,384 characters of Base64, which the client reads with `GET`; `REMOVED` always does.
 
-**Announcements** (the rows from `ADDED` to `FILES`, and the last two) go to every connection which joined the Circle, on every stone, after the commit, whoever made the change and over whichever interface. The connection which asked gets them too, before its `DONE`. A request which fails announces nothing.
+**Announcements** (the rows from `ADDED` to `FILES`, and the last two) go to every connection which joined the Circle, on every stone, after the commit, whoever made the change and over whichever interface. The connection which asked gets them too, before its `DONE`: if they wait for a check of its access, the check is made and they are sent first. A request which fails announces nothing.
 
 - A move of a file to another Circle tells the old Circle the old id and the new one the new id. A copy tells only the Circle it was made in.
 - If one request removed more than 200 entries, one `FEATURE` takes the place of all `REMOVED`, ahead of the request's other frames.

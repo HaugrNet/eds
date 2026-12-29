@@ -2004,6 +2004,36 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testAWriterHearsOfItsChangesBeforeItsAnswersAlsoIfTheAccessIsToBeChecked() {
+        final ManualWork work = manualWork();
+        final Peer writer = joinedBy(work, MEMBER_2);
+        listening.set(hub);
+
+        // Two frames wait to be handled as the access to the Circle changes, so what they announce is held for a check behind them.
+        writer.tell(frame("ADD", "\"ref\":\"a\",\"feature\":\"board\",\"kind\":\"note\",\"content\":\"" + b64("first") + "\""));
+        writer.tell(frame("ADD", "\"ref\":\"b\",\"feature\":\"board\",\"kind\":\"note\",\"content\":\"" + b64("second") + "\""));
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        work.drain();
+
+        final String first = writer.next(null).getJsonObject("entry").getString("entryId");
+        final JsonObject firstDone = writer.next(null);
+        assertEquals("a", firstDone.getString("ref"));
+        assertEquals(first, firstDone.getJsonArray("entries").getJsonObject(0).getString("entryId"));
+        assertEquals("ADDED", writer.next(null).getString("type"));
+        assertEquals("b", writer.next(null).getString("ref"));
+
+        // A removal with what is about it: each is told, then it is done.
+        writer.tell(frame("ADD", "\"feature\":\"board\",\"kind\":\"reply\",\"about\":\"" + first + "\",\"content\":\"" + b64("reply") + "\""));
+        work.drain();
+        assertEquals(List.of("ADDED", "DONE"), List.of(writer.next(null).getString("type"), writer.next(null).getString("type")));
+        writer.tell(frame("REMOVE", "\"feature\":\"board\",\"entryId\":\"" + first + "\""));
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        work.drain();
+        assertEquals(List.of("REMOVED", "REMOVED", "DONE"),
+                List.of(writer.next(null).getString("type"), writer.next(null).getString("type"), writer.next(null).getString("type")));
+    }
+
+    @Test
     void testAChangeOfOneCircleChecksOnlyItsConnections() throws InterruptedException {
         final AtomicReference<byte[]> outside = new AtomicReference<>();
         final CountDownLatch insideChecked = new CountDownLatch(1);

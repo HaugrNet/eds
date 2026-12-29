@@ -1114,7 +1114,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Removes the entries with all that is about them, directly or through others, in a few statements for each
-     * level. Each entry is told as removed once, and before the entry it is about.
+     * level. Each entry is told as removed once, and before the entry it is about, but for an old cycle.
      *
      * @return The entries which were removed, without their content
      */

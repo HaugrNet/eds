@@ -26,6 +26,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
@@ -393,6 +394,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         MetadataEntity found = read;
         if (isByName(request)) {
             dao.startAnew();
+            // The rows of the access too: one is read anew if the content has a new Circle Secret by now, which one that is forgotten can't be.
+            trustees = dao.findTrusteesByMember(member, TrustLevel.getLevels(Permission.FETCH_DATA.getTrustLevel()));
             found = lookUp(request);
         } else {
             readAnew(read);

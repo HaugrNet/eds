@@ -2017,7 +2017,8 @@ final class SocketHubTest extends DatabaseSetup {
         readable.add(CIRCLE_1_ID);
         final ManualWork work = checking(() -> { }, () -> Set.copyOf(readable));
         final Peer reader = joinedBy(work, MEMBER_3);
-        assertEquals(0, hub.unsentHeld());
+        // The answer to the JOIN counts until its sending has ended, which is a moment after it came.
+        awaitNothingUnsent();
 
         // Two wait for a check, and are sent once it is made.
         hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
@@ -2066,6 +2067,7 @@ final class SocketHubTest extends DatabaseSetup {
     void testTooMuchWhichWaitsForACheckClosesTheConnection() throws InterruptedException {
         final ManualWork work = manualWork();
         final Peer reader = joinedBy(work, MEMBER_3);
+        awaitNothingUnsent();
         hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
         for (int i = 0; i < SocketHub.MAX_PENDING_FRAMES; i++) {
             hub.dataChanged(new DataChange(CIRCLE_1_ID, "id"));

@@ -37,6 +37,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -211,6 +212,11 @@ public class SocketHub {
     private final Set<Client> closing = ConcurrentHashMap.newKeySet();
     /** Guards who is shown in which Circle, so that coming and going are told once and in order. */
     private final Object presenceLock = new Object();
+    /**
+     * The connections which are shown in a Circle, guarded by {@link #presenceLock}. One which is closed is in it until it is told
+     * that it went, so of two which close at the same moment, only the last is the last of its Member.
+     */
+    private final Set<Client> visible = new HashSet<>();
     private final ScheduledExecutorService timer;
     private final ExecutorService checker;
     private final AtomicBoolean checkPending = new AtomicBoolean(false);
@@ -683,12 +689,18 @@ public class SocketHub {
     /**
      * Sends behind a check of the access, in the order of the connection's
      * frames. If the check fails (the database can't be read), what was to
-     * be sent is dropped, and the next announcement checks again.
+     * be sent is dropped, and the next announcement checks again. It counts
+     * as waiting to be sent from now on, whatever the check says.
      */
     private void sendChecked(final Client client, final String circleId, final String json, final long cost) {
-        client.held.incrementAndGet();
-        client.heldTexts.add(new Held(circleId, json, cost));
-        client.run(() -> sendHeld(client, 1));
+        final Client.Counted frame = client.count(cost, false, () -> client.transmit(json));
+        if (frame != null) {
+            client.held.incrementAndGet();
+            client.heldTexts.add(new Held(circleId, frame));
+            if (!client.run(() -> sendHeld(client, 1))) {
+                client.discardHeld();
+            }
+        }
     }
 
     /**
@@ -701,6 +713,7 @@ public class SocketHub {
         for (int sent = 0; sent < most; sent++) {
             final Held next = client.heldTexts.poll();
             if (next != null) {
+                boolean allowed = false;
                 try {
                     // One look after each check, which holds for the sending too: a change behind it comes too late for this one,
                     // as for an announcement which is sent at once. If the access changed during the check, it is checked again.
@@ -709,18 +722,21 @@ public class SocketHub {
                         checked = check(client);
                         stale = stale(client, next.circleId());
                     }
-                    if (!stale && client.circles.contains(next.circleId())) {
-                        client.sendText(next.json(), next.cost(), false);
-                    }
+                    allowed = !stale && client.circles.contains(next.circleId());
                 } finally {
+                    if (allowed) {
+                        client.queue(next.frame());
+                    } else {
+                        next.frame().discard();
+                    }
                     client.held.decrementAndGet();
                 }
             }
         }
     }
 
-    /** An announcement of a Circle which waits for a check of the access. */
-    private record Held(String circleId, String json, long cost) {
+    /** An announcement of a Circle which waits for a check of the access, and counts as waiting to be sent. */
+    private record Held(String circleId, Client.Counted frame) {
     }
 
     // =========================================================================
@@ -1404,6 +1420,11 @@ public class SocketHub {
             if (shown ? !client.shown.add(circleId) : !client.shown.remove(circleId)) {
                 return;
             }
+            if (client.shown.isEmpty()) {
+                visible.remove(client);
+            } else {
+                visible.add(client);
+            }
             if (!shownElsewhere(identity.memberId(), circleId, client)) {
                 // The first shown connection of the Member here, or their last: the other stones are told;
                 // the connections here are, if no other stone has the Member shown.
@@ -1426,7 +1447,7 @@ public class SocketHub {
     }
 
     private boolean shownElsewhere(final String memberId, final String circleId, final Client except) {
-        for (final Client other : clients.values()) {
+        for (final Client other : visible) {
             if (!other.equals(except) && other.shown.contains(circleId) && isOf(other, memberId)) {
                 return true;
             }
@@ -1437,7 +1458,7 @@ public class SocketHub {
     /** The Members who are present in a Circle, by their IDs, in order. */
     private List<String> present(final String circleId) {
         final Set<String> members = new TreeSet<>();
-        for (final Client client : clients.values()) {
+        for (final Client client : visible) {
             final FeatureManager.Identity identity = client.identity();
             if ((identity != null) && client.shown.contains(circleId)) {
                 members.add(identity.memberId());
@@ -2074,8 +2095,8 @@ public class SocketHub {
             }
         }
 
-        private void run(final Runnable task) {
-            execute(handler, task);
+        private boolean run(final Runnable task) {
+            return execute(handler, task);
         }
 
         private void send(final SocketFrame frame) {
@@ -2101,23 +2122,38 @@ public class SocketHub {
             enqueue(cost, forced, () -> transmit(text));
         }
 
-        /**
-         * Queues a frame. The frame of an authenticated connection is counted against its Member and the stone
-         * before it is queued, and given back once, by the {@link Counted} which carries it.
-         */
         private void enqueue(final long length, final boolean forced, final Runnable task) {
+            final Counted frame = count(length, forced, task);
+            if (frame != null) {
+                queue(frame);
+            }
+        }
+
+        /**
+         * Counts a frame as waiting to be sent. The frame of an authenticated connection is counted against its Member and the
+         * stone too. It is given back once, by the {@link Counted} which carries it: the caller queues it, or discards it.
+         *
+         * @return The frame, or null if a limit is passed, and the connection is closed for it
+         */
+        private Counted count(final long length, final boolean forced, final Runnable task) {
             final FeatureManager.Identity who = identity();
             final String memberId = (who == null) ? null : who.memberId();
+            Counted frame = null;
             if (!sent.add(length, hub.unsent.connectionLimit())) {
                 overflow();
             } else if (!charge(memberId, length, forced)) {
                 sent.remove(length);
                 overflow();
             } else {
-                final Counted frame = new Counted(length, memberId, task);
-                if (!execute(sender, frame)) {
-                    frame.discard();
-                }
+                frame = new Counted(length, memberId, task);
+            }
+
+            return frame;
+        }
+
+        private void queue(final Counted frame) {
+            if (!execute(sender, frame)) {
+                frame.discard();
             }
         }
 
@@ -2134,11 +2170,22 @@ public class SocketHub {
             return sent.characters.get();
         }
 
-        /** The frames which have not started are discarded, and given back. */
+        /** The frames which have not started, and those which wait for a check, are discarded, and given back. */
         private void discardUnsent() {
             final List<Runnable> pending = new ArrayList<>();
             queue.drainTo(pending);
             pending.forEach(Client::discard);
+            discardHeld();
+        }
+
+        /** Whoever takes an announcement out of the queue discards it, or has it sent, so each is given back once. */
+        private void discardHeld() {
+            Held next = heldTexts.poll();
+            while (next != null) {
+                next.frame().discard();
+                held.decrementAndGet();
+                next = heldTexts.poll();
+            }
         }
 
         private static void discard(final Runnable task) {

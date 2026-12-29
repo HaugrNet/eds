@@ -2118,6 +2118,25 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testOfWhatIsPrunedTogetherEachIsToldBeforeTheEntryItIsAbout() {
+        final List<FeatureEvent> events = new ArrayList<>();
+        final FeatureBean features = new FeatureBean(entityManager, settings, events::add);
+        // Two plans, one about a step which is about the other; then plans are about nothing, and only the newest is kept.
+        declare(features, kind("plan", ""), kind("step", about("plan")));
+        final String root = turn(features, "plan", null);
+        final String middle = turn(features, "step", root);
+        declare(features, kind("plan", about("step")), kind("step", ""));
+        final String leaf = turn(features, "plan", middle);
+        declare(features, kind("plan", ", \"keep\": \"count:1\""), kind("step", about("plan")));
+        events.clear();
+
+        final String added = turn(features, "plan", null);
+
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertEquals(List.of(leaf, middle, root, added), events.stream().map(event -> event.entry().getEntryId()).toList());
+    }
+
+    @Test
     void testOnlyWhoMayRemovesAnEntryOfAnOldCycle() {
         final FeatureBean features = features();
         final OldCycle cycle = oldCycle(features);

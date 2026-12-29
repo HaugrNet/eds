@@ -269,15 +269,16 @@ public class SanitizerBean {
 
     /**
      * Goes through the Data Objects which are due, batch by batch, each batch
-     * after the last one of the batch before. If the limit is reached with the
-     * last one of a batch, it still asks whether any are due behind it.
+     * after the last one of the batch before. If the limit is reached and
+     * nothing of the batch is left but what the second part tries, it still
+     * asks whether any are due behind it.
      *
      * @return Whether it came to the end of them
      */
     private boolean checkDue(final int timeout, final LocalDateTime dueDate, final Part part) {
         List<DueObject> batch = nextBatch(timeout, dueDate, uncheckable.place());
-        while (!batch.isEmpty() && goesOn(part)) {
-            boolean through = true;
+        boolean through = true;
+        while (through && !batch.isEmpty() && mayAsk(part)) {
             for (final DueObject due : batch) {
                 if (!uncheckable.holds(due.id())) {
                     if (goesOn(part)) {
@@ -304,9 +305,7 @@ public class SanitizerBean {
 
     /** Once it has seen that the checks are switched off, the run doesn't go on, also if they are switched on again: it would pass over what it has skipped. */
     private boolean goesOn(final Part part) {
-        part.counts.switchedOff |= !manager.isEnabled();
-
-        return !part.counts.switchedOff && part.goesOn();
+        return mayAsk(part) && part.mayRead();
     }
 
     /**
@@ -439,8 +438,9 @@ public class SanitizerBean {
             this.limit = limit;
         }
 
-        private boolean goesOn() {
-            return !begun || ((counts.bytes < limit) && !failsInARow());
+        /** Whether the limit allows one more; the first one always, however large it is. */
+        private boolean mayRead() {
+            return !begun || (counts.bytes < limit);
         }
 
         private boolean failsInARow() {

@@ -601,8 +601,29 @@ final class SanityRunTest extends DatabaseSetup {
 
         bean.sanitize();
 
+        assertFalse(tried.contains(ids.getLast()), "it is beyond the limit");
         assertEquals(1, SanityReport.current().run().due());
         assertTrue(SanityReport.current().moreUncheckable());
+    }
+
+    /** Behind the batch which used up the limit is only one which is remembered, and which the second part checks: nothing is left. */
+    @Test
+    void testARunWhoseLimitIsUsedUpEndsTheAlarmForMoreIfOnlyARememberedOneIsBehindIt() {
+        final SanitizerBean bean = bean(1);
+        final Long remembered = add(4, 1).getFirst();
+        failing.add(remembered);
+        failing.addAll(add(5, 1));
+        bean.sanitize();
+        assertAlarm(0, true);
+        failing.clear();
+        setChecked(tried.getLast(), LocalDateTime.now());
+        add(1, 3);
+        limitTo(6);
+
+        bean.sanitize();
+
+        assertEquals(0, SanityReport.current().run().due());
+        assertAlarm(0, false);
     }
 
     /** Those for which there is no room would stand at the front of every run, and stop it there. */

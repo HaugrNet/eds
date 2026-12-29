@@ -112,6 +112,8 @@ import org.hibernate.SessionFactory;
 import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>The order in which a delete locks the rows it deletes, against the
@@ -1657,6 +1659,81 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
         assertEquals(4, pauses.get());
         assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+    }
+
+    /**
+     * The job finds the content damaged, and before it marks it, an upload which began before the rotation did replaces the
+     * content, still on the retiring secret: the new content is not what failed, so it is not marked, and the next round
+     * takes it to the new secret. Without the upload, the damaged content is marked, and no further round is run for it.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void testOnlyTheContentWhichFailedIsMarkedByTheRotation(final boolean replaced) throws Exception {
+        final String circleId = createCircleWithContent("damaged, replaced: " + replaced);
+        final long circle = circleIdOf(circleId);
+        final long data = dataRowOf(circle);
+        final String objectId = objectOf(data);
+        try (Connection holder = holder()) {
+            replaceParts(holder, data);
+            holder.commit();
+        }
+        final byte[] sound = generateData(123);
+        final Function<EntityManager, ProcessDataResponse> upload = uploadOf(objectId, sound.clone());
+        final CountDownLatch begun = new CountDownLatch(1);
+        final CountDownLatch failed = new CountDownLatch(1);
+        final AtomicInteger marks = new AtomicInteger();
+        final AtomicInteger pauses = new AtomicInteger();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            // It has read the Circle Secret when it comes to the locks of the content.
+            final Future<Boolean> written = executor.submit(() -> replaced && watched(sql -> {
+                if (sql.contains("union all select d.id from eds_data")) {
+                    begun.countDown();
+                    awaitQuietly(failed);
+                }
+            }, session -> {
+                session.getTransaction().begin();
+                final ProcessDataResponse response = upload.apply(session);
+                session.getTransaction().commit();
+                return response.isOk();
+            }));
+            assertTrue(!replaced || begun.await(20, TimeUnit.SECONDS), "The upload didn't come to its content");
+            final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+            final RotationManager.Outcome outcome = watched(sql -> {
+                if (sql.startsWith("update eds_data") && sql.contains("sanity_status<>")) {
+                    marks.incrementAndGet();
+                    failed.countDown();
+                    assertEquals(replaced, assertDoesNotThrow(() -> written.get(30, TimeUnit.SECONDS)));
+                }
+            }, session -> new RotationBean(session, new EntityManagerTransactions(session, "UPDATE eds_data SET key_id = key_id WHERE id = -1"), null, settings, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                }
+            }.rounds(rotation, 0));
+
+            assertEquals(1, marks.get());
+            assertEquals(replaced ? 1 : 0, pauses.get());
+            assertEquals(replaced, outcome != RotationManager.Outcome.MORE);
+        } finally {
+            failed.countDown();
+        }
+        assertEquals(replaced ? "OK" : "FAILED", inOwnTransaction(em ->
+                em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
+        assertEquals(replaced ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+        if (replaced) {
+            assertArrayEquals(sound, read(objectId));
+        }
+    }
+
+    /** Runs the work with a session of its own, which tells each statement, in lower case, before it is sent. */
+    private static <T> T watched(final Consumer<String> before, final Function<Session, T> work) {
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
+            before.accept(sql.toLowerCase(Locale.ROOT));
+            return sql;
+        }).openSession()) {
+            return work.apply(session);
+        }
     }
 
     @Test

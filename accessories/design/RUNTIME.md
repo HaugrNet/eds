@@ -883,7 +883,7 @@ If the end finds something left, or the key row held, it changes nothing, and st
 | Any other exception | 30 s, doubled with each in a row, up to 5 minutes; on this stone only |
 | The stone stops, or the job is interrupted | the next request which opens the secret; one WARN, nothing is marked |
 
-The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED` and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. A failure of the database only leaves an object for the next round.
+The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED`, only if the row still has the checksum it had then, and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. What an upload has put in its place meanwhile is taken by the next round. A failure of the database only leaves an object for the next round.
 
 **Beside a rotation:**
 

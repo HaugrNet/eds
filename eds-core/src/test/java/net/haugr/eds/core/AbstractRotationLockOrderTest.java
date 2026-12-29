@@ -92,8 +92,10 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
@@ -1738,6 +1740,33 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertEquals(replaced ? "OK" : "FAILED", inOwnTransaction(em ->
                 em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
         assertEquals((replaced && !another) ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+    }
+
+    /**
+     * The sanity check marks an object once the job has chosen it for its batch: it is left alone, and keeps its mark and the
+     * retiring secret. Only its checksum is wrong, so its content could be re-encrypted, which would take the mark away.
+     */
+    @Test
+    void testAnObjectWhichTheSanityCheckMarksOnceItWasChosenIsNotReencrypted() throws Exception {
+        final String circleId = createCircleWithContent("marked once it was chosen");
+        final long circle = circleIdOf(circleId);
+        final long data = dataRowOf(circle);
+        final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+        try {
+            assertEquals(List.of(data), inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100)));
+            inOwnTransaction(em -> em.createNativeQuery("UPDATE eds_data SET checksum = 'none' WHERE id = ?").setParameter(1, data).executeUpdate());
+            assertEquals(SanityStatus.FAILED, inOwnTransaction(em -> new SanityManager(settings, em).processEntity(data)).status());
+
+            assertEquals(Boolean.FALSE, inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, data)));
+
+            assertEquals("FAILED", inOwnTransaction(em ->
+                    em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
+            assertEquals(rotation.previousKeyId(), single(LockSql.LOCK_DATA_KEY, data));
+            assertEquals(RotationManager.Outcome.MORE, endOrMore(rotation));
+            assertEquals(Boolean.TRUE, inOwnTransaction(em -> new RotationManager(settings, em, null).isOnlyFailedLeft(rotation)));
+        } finally {
+            CircleRotations.forget(circle);
+        }
     }
 
     /** Runs the work with a session of its own, which tells each statement, in lower case, before it is sent. */

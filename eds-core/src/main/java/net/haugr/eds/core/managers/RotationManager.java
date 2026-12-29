@@ -240,11 +240,13 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      *
      * @param rotation The rotation
      * @param dataId   Internal ID of the content row
-     * @return True if it was re-encrypted, false if it was gone or done
+     * @return True if it was re-encrypted, false if it was gone, done, or marked FAILED meanwhile
      */
     public boolean reencrypt(final Rotation rotation, final long dataId) {
         final Long keyId = dao.lockData(dataId);
-        if ((keyId == null) || (keyId != rotation.previousKeyId())) {
+        // Asked again once the row is held: a sanity check or a fetch may have marked it since the batch was chosen, and
+        // writing the content anew would take the mark away.
+        if ((keyId == null) || (keyId != rotation.previousKeyId()) || dao.isFailed(dataId)) {
             return false;
         }
 

@@ -182,6 +182,14 @@ public final class RotationDao extends DataDao {
         return updated > 0;
     }
 
+    /** Whether the content is marked FAILED, as it is committed: for a caller which holds its row. */
+    public boolean isFailed(final long dataId) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.id = :id and d.sanityStatus = :failed", Long.class)
+                .setParameter("id", dataId)
+                .setParameter(FAILED, SanityStatus.FAILED)
+                .getSingleResult() > 0;
+    }
+
     public long countDataOnKey(final KeyEntity key) {
         return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key", Long.class)
                 .setParameter(KEY, key)

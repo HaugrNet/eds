@@ -17,6 +17,7 @@
 package net.haugr.eds.core.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -32,6 +33,7 @@ import java.util.concurrent.locks.LockSupport;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.source.RequestEnd;
+import net.haugr.eds.core.source.RequestFacts;
 import net.haugr.eds.core.status.StatusCollector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +65,7 @@ final class StatusFilterTest {
     @AfterEach
     void stop() {
         RequestEnd.install(null);
+        RequestFacts.install(null);
         StatusCollector.getInstance().reset();
     }
 
@@ -120,6 +123,36 @@ final class StatusFilterTest {
 
         ends.getFirst().run();
         assertCounted(1, 1, 1000);
+    }
+
+    /** The account is in the sample of its request, also if that is counted long after it was authenticated. */
+    @Test
+    void testTheAccountOfARequestIsCountedWithIt() {
+        final RequestFacts facts = new RequestFacts();
+        RequestFacts.install(() -> facts);
+        assertFalse(facts.isCountedWithItsAnswer());
+        filter.filter(request);
+        assertTrue(facts.isCountedWithItsAnswer());
+        facts.member(7L);
+
+        filter.filter(request, response(200, CONTENT));
+        assertEquals(List.of(0.0, 0.0), requestsAndAccounts());
+        ends.getFirst().run();
+        assertEquals(List.of(1.0, 1.0), requestsAndAccounts());
+
+        // Two requests of one account, and one of nobody.
+        properties.remove("eds.status.download");
+        filter.filter(request, response(200, null));
+        filter.filter(request, response(404, null));
+        facts.member(RequestFacts.NO_MEMBER);
+        filter.filter(request, response(200, null));
+        assertEquals(List.of(3.0, 1.0), requestsAndAccounts());
+    }
+
+    private static List<Double> requestsAndAccounts() {
+        final Map<String, Double> values = StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues();
+
+        return List.of(values.get("requests"), values.get("accounts"));
     }
 
     private static void assertCounted(final int requests, final int failed, final int out) {

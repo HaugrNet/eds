@@ -414,14 +414,16 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 
 - `addData` and `updateData` with `data`, and `fetchData`, carry content up to `eds.data.max.inline.size` (10 MiB, at most 64 MiB) in Base64, in the same stored format. Larger `data` is 413.
 - `fetchData` of a larger content answers the metadata without `data`, with the code `CONTENT_TOO_LARGE`; the client then uses 5.3. An object without content is answered without `data`.
-- `GET /data/{dataId}` answers metadata only. `size` is the plain length, computed from the stored length and the header, with one query for a whole listing.
+- `GET /data/{dataId}` answers metadata only. `size` is the plain length, computed from the stored length and the header.
 
 **One statement answers a fetch.** It reads the object, its folder, its thumbnail, the stored length, the header and, up to a bound, the content, joined with the Trustee row of the Member. So the answer is of one moment without a lock.
 
 1. It is sent with a bound of 256 KiB of stored bytes. If there is more, the fetch takes a place for large content (6.5) and sends it again with the stored length of the inline limit.
 2. If what the request read before (folder, name, Name Key, media type) differs, it starts again: by id with the row read anew, by name with a new lookup of the name. An object which is gone is 404, "No information could be found for the given Id."
-3. By name, the name is looked up once more after the look, by the same rules, before anything is answered: if it means another object or folder by now it starts again with that one; none is 404, more than one 406. A folder is listed the same way: its page is read, then its name is looked up again, also if the page is empty. By id a folder is listed whatever it is called.
+3. By name, the name is looked up once more after the look, by the same rules, before anything is answered: if it means another object or folder by now it starts again with that one; none is 404, more than one 406. This last look reads the features anew, so one which was switched on or off meanwhile is seen. A folder is listed the same way: its page is read, then its name is looked up again, also if the page is empty. By id a folder is listed whatever it is called.
 4. After six tries: 503, "The Data Object was changed while it was read; try again."
+
+**One statement answers a listing.** The page, the number in the whole folder, and the size and thumbnail of each on the page are of one moment. The number is also there for a page behind the end.
 
 The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 
@@ -647,7 +649,7 @@ An entry has `entryId`, `circleId`, `feature`, `kind`, `position`, `about`, `nam
 - If one request removed more than 200 entries, one `FEATURE` takes the place of all `REMOVED`, ahead of the request's other frames.
 - A change of a Circle's name, of a trust level or of its shared secrets has no frame.
 
-**Presence.** A Member is present in a Circle while at least one connection has joined it without `unseen`. The others who joined are told `PRESENT` with the first such connection and `ABSENT` when the last one goes: by `LEAVE`, a close, a loss, or the end of the access. An unseen connection still learns who is present. Nothing of it is stored.
+**Presence.** A Member is present in a Circle while at least one connection has joined it without `unseen`. The others who joined are told `PRESENT` with the first such connection and `ABSENT` when the last one goes: by `LEAVE`, a close, a loss, or the end of the access. Two which go at the same moment are told as one `ABSENT`. An unseen connection still learns who is present. Nothing of it is stored.
 
 **Signals** are passed on, not stored and not answered; the sending connection gets nothing. With `to` only that Member's connections which joined the Circle get it; it may be the sender's own id. The checks: joined, `feature`, `to`, the length, the rate, then that the Member may read the Circle and the feature is `ON` and declares signals. One which comes sooner than the declared interval after the last of the connection, or over a rate, is dropped in silence; a dropped one does not start the interval anew.
 
@@ -693,7 +695,7 @@ What still waited is thrown away. The client gets 10 seconds (2 before AUTH) to 
 | Signals, each connection | 256 Ki characters at once, 32 Ki more each second |
 | Frames of signals, each connection | 100 at once, 50 more each second |
 
-- What waits to be sent is counted by its cost in memory: 1 for a character, 2 for each character of a text which has one above U+00FF. A page of entries counts its content and names, and 512 for each entry.
+- What waits to be sent is counted by its cost in memory, an announcement also while it waits for a check of the access: 1 for a character, 2 for each character of a text which has one above U+00FF. A page of entries counts its content and names, and 512 for each entry.
 - The entry of a `GET` and the page of a `LIST` which alone pass the limit of the connection are not sent: `ERROR` 413, and the connection stays. The `DONE` of a write is never refused: if it alone passes that limit, it leaves out content of more than 16,384 characters, and all `entries` if that is not enough. Over its limits otherwise, a connection is closed.
 - When the budget is full, transports of connections which are already closed are shut first; what they hold may pass the budget by a quarter. Then the connection which holds most is closed, if it holds more than the one which asks; else the one which asks.
 - The token of a rate is spent before the operation is checked, so a refused change counts.

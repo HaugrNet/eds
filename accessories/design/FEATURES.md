@@ -183,7 +183,7 @@ open it, so what it is about stays too. Administrators do not get the right to o
   never made shorter, because clients take a page with fewer entries than the limit for the last one.
   A page without content, and one entry read by itself, have no such bound.
 - What is measured, what is returned and each entry's position, name and content come from one snapshot of the database.
-- **Past its age** (`added` earlier than now less the seconds): no listing, no count, no read of one entry and no data
+- **Past its age** (`added`, the time of its own row in `eds_entries`, earlier than now less the seconds): no listing, no count, no read of one entry and no data
   request shows it, in any state of the feature. It is deleted at the next add of the kind or, if the feature is `ON`, at a listing which
   could show the kind. Such a listing takes the lock of the Circle like a write; if there
   is no free place for a write it deletes nothing and still gives the right page.

@@ -1448,7 +1448,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             entry.setPosition(entity.getPosition());
             entry.setAbout((entity.getAboutId() != null) ? abouts.get(entity.getAboutId()) : null);
             entry.setName(metadata.getName());
-            entry.setAdded(metadata.getAdded());
+            // Of the entry, by which its age is counted: its metadata was made before the content was stored.
+            entry.setAdded(entity.getAdded());
             entry.setChanged(entity.getChanged());
             entry.setClosed(Boolean.TRUE.equals(entity.getClosed()));
             final String memberId = authors.get(i);

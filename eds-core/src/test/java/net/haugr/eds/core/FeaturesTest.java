@@ -32,6 +32,7 @@ import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -2134,6 +2135,27 @@ final class FeaturesTest extends DatabaseSetup {
 
         assertEquals(1L, count(Sql.COUNT_ENTRIES));
         assertEquals(List.of(leaf, middle, root, added), events.stream().map(event -> event.entry().getEntryId()).toList());
+    }
+
+    @Test
+    void testTheTimeAnEntryTellsIsTheOneItsAgeIsCountedFrom() {
+        final FeatureBean features = features();
+        declare(features, kind("post", ", \"keep\": \"age:60\""));
+        final EntryResponse response = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("post", null, null, "post"));
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final Entry added = response.getEntries().getFirst();
+        final EntryEntity stored = entity(added);
+        assertEquals(stored.getAdded(), added.getAdded());
+
+        // Its metadata was made 30 seconds before, as storing the content took so long.
+        stored.getMetadata().setAdded(stored.getAdded().minusSeconds(30));
+        entityManager.flush();
+        entityManager.clear();
+        // As the database has it, which keeps microseconds.
+        final LocalDateTime kept = entity(added).getAdded();
+
+        assertEquals(kept, turnOf(features, added.getEntryId()).getAdded());
+        assertEquals(List.of(kept), features.entries(session(MEMBER_2), CIRCLE_1_ID, TURNS, EntryQuery.all()).getEntries().stream().map(Entry::getAdded).toList());
     }
 
     @Test

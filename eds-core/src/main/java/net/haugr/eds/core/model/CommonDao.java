@@ -469,6 +469,16 @@ public class CommonDao {
     }
 
     /**
+     * Forgets every entity which was read, so each is read from the database
+     * again. What was changed before is written first. An entity which the
+     * caller still holds may be read, but a change of it isn't saved any more.
+     */
+    public void startAnew() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    /**
      * Forgets every entity which was read. After an entity failed its seal the
      * context holds it, and a second read would give it without a check.
      */

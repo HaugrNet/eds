@@ -26,6 +26,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
@@ -137,28 +138,17 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         verifyRequest(request, Permission.FETCH_DATA);
         Arrays.fill(request.getCredential(), (byte) 0);
 
+        return readWhatIsMeant(request, lookUp(request));
+    }
+
+    /** The page of the folder which was asked for, or null if what was found is no folder. */
+    private FetchDataResponse listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
         // It is not possible to directly compare a sub-object against a defined
         // value if the methods are all final - this is because it prevents the
         // Hibernate proxy, using ByteBuddy, to override the method. Hence, the
         // Object it should be compared against is first read out - since this
         // will help override the proxying.
         //   See: https://github.com/HaugrNet/eds/issues/45
-        final MetadataEntity root = findRootMetadata(request);
-
-        if (root == null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
-        }
-
-        FetchDataResponse response = listIfFolder(request, root);
-        if (response == null) {
-            response = readDataObject(request, root);
-        }
-
-        return response;
-    }
-
-    /** The page of the folder which was asked for, or null if what was found is no folder. */
-    private FetchDataResponse listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
         final DataTypeEntity folder = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
         FetchDataResponse response = null;
 
@@ -266,10 +256,14 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     /**
-     * Answers a Data Object, with its content unless only its metadata is wanted. The request holds no row, so another one may
-     * change it at any time: what is answered is read by one statement ({@link DataDao#findWholeObject}), so its name, folder,
-     * media type, thumbnail, size and content were committed together. If the row was changed since it was looked up, what the
-     * request asks for is looked up again ({@link #lookUpAgain}), which can be another Data Object, or a folder, if it asks by name.
+     * Answers a page of the folder, or the Data Object, with its content unless only its metadata is wanted. The request holds no
+     * row, so another one may change it at any time: what is answered of a Data Object is read by one statement
+     * ({@link DataDao#findWholeObject}), so its name, folder, media type, thumbnail, size and content were committed together. If
+     * the row was changed since it was looked up, what the request asks for is looked up again ({@link #lookUpAgain}), which can be
+     * another Data Object, or a folder, if it asks by name.
+     *
+     * <p>What was read for a name is answered only if the name still means the same one afterwards ({@link #isStillMeant}): it may have
+     * been given to a second object, or have been taken from the folder, before the content or the page was read.</p>
      *
      * <p>The first look is for small content; more than that is announced to who gives the answer before it is loaded
      * ({@link ContentGate}), and looked for again. Large content is not loaded into the JSON response (RUNTIME.md, "Content in
@@ -278,36 +272,30 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * as its chunks are smaller, it is looked for with the length it has.</p>
      *
      * @param request The request
-     * @param found   The Data Object, as it was looked up
+     * @param found   The folder or Data Object, as it was looked up
      * @return The answer
-     * @throws EDSException If the Data Object is gone, or gone for the Member, or was changed before each look
+     * @throws EDSException If there is nothing any more for the Member, the name matches more than one now, or it was changed at each look
      */
-    private FetchDataResponse readDataObject(final FetchDataRequest request, final MetadataEntity found) {
+    private FetchDataResponse readWhatIsMeant(final FetchDataRequest request, final MetadataEntity found) {
         final long mostStored = DataFormat.ciphertextLength(settings.getDataMaxInlineSize(), DataFormat.DEFAULT_CHUNK_SIZE);
         final long atFirst = metadataOnly ? NO_CONTENT : Math.min(LargeContent.WITHOUT_A_PLACE, mostStored);
         long maxStored = atFirst;
         MetadataEntity metadata = found;
         FetchDataResponse response = null;
         for (int looks = 0; (response == null) && (looks < MAX_LOOKS); looks++) {
-            final DataDao.WholeObject whole = dao.findWholeObject(member, metadata, maxStored);
-            if (whole == null) {
-                // The Data Object was deleted, or the Member was taken out of its Circle, since the request found it.
-                throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
-            }
-            final long missing = whole.current() ? lengthOfMissingContent(whole) : 0;
+            final Look look = lookAt(request, metadata, maxStored);
+            final long missing = lengthOfMissingContent(look);
             if (missing > 0) {
                 announce(missing);
                 maxStored = Math.max(missing, mostStored);
-            } else if (whole.current()) {
-                response = answer(metadata, whole);
+            } else if (isStillMeant(request, look)) {
+                response = answer(look);
             } else {
-                final MetadataEntity before = metadata;
-                metadata = lookUpAgain(request, before);
-                if (!Objects.equals(before.getId(), metadata.getId())) {
+                metadata = lookUpAgain(request, look.read());
+                if (!isSame(look.read(), metadata)) {
                     // Another one has the name now: it is read as if it had been found at first, and has nothing of the place of the other one.
                     contentGate().giveBack();
                     maxStored = atFirst;
-                    response = listIfFolder(request, metadata);
                 }
             }
         }
@@ -318,6 +306,30 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return response;
     }
 
+    /** What was read of a folder, its page, or of a Data Object: the other one is null. */
+    private record Look(MetadataEntity read, FetchDataResponse page, DataDao.WholeObject whole) {
+    }
+
+    private static boolean isSame(final MetadataEntity one, final MetadataEntity other) {
+        return Objects.equals(one.getId(), other.getId());
+    }
+
+    private Look lookAt(final FetchDataRequest request, final MetadataEntity metadata, final long maxStored) {
+        final FetchDataResponse page = listIfFolder(request, metadata);
+
+        return new Look(metadata, page, (page == null) ? findWholeObject(metadata, maxStored) : null);
+    }
+
+    private DataDao.WholeObject findWholeObject(final MetadataEntity metadata, final long maxStored) {
+        final DataDao.WholeObject whole = dao.findWholeObject(member, metadata, maxStored);
+        if (whole == null) {
+            // The Data Object was deleted, or the Member was taken out of its Circle, since the request found it.
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
+        }
+
+        return whole;
+    }
+
     /** Tells who gives the answer that content of the length is about to be loaded, if it is large. */
     private void announce(final long storedLength) {
         if (storedLength > LargeContent.WITHOUT_A_PLACE) {
@@ -326,10 +338,16 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     /** The stored length of content which is wanted and within the limit, but was not read, as it is longer than was asked for; else 0. */
-    private long lengthOfMissingContent(final DataDao.WholeObject whole) {
-        final EncryptedDataStore.StoredHead stored = whole.stored();
+    private long lengthOfMissingContent(final Look look) {
+        final DataDao.WholeObject whole = look.whole();
+        final EncryptedDataStore.StoredHead stored = (whole != null) ? whole.stored() : null;
+        final boolean missing = !metadataOnly && (stored != null) && whole.current() && (whole.content() == null);
 
-        return (!metadataOnly && (stored != null) && (whole.content() == null) && (sizeOverTheLimit(stored) == NOT_OVER)) ? stored.storedLength() : 0;
+        return (missing && (sizeOverTheLimit(stored) == NOT_OVER)) ? stored.storedLength() : 0;
+    }
+
+    private FetchDataResponse answer(final Look look) {
+        return (look.page() != null) ? look.page() : answer(look.read(), look.whole());
     }
 
     private FetchDataResponse answer(final MetadataEntity metadata, final DataDao.WholeObject whole) {
@@ -350,25 +368,46 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     /**
-     * Looks up again what the request asks for, as its row was changed since. By ID that is the same Data Object, whatever it is
-     * called now. By name it is the one which has the name now, by the same rules as at first: it can be another one, or none.
+     * Whether what was read may be answered: the row of a Data Object is still the one which was looked up, and for a request by
+     * name, that still means the same one, by the same rules as at first.
+     *
+     * @throws EDSException If nothing has the name any more, or more than one
+     */
+    private boolean isStillMeant(final FetchDataRequest request, final Look look) {
+        final boolean current = (look.whole() == null) || look.whole().current();
+
+        return current && (!isByName(request) || isSame(look.read(), lookUp(request)));
+    }
+
+    /**
+     * Looks up again what the request asks for. By ID that is the same Data Object, whatever it is called now. By name it is what
+     * has the name now, by the same rules as at first: it can be another one, or none. All that was read before is forgotten then,
+     * as anything of it (an object of a page, the folder of an object) may be read again for what has the name now, and must not
+     * be given from memory, as it was.
      *
      * @param request The request
-     * @param changed The Data Object whose row was changed
+     * @param read    What was read, and is not to be answered
      * @return What the request asks for, as it is now
      * @throws EDSException If there is nothing any more, or the name matches more than one now
      */
-    private MetadataEntity lookUpAgain(final FetchDataRequest request, final MetadataEntity changed) {
-        MetadataEntity found = changed;
+    private MetadataEntity lookUpAgain(final FetchDataRequest request, final MetadataEntity read) {
+        MetadataEntity found = read;
         if (isByName(request)) {
-            // Let go, so the lookup gives the row as it matched the name, and not as it was read before.
-            dao.detach(changed);
-            found = findRootMetadata(request);
-            if (found == null) {
-                throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
-            }
+            dao.startAnew();
+            // The rows of the access too: one is read anew if the content has a new Circle Secret by now, which one that is forgotten can't be.
+            trustees = dao.findTrusteesByMember(member, TrustLevel.getLevels(Permission.FETCH_DATA.getTrustLevel()));
+            found = lookUp(request);
         } else {
-            readAnew(changed);
+            readAnew(read);
+        }
+
+        return found;
+    }
+
+    private MetadataEntity lookUp(final FetchDataRequest request) {
+        final MetadataEntity found = findRootMetadata(request);
+        if (found == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
         }
 
         return found;

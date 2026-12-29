@@ -80,6 +80,8 @@ abstract class RotationFixture extends DatabaseSetup {
         request.setCircleName(name);
         final ProcessCircleResponse response = bean().processCircle(request);
         assertTrue(response.isOk(), response.getReturnMessage());
+        // A Circle of another test class in this JVM, in a database of its own, may have had the same internal ID.
+        CircleRotations.forget(internalId(response.getCircleId()));
         addTrustee(response.getCircleId(), MEMBER_2_ID, TrustLevel.WRITE);
         addTrustee(response.getCircleId(), MEMBER_3_ID, TrustLevel.READ);
         return response.getCircleId();

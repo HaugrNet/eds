@@ -358,7 +358,7 @@ An object which is unknown, or in a Circle the requester isn't a Trustee of, is 
 - Nothing found 404 "No information could be found for the given Id."
 - A folder answers with a page of what is in it, the one made last first (*Order of lists*), and `records`, the number in all. Hidden objects are left out unless `includeHidden`.
 - An object answers with its content in `data`. Over `eds.data.max.inline.size` it is 413, with the metadata; the content endpoint has it then. `GET /data/{dataId}` never has content.
-- Content which fails its checksum is 592 "The Encrypted Data Checksum is invalid, the data appears to have been corrupted."; which can't be decrypted, 591. Both mark the object as failed (*sanitized*); a fetch which reads it as sound takes the mark away. Content which keeps changing while it is read is 503.
+- Content which fails its checksum is 592 "The Encrypted Data Checksum is invalid, the data appears to have been corrupted."; which can't be decrypted, 591. Both mark the object as failed (*sanitized*); a fetch which reads it as sound takes the mark away. Content which keeps changing while it is read is 503, and so is a name which keeps going to another object or folder.
 
 **Upload and download**: the order of the refusals, the conditions, ranges and headers are in `RUNTIME.md` 5.2 and 5.3. An upload to a folder, an entry (whatever the state of its feature) or a thumbnail is 405; one which fails leaves the old content, and its message is one of EDS, never one of the crypto library.
 

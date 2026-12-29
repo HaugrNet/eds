@@ -559,13 +559,71 @@ final class SanityRunTest extends DatabaseSetup {
         bean.sanitize();
         assertEquals(List.of(ids.get(0), ids.get(1), ids.get(2), ids.get(0)), tried);
 
-        bean.sanitize();
-        assertEquals(4, tried.size(), "nothing is due behind the place");
+        // It came to the end, but had begun behind the front: the alarm stays, and the next run begins at the front.
         assertAlarm(0, true);
 
         bean.sanitize();
+        assertEquals(5, tried.size());
         assertEquals(ids.get(1), tried.getLast());
         assertAlarm(1, false);
+    }
+
+    /** Each run has as much to read as its limit allows, and nothing is left behind it: it came to the end. */
+    @Test
+    void testARunWhoseLimitIsUsedUpByTheLastOneEndsTheAlarmForMore() {
+        final SanitizerBean bean = bean(1);
+        failing.addAll(add(1, 2));
+        bean.sanitize();
+        assertAlarm(0, true);
+        failing.clear();
+        limitTo(1);
+
+        for (int run = 3; run <= 6; run++) {
+            bean.sanitize();
+            assertEquals(0, SanityReport.current().run().due());
+            add(run, 1);
+        }
+
+        assertAlarm(0, false);
+    }
+
+    /** The limit is used up by the last one of a batch of three, and a fourth is due behind it, which fails: it is not read, and the alarm stays. */
+    @Test
+    void testARunWhoseLimitIsUsedUpByTheLastOneOfABatchKeepsTheAlarmIfMoreAreDue() {
+        final SanitizerBean bean = bean(1);
+        final List<Long> ids = add(1, 4);
+        failing.addAll(ids);
+        bean.sanitize();
+        assertAlarm(0, true);
+        failing.removeAll(ids.subList(0, 3));
+        limitTo(3);
+        tried.clear();
+
+        bean.sanitize();
+
+        assertFalse(tried.contains(ids.getLast()), "it is beyond the limit");
+        assertEquals(1, SanityReport.current().run().due());
+        assertTrue(SanityReport.current().moreUncheckable());
+    }
+
+    /** Behind the batch which used up the limit is only one which is remembered, and which the second part checks: nothing is left. */
+    @Test
+    void testARunWhoseLimitIsUsedUpEndsTheAlarmForMoreIfOnlyARememberedOneIsBehindIt() {
+        final SanitizerBean bean = bean(1);
+        final Long remembered = add(4, 1).getFirst();
+        failing.add(remembered);
+        failing.addAll(add(5, 1));
+        bean.sanitize();
+        assertAlarm(0, true);
+        failing.clear();
+        setChecked(tried.getLast(), LocalDateTime.now());
+        add(1, 3);
+        limitTo(6);
+
+        bean.sanitize();
+
+        assertEquals(0, SanityReport.current().run().due());
+        assertAlarm(0, false);
     }
 
     /** Those for which there is no room would stand at the front of every run, and stop it there. */

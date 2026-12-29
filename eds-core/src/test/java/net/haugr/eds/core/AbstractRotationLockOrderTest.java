@@ -92,8 +92,10 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
@@ -112,6 +114,8 @@ import org.hibernate.SessionFactory;
 import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * <p>The order in which a delete locks the rows it deletes, against the
@@ -1657,6 +1661,122 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
         assertEquals(4, pauses.get());
         assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+    }
+
+    /**
+     * The job finds the content damaged, and before it marks it, an upload which began before the rotation did replaces the
+     * content, still on the retiring secret: the new content is not what failed, so it is not marked, and the next round
+     * takes it to the new secret, also if another object is damaged and stays so. Without the upload, the damaged content is
+     * marked, and no further round is run for it.
+     */
+    @ParameterizedTest
+    @CsvSource({ "true, false", "true, true", "false, false" })
+    void testOnlyTheContentWhichFailedIsMarkedByTheRotation(final boolean replaced, final boolean another) throws Exception {
+        final String circleId = createCircleWithContent("damaged, replaced: " + replaced + ", another: " + another);
+        final long circle = circleIdOf(circleId);
+        final long data = dataRowOf(circle);
+        final String objectId = objectOf(data);
+        try (Connection holder = holder()) {
+            replaceParts(holder, data);
+            holder.commit();
+        }
+        if (another) {
+            final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, circleId, "stays damaged", 100);
+            assertTrue(inOwnTransaction(em -> prepareShareBean(em, settings).processData(add)).isOk());
+            try (Connection holder = holder()) {
+                replaceParts(holder, dataRowOf(circle));
+                holder.commit();
+            }
+        }
+        // One worker, as the job has one session here: the objects fail in the order of their rows, the replaced one first.
+        final Settings alone = newSettings();
+        alone.set(StandardSetting.CIRCLE_SECRET_ROTATION_THREADS.getKey(), "1");
+        final byte[] sound = generateData(123);
+        final Function<EntityManager, ProcessDataResponse> upload = uploadOf(objectId, sound.clone());
+        final CountDownLatch begun = new CountDownLatch(1);
+        final CountDownLatch failed = new CountDownLatch(1);
+        final AtomicInteger marks = new AtomicInteger();
+        final AtomicInteger pauses = new AtomicInteger();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            // It has read the Circle Secret when it comes to the locks of the content.
+            final Future<Boolean> written = executor.submit(() -> replaced && watched(sql -> {
+                if (sql.contains("union all select d.id from eds_data")) {
+                    begun.countDown();
+                    awaitQuietly(failed);
+                }
+            }, session -> {
+                session.getTransaction().begin();
+                final ProcessDataResponse response = upload.apply(session);
+                session.getTransaction().commit();
+                return response.isOk();
+            }));
+            assertTrue(!replaced || begun.await(20, TimeUnit.SECONDS), "The upload didn't come to its content");
+            final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+            final RotationManager.Outcome outcome = watched(sql -> {
+                if (sql.startsWith("update eds_data") && sql.contains("sanity_status<>")) {
+                    marks.incrementAndGet();
+                    failed.countDown();
+                    assertEquals(replaced, assertDoesNotThrow(() -> written.get(30, TimeUnit.SECONDS)));
+                }
+            }, session -> new RotationBean(session, new EntityManagerTransactions(session, "UPDATE eds_data SET key_id = key_id WHERE id = -1"), null, alone, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                }
+            }.rounds(rotation, 0));
+
+            assertEquals(another ? 2 : 1, marks.get());
+            assertEquals(replaced ? 1 : 0, pauses.get());
+            assertEquals(replaced && !another, outcome != RotationManager.Outcome.MORE);
+            assertEquals(replaced ? rotation.keyId() : rotation.previousKeyId(), single(LockSql.LOCK_DATA_KEY, data));
+            if (replaced) {
+                assertArrayEquals(sound, read(objectId));
+            }
+        } finally {
+            failed.countDown();
+            CircleRotations.forget(circle);
+        }
+        assertEquals(replaced ? "OK" : "FAILED", inOwnTransaction(em ->
+                em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
+        assertEquals((replaced && !another) ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+    }
+
+    /**
+     * The sanity check marks an object once the job has chosen it for its batch: it is left alone, and keeps its mark and the
+     * retiring secret. Only its checksum is wrong, so its content could be re-encrypted, which would take the mark away.
+     */
+    @Test
+    void testAnObjectWhichTheSanityCheckMarksOnceItWasChosenIsNotReencrypted() throws Exception {
+        final String circleId = createCircleWithContent("marked once it was chosen");
+        final long circle = circleIdOf(circleId);
+        final long data = dataRowOf(circle);
+        final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+        try {
+            assertEquals(List.of(data), inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100)));
+            inOwnTransaction(em -> em.createNativeQuery("UPDATE eds_data SET checksum = 'none' WHERE id = ?").setParameter(1, data).executeUpdate());
+            assertEquals(SanityStatus.FAILED, inOwnTransaction(em -> new SanityManager(settings, em).processEntity(data)).status());
+
+            assertEquals(Boolean.FALSE, inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, data)));
+
+            assertEquals("FAILED", inOwnTransaction(em ->
+                    em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
+            assertEquals(rotation.previousKeyId(), single(LockSql.LOCK_DATA_KEY, data));
+            assertEquals(RotationManager.Outcome.MORE, endOrMore(rotation));
+            assertEquals(Boolean.TRUE, inOwnTransaction(em -> new RotationManager(settings, em, null).isOnlyFailedLeft(rotation)));
+        } finally {
+            CircleRotations.forget(circle);
+        }
+    }
+
+    /** Runs the work with a session of its own, which tells each statement, in lower case, before it is sent. */
+    private static <T> T watched(final Consumer<String> before, final Function<Session, T> work) {
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
+            before.accept(sql.toLowerCase(Locale.ROOT));
+            return sql;
+        }).openSession()) {
+            return work.apply(session);
+        }
     }
 
     @Test

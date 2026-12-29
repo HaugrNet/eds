@@ -1216,7 +1216,9 @@ public class SocketHub {
         final String circleId = joined(client, frame);
         try (FramePlace place = place(client)) {
             final EntryResponse found = features.entry(client.token(), circleId, feature(frame), checkId(frame.getEntryId(), Constants.FIELD_ENTRY_ID), place);
-            answer(client, done(frame, circleId, found), place);
+            final SocketFrame done = done(frame, circleId, found);
+            checkFits(found, "The entry is too large for this connection; read it with GET /circles/{circleId}/features/{feature}/entries/{entryId}.");
+            answer(client, done, place);
         }
     }
 
@@ -1249,16 +1251,20 @@ public class SocketHub {
         // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
         // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
         // the same code.
-        if (pageCharacters(found.getEntries()) > unsent.connectionLimit()) {
-            throw new EDSException(ReturnCode.CONTENT_TOO_LARGE,
-                    "The page is too large; ask for fewer entries, or without the content.");
-        }
+        checkFits(found, "The page is too large; ask for fewer entries, or without the content.");
 
         final SocketFrame page = reply(SocketFrameType.ENTRIES, frame);
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());
         page.setEntries(found.getEntries());
         return page;
+    }
+
+    /** Refuses an answer which alone is more than a connection may hold: queued, it would close the connection as one which reads too slowly. */
+    private void checkFits(final EntryResponse found, final String message) {
+        if (pageCharacters(found.getEntries()) > unsent.connectionLimit()) {
+            throw new EDSException(ReturnCode.CONTENT_TOO_LARGE, message);
+        }
     }
 
     /** What a text costs in memory: Java keeps one byte for each character, but two for each if one of them is outside Latin-1. */
@@ -1431,9 +1437,22 @@ public class SocketHub {
         return (identity != null) && memberId.equals(identity.memberId());
     }
 
-    /** The answer to a request about entries; the others are told by the event of the change. */
-    private static void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
-        client.send(done(frame, circleId, response));
+    /**
+     * The answer to a write of entries; the others are told by the event of the change. The write is done, so it can't be refused
+     * any more: an answer which is more than the connection may hold has no long content, and no entries if that is not enough.
+     */
+    private void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
+        final SocketFrame done = done(frame, circleId, response);
+        String text = SocketCodec.write(done);
+        if (cost(text) > unsent.connectionLimit()) {
+            done.setEntries(done.getEntries().stream().map(EntryContent::withoutLong).toList());
+            text = SocketCodec.write(done);
+        }
+        if (cost(text) > unsent.connectionLimit()) {
+            done.setEntries(null);
+            text = SocketCodec.write(done);
+        }
+        client.sendText(text, cost(text), false);
     }
 
     private static SocketFrame done(final SocketFrame frame, final String circleId, final EntryResponse response) {

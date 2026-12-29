@@ -420,7 +420,8 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 
 1. It is sent with a bound of 256 KiB of stored bytes. If there is more, the fetch takes a place for large content (6.5) and sends it again with the stored length of the inline limit.
 2. If what the request read before (folder, name, Name Key, media type) differs, it starts again: by id with the row read anew, by name with a new lookup of the name. An object which is gone is 404, "No information could be found for the given Id."
-3. After six tries: 503, "The Data Object was changed while it was read; try again."
+3. By name, the name is looked up once more after the look, by the same rules, before anything is answered: if it means another object or folder by now it starts again with that one; none is 404, more than one 406. A folder is listed the same way: its page is read, then its name is looked up again, also if the page is empty. By id a folder is listed whatever it is called.
+4. After six tries: 503, "The Data Object was changed while it was read; try again."
 
 The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 
@@ -575,7 +576,7 @@ One WebSocket, `/api/v1/socket`, for live work with the features of Circles. Ope
 |---|---|
 | 406 | "The frame must be a JSON object." (also for a number of more than 1100 characters or a huge exponent) · "The frame has no known type." · "The field 'x' must be text." · "… must be true or false." · "… must be a whole number." · "… must be a valid ID." · "The field 'feature' must name a feature." · "The frame type X is sent by EDS, not by clients." · "A signal has at most 32768 characters." |
 | 405 | "Join the Circle first." · "The connection is already authenticated." (a second AUTH) |
-| 413 | "The page is too large; ask for fewer entries, or without the content." |
+| 413 | "The page is too large; ask for fewer entries, or without the content." · for one entry "The entry is too large for this connection; read it with GET /circles/{circleId}/features/{feature}/entries/{entryId}." |
 | 503 | "Too many changes of entries at once; try again shortly." |
 | as the operation | what the REST operation of the same name refuses |
 | 500 | an unexpected failure, with a reference |
@@ -693,7 +694,7 @@ What still waited is thrown away. The client gets 10 seconds (2 before AUTH) to 
 | Frames of signals, each connection | 100 at once, 50 more each second |
 
 - What waits to be sent is counted by its cost in memory: 1 for a character, 2 for each character of a text which has one above U+00FF. A page of entries counts its content and names, and 512 for each entry.
-- An answer which alone passes the limit of the connection is not sent: `ERROR` 413, and the connection stays. Over its limits otherwise, a connection is closed.
+- The entry of a `GET` and the page of a `LIST` which alone pass the limit of the connection are not sent: `ERROR` 413, and the connection stays. The `DONE` of a write is never refused: if it alone passes that limit, it leaves out content of more than 16,384 characters, and all `entries` if that is not enough. Over its limits otherwise, a connection is closed.
 - When the budget is full, transports of connections which are already closed are shut first; what they hold may pass the budget by a quarter. Then the connection which holds most is closed, if it holds more than the one which asks; else the one which asks.
 - The token of a rate is spent before the operation is checked, so a refused change counts.
 
@@ -867,7 +868,7 @@ A changed period counts from a Circle's next rotation.
    - The external key of the Circle and the secrets of its Trustees (`DATA.md`) are sealed anew.
    - The new due date is set. From the commit on everything is written with the new secret. `ROTATING` is announced.
 2. **Entries of those who left:** for each feature of the Circle in any state, the entries of the kinds declared with `leave: remove` whose author is no Trustee any more are deleted, 100 at a time, each batch under the lock of the Circle with the Trustees read anew. An author which opens with neither secret stays and is told as a failure. A declaration which can't be read is skipped with a warning. One `FEATURE` for each feature touched, also if a later step fails.
-3. **Content:** all content not on the new secret, in batches of 100, `eds.circle.secret.rotation.threads` (2; 1 to 64) at a time, one transaction each. The content row is locked and must still be on the retiring secret; the parts are replaced chunk by chunk with the header kept, so the ETag stays; the row's key is switched. Large content is read on a second connection.
+3. **Content:** all content not on the new secret, in batches of 100, `eds.circle.secret.rotation.threads` (2; 1 to 64) at a time, one transaction each. The content row is locked and must still be on the retiring secret and not marked `FAILED`; the parts are replaced chunk by chunk with the header kept, so the ETag stays; the row's key is switched. Large content is read on a second connection.
 4. At least **5 s** after the start step 3 runs once more, for what requests wrote with the old secret meanwhile.
 5. **Authors and owner tags** of entries are sealed anew, 100 at a time, each batch under a short lock of the Circle.
 6. **End**, one transaction: the Circle; the retiring key row, `FOR UPDATE SKIP LOCKED`; then no content may be left on it. The previous secrets of the Trustees and the key row are deleted, and the due date is set. `ROTATED` is announced.
@@ -883,7 +884,7 @@ If the end finds something left, or the key row held, it changes nothing, and st
 | Any other exception | 30 s, doubled with each in a row, up to 5 minutes; on this stone only |
 | The stone stops, or the job is interrupted | the next request which opens the secret; one WARN, nothing is marked |
 
-The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED` and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. A failure of the database only leaves an object for the next round.
+The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED`, only if the row still has the checksum it had then, and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. What an upload has put in its place meanwhile is taken by the next round. A failure of the database only leaves an object for the next round.
 
 **Beside a rotation:**
 
@@ -969,7 +970,7 @@ The job reads stored content and compares it with its checksum, to find silent d
 - A database which can't read its own files (SQL states of class `XX`, `58030`, `58P01`): alarm at once, no mark, as a rebuilt index may mend it.
 - Any other failure: rolled back, logged with the id, the run goes on; five in a row end the part of the run.
 - Such objects are remembered in memory, at most 1000. A run does the others first, up to half of its limit, then tries each remembered one once. One which fails again raises the alarm. An exception nobody expected raises it at once and ends the run; the next run leaves that object for last.
-- When there is no room to remember, `moreUncheckable` is set, and the next run begins behind the last object tried. A run from the front which gets through everything clears it.
+- When there is no room to remember, `moreUncheckable` is set, and the next run begins behind the last object tried. A run from the front which gets through everything clears it. A run whose limit is used up by the last object of a batch asks for the next one before it counts as cut short, and reads none of it.
 
 The first 100 failures of a run are logged one by one, then their number.
 

@@ -157,28 +157,37 @@ public final class RotationDao extends DataDao {
     }
 
     /**
-     * Marks the content as failed, if it is still on the given secret: the
-     * object which failed its re-encryption is on the retiring secret, and
-     * content which an upload moved to the current secret meanwhile is
-     * another one. (An upload which began before the rotation did and wrote
-     * the retiring secret after it is not told from the object which failed.)
+     * Marks the content as failed, if it is still the content which failed:
+     * on the retiring secret, and with the checksum it had then. What an
+     * upload wrote into the row meanwhile is another content, also if the
+     * upload began before the rotation did and wrote the retiring secret.
      * A row which is marked FAILED already is not marked again, so the first
      * mark and its date stay, and the change into FAILED is told once.
      *
-     * @param dataId Internal ID of the content row
-     * @param key    The key row of the retiring secret
-     * @return True if the row was marked, false if it was on another secret, gone, or FAILED already
+     * @param dataId   Internal ID of the content row
+     * @param key      The key row of the retiring secret
+     * @param checksum The stored checksum of the content which failed
+     * @return True if the row was marked, false if it has other content by now, is gone, or was FAILED already
      */
-    public boolean markFailedOnKey(final long dataId, final KeyEntity key) {
-        final int updated = entityManager.createNamedQuery("data.updateSanityStatusIfKey")
+    public boolean markFailedOnKey(final long dataId, final KeyEntity key, final String checksum) {
+        final int updated = entityManager.createNamedQuery("data.updateSanityStatusIfKeyAndChecksum")
                 .setParameter("id", dataId)
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter("checked", Utilities.newDate())
                 .setParameter(KEY, key)
+                .setParameter("checksum", checksum)
                 .setParameter(FAILED, SanityStatus.FAILED)
                 .executeUpdate();
 
         return updated > 0;
+    }
+
+    /** Whether the content is marked FAILED, as it is committed: for a caller which holds its row. */
+    public boolean isFailed(final long dataId) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.id = :id and d.sanityStatus = :failed", Long.class)
+                .setParameter("id", dataId)
+                .setParameter(FAILED, SanityStatus.FAILED)
+                .getSingleResult() > 0;
     }
 
     public long countDataOnKey(final KeyEntity key) {

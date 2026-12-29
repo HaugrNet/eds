@@ -1569,6 +1569,48 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(Map.of(inner, "Inner now"), namesOf(fetched));
     }
 
+    /** An object of the first page gets the name, and gives it to the folder it is moved into. */
+    @Test
+    void testAFetchByNameListsAnObjectAsItIsWhichHadTheNameInBetween() {
+        final String circle = createCircle("page third");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String third = addCommitted(circle, "Third", Constants.FOLDER_TYPENAME);
+        final String child = addWith(circle, folder, generateData(14));
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atThePage(() -> { }),
+                atTheName(() -> swap(folder, FINAL, child)),
+                atTheLook(() -> {
+                    commit(patch(child, AFTER, third, null, null));
+                    commit(patch(third, DRAFT, null, null, null));
+                }));
+
+        assertEquals(Map.of(child, AFTER), namesOf(fetched));
+    }
+
+    /** The large object is moved between its two looks, and the folder it was in at the first one is in the page. */
+    @Test
+    void testAFetchByNameListsTheFolderOfAnEarlierLookAsItIsNow() {
+        final String circle = createCircle("page earlier");
+        final String outer = addCommitted(circle, "Outer", Constants.FOLDER_TYPENAME);
+        final String side = addCommitted(circle, "Side", Constants.FOLDER_TYPENAME);
+        final ProcessDataRequest request = add(circle, outer, "Inner");
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+        final String inner = commit(request).getDataId();
+        final String file = addWith(circle, inner, generateData(300_000));
+        commit(patch(file, DRAFT, null, null, null));
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atTheLook(() -> { }),
+                atTheLook(() -> commit(patch(file, null, side, null, null))),
+                atTheName(() -> {
+                    swap(file, FINAL, outer);
+                    commit(patch(inner, "Inner now", null, null, null));
+                }));
+
+        assertEquals(Map.of(inner, "Inner now"), namesOf(fetched));
+    }
+
     @Test
     void testAFetchByNameReadsTheObjectWhichGotTheNameOfAFolder() {
         final String circle = createCircle("folder to object");

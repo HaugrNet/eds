@@ -53,7 +53,7 @@ public class DataDao extends CommonDao {
     // A Data Object as it is at one moment: its row, folder, thumbnail and content in one statement, which sees one snapshot of the
     // database, with the access of the Member. The content is joined twice: its length and first part always, all of it only up to the bound.
     private static final String WHOLE_OBJECT = """
-            select m.parentId, m.name, m.nameKey, m.mediaType, f.externalId, n.externalId, c.id,
+            select m.parentId, m.name, m.nameKey, m.mediaType, f, n, c.id,
                    (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes, d
             from MetadataEntity m
             join TrusteeEntity t on t.circle.id = m.circle.id and t.member = :member and t.trustLevel in :trustLevels
@@ -361,12 +361,22 @@ public class DataDao extends CommonDao {
      * A Data Object as it was at one moment, see {@link #findWholeObject}.
      *
      * @param current     Whether the row which the caller holds is the one the rest belongs to: if not, the rest is not to be answered
-     * @param folderId    External ID of the folder it is in
-     * @param thumbnailId External ID of its thumbnail, or null
+     * @param folder      The folder it is in; its row is loaded, and not only its ID, as only a loaded row has its seal checked
+     * @param thumbnail   Its thumbnail, or null; loaded for the same reason
      * @param stored      The length of its content as stored, and the first bytes of it, which hold the header; null if it has none
      * @param content     Its content with its parts; null if it has none, is longer than the caller allows, or if the row is not current
      */
-    public record WholeObject(boolean current, String folderId, String thumbnailId, EncryptedDataStore.StoredHead stored, DataEntity content) {
+    public record WholeObject(boolean current, MetadataEntity folder, MetadataEntity thumbnail, EncryptedDataStore.StoredHead stored, DataEntity content) {
+
+        /** @return External ID of the folder it is in */
+        public String folderId() {
+            return folder.getExternalId();
+        }
+
+        /** @return External ID of its thumbnail, or null */
+        public String thumbnailId() {
+            return (thumbnail != null) ? thumbnail.getExternalId() : null;
+        }
     }
 
     /**
@@ -410,8 +420,8 @@ public class DataDao extends CommonDao {
                 && Objects.equals(metadata.getName(), row[1])
                 && Objects.equals(metadata.getNameKey(), row[2])
                 && Objects.equals(metadata.getMediaType(), row[3]);
-        final String folderId = (String) row[4];
-        final String thumbnailId = (String) row[5];
+        final MetadataEntity folder = (MetadataEntity) row[4];
+        final MetadataEntity thumbnail = (row[5] instanceof MetadataEntity found) ? found : null;
         // Content without a part, which only a damaged database has, has a length of 0 and no first bytes.
         final byte[] first = (row[8] instanceof byte[] bytes) ? bytes : new byte[0];
         final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), first);
@@ -421,7 +431,7 @@ public class DataDao extends CommonDao {
             content = null;
         }
 
-        return new WholeObject(current, folderId, thumbnailId, stored, content);
+        return new WholeObject(current, folder, thumbnail, stored, content);
     }
 
     public MetadataEntity findMetadataByMemberAndExternalId(final Long memberId, final String externalId) {

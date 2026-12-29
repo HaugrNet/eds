@@ -201,7 +201,7 @@ public class RotationBean {
             }
             resealEntries(rotation);
             outcome = sweepDone ? endStep(rotation, round == (MAX_ROUNDS - 1)) : RotationManager.Outcome.MORE;
-            if ((outcome == RotationManager.Outcome.MORE) && sweepDone && step(manager -> manager.isOnlyFailedLeft(rotation))) {
+            if ((outcome == RotationManager.Outcome.MORE) && sweepDone && isOnlyFailedLeft(rotation)) {
                 // What failed its check stays on the retiring secret, so another round can't end the rotation either.
                 break;
             }
@@ -421,6 +421,10 @@ public class RotationBean {
     private <T> T step(final Function<RotationManager, T> work) {
         return StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
                 () -> work.apply(manager()));
+    }
+
+    private boolean isOnlyFailedLeft(final RotationManager.Rotation rotation) {
+        return step(manager -> manager.isOnlyFailedLeft(rotation));
     }
 
     private RotationManager manager() {

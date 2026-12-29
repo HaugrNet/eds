@@ -1,103 +1,254 @@
-# Stone backend review · 27 December 2026
+# Stone backend review · 28 December 2026
 
-**Two medium and two low findings, plus one retention policy question.** With a specific change of retention rules, a successful add deletes the preceding 17 entries and leaves the new entry pointing at a deleted parent. A second issue lets a fetch by name return content that never had the requested name.
+**Three medium and three low findings.** The most consequential issue affects a repair upload during Circle rotation. The upload commits valid content, then the job marks the replacement as damaged and stops making progress. Two other races make a successful fetch by name return a result that was never valid for that name. I reproduced all three on H2 and PostgreSQL 18. I found no evidence of permanent loss of file contents in these tests.
 
-I reviewed `feature/refactor` at `5c81049210a4e907a395c28d86c2356f90e8d64f`, compared with `ab2316b8` from the 26 December report. I checked the results against `accessories/design/FINDINGS.md`, including the deferred items. The report describes behavior at this revision. I did not establish the first affected release.
+Reviewed `feature/refactor` at `54b14d093bf23322fd1a4bcb16f2532be0a9d561`, using the design documents in `accessories/design`, the API contract and the changes since `5c8104921`. I checked the findings against `FINDINGS.md`, including deferred items. Severity reflects the observed impact and conditions needed. I did not establish the first affected release.
 
-The [JUnit patch](REVIEW_CODEX_tests.patch) contains the reproductions. All database cases ran on both H2 and PostgreSQL 18. The experiments use normal service writes and the project's existing transaction fixtures. I used fresh transactions to check what the writes committed. Java references below are relative to `eds-core/src/main/java/net/haugr/eds/core/`. Contract references are in `eds-core/src/main/resources/net/haugr/eds/core/services/openapi/operations/`.
+Java references below start at `eds-core/src/main/java/net/haugr/eds/core/` unless stated otherwise. Numeric responses for JSON operations are EDS return codes. The test appendix contains the exact diagnostic changes.
 
-## 1. Medium · An add can prune its own parent and commit a dangling reference
+## 1. Medium · A late rotation failure marks a successful replacement as damaged
 
-A declaration can have at most 16 kinds in an `about` chain. The stored entries can span multiple valid declarations. The current deletion code stops at 16 edges even on an acyclic chain. This affects both an explicit removal and the retention check that should reject a self-defeating add. It takes a declaration change to reach this case. No cycle, damaged records or direct database edits are required.
+**Impact.** A Member can replace damaged content, receive success, and still see the object reported as failed. The remaining object prevents rotation from finishing. A further replacement, deletion or a successful inline fetch can clear the mark. Files over the inline limit have fewer options.
 
-**Reproduction.** Declare kinds `k0` through `k15`, each after the first about its predecessor. Add one of each in order. Replace the declaration, keeping every kind. Make `k1` and `k15` independent, add `k16` about `k15`, and make `k0` about `k16`. Add a `k16` under the stored `k15`. There are now 17 entries in a line. Test these variants in separate Circles.
+**Reproduced on both databases** in `AbstractRotationLockOrderTest.testReviewLateMark`, with separate transactions for the upload and job steps.
 
-| Last step | Expected | Observed on both databases |
-|---|---|---|
-| Give `k0` the rule `count:1` in the replacement and add a new `k0` under `k16` | 405 with all 17 previous entries intact | 200. All 17 previous entries disappeared. The response named `k16` as parent. A fresh listing gave the sole survivor with `about = null` |
-| Keep all, add the same last entry, then remove the original root | All 18 removed | 200 with 17 removals. The last entry remained by itself |
+1. Use the existing test fixture to simulate a truncated stored object. Start a replacement upload and pause before it takes its content locks. The upload has already read the Circle's current version.
+2. Begin a rotation. Its attempt to move the old content fails and rolls back. Pause before recording that failure.
+3. Resume the upload. It commits 123 valid bytes in the original content row. This is a supported case because the version it started with is now retiring and remains valid during the rotation.
+4. Record the earlier failure. Both `markFailed` and `isOnlyFailedLeft` returned true. A fresh fetch then returned the exact 123 replacement bytes. I checked the blocked state before that fetch, since the fetch itself can clear the mark.
 
-In the first case I also counted one non-null `about_id` for which no parent row existed. This is a persistent inconsistency. The contract says that a child goes with its parent and that an add caught in its own prune is refused (`features.md:51,187,266–268`). The design acknowledges long chains and a limit for old cycles (`accessories/design/FEATURES.md:115–119,189,207–214`). This case occurs on the current code with two acyclic declarations. The open R21-FEAT-3 concerns a timeout on a wide tree, where the transaction rolls back.
+**Cause.** `RotationBean.java:370–389` records damage in a separate transaction. `managers/RotationManager.java:399–401`, `model/RotationDao.java:172–181` and `model/entities/DataEntity.java:60–64` only compare row ID, key ID and failure state. Both IDs survive this replacement. `UploadDataManager.java:188–198` reuses the row and `AbstractManager.java:2110–2122` accepts a retiring version. The existing `CircleRotationTest.java:906–933` covers an upload using the new version. See `RUNTIME.md:349–355,869–888`.
 
-**Cause and correction.** `managers/FeatureManager.java:469–473` tests whether the new ID is in the list of removed entries. At lines 1058–1071 the traversal stops one edge before reaching it. The schema indexes `about_id` without a foreign key (`META-INF/eds-schema.sql:709–736`). Walk the stored graph until the frontier is empty, using the existing visited set to terminate cycles. For explicit deletion, check closed descendants over exactly that same set before deleting anything. Simply lifting the deletion limit would leave the separate check at lines 850–858 too short. If a traversal must stop early, refuse the whole operation before committing a partial tree.
+**Correction.** Capture the stored checksum while the failing worker holds the content row and carry it through rollback. Require the same checksum in the conditional failure update, as the sanity job does. If the content changed, leave the replacement alone and let the next pass process it. Check the early exit at `RotationBean.java:205` too. A stale failure currently contributes to the decision to defer another pass even if the mark did not stick.
 
-## 2. Medium · A fetch by name can return bytes that never belonged to that name
+## 2. Medium · A fetch by name chooses a file after the name becomes ambiguous
 
-A client that fetches `draft` can get the contents of `Final`, even when a different file now owns `Draft`. The client can act on the wrong version if it trusts a successful lookup. ID-based fetches should continue to follow the same object across a rename.
+**Reproduced on both databases** in `AbstractNameRaceTest.testReviewAmbiguity`. Fetch `draft` in a Circle where only a 10-byte `Draft` matches. Before the whole-object query, commit a second `Draft` in a subfolder, then replace the original's content with 23 bytes without changing its metadata. The fetch returned 200 with the original ID and 23 bytes. The metadata-only overload returned 200 and size 23. Fresh requests both returned 406.
 
-**Reproduction.** Start with a 10-byte file called `Draft`. Fetch by `dataName = draft` and Circle, omitting `dataId`. In `AbstractNameRaceTest.overtaken`, just before the first statement that reads `eds_data_parts`, commit one update that renames the file to `Final` and replaces its contents with 23 different bytes. In the last case, also commit a new 14-byte `Draft` before letting the read run.
+There was **no point when those 23 bytes were the unique match**. The order of the two commits rules out an ordinary stale read. The previous day's rename fix works when the selected row changes its name. Here that row keeps its name, parent, media type and Name Key.
 
-| Request | In-flight result | Identical fresh request |
-|---|---|---|
-| Fetch content | 200, `Final`, exact 23 replacement bytes | 404 |
-| Fetch metadata through the core overload | 200, `Final`, size 23 | 404 |
-| Fetch content after name reuse | 200, `Final`, exact 23 replacement bytes | 200, `Draft`, size 14 |
+**Cause.** `managers/FetchDataManager.java:248–265,291–311` only repeats the lookup when the selected row changes. `model/DataDao.java:55–68,397–405` checks those four metadata fields by ID. A change to the set of matches goes unnoticed. The existing ambiguity test in `AbstractNameRaceTest.java:1394–1407` also changes the original's media type, which forces the retry. The contract requires refusal on multiple visible matches (`BEHAVIOUR.md:354–359`, `POST /data/fetchData`).
 
-**Cause and correction.** `managers/FetchDataManager.java:198–205,231–250` resolves the folded name once. The new whole-object query correctly notices the rename (`model/DataDao.java:55–68,381–397`), but `readDataObject` refreshes and retries the original row by ID at lines 268–286. The second read is internally consistent and no longer matches the request. The name contract is in `data.md:101–114`. The existing rename tests at `AbstractNameRaceTest.java:533–565` request an ID.
+**Correction.** Resolve the unique visible match and read its version from one snapshot. If using a retry, validate both the candidate set and the content version, including uploads that update a row in place. Preserve the Circle scope, folding, expiry and feature-state rules. An ID fetch should still follow the specified object.
 
-Carry the original folded name into retries. On a mismatch, repeat the scoped lookup and ambiguity checks within the retry budget, or return a retryable conflict. Preserve case-insensitive matches. Test an ID-based request alongside the name-based ones so the fix preserves the two different lookup rules.
+## 3. Medium · A named folder can return children added only after it lost the name
 
-## 3. Low · A reply can lose its parent ID in the response while it is being read
+**Reproduced on both databases** in `AbstractNameRaceTest.testReviewFolderByName`. Start with an empty folder `Draft`. Fetch it by `draft`. Immediately before the child page query, commit a rename to `Final`, then add a file inside `Final`. The outstanding request returned 200 and that child's ID. A fresh lookup of `draft` returned 404. When the folder was called `Draft`, the child did not exist.
 
-This also affects the ordinary two-entry case with a single declaration. A client can receive a reply that contradicts its own `about` filter. No inconsistent rows remain after the deletion in this case.
+**Cause.** `managers/FetchDataManager.java:146–189` routes folders directly to a page by parent ID, outside the file retry loop. The queries in `model/entities/MetadataEntity.java:87–129` have no test of the parent's current name. This is distinct from R20-DATA-6, which concerns the size of an item already selected for a listing.
 
-**Reproduction.** Create a note and one reply. Confirm that filtering by the note ID returns the reply with that ID in `about`. Use `AbstractFeatureRaceTest.readBeside(Moment.AFTER, …)` to commit removal of the note and reply after the entry and content query, before the next statement. Test a page filtered to the note and a separate read by the reply's ID. All four responses across the databases were 200 and contained the right reply ID and content but `about = null`. A fresh listing was empty. Before the commit the reply had a parent. After the commit neither existed.
+**Correction.** Include folder resolution in the same consistent read as the page and count. Handle empty pages explicitly so a missing or renamed folder is distinguishable from a valid empty one. Test a reused name as well as an ID-based listing. A fix confined to `readDataObject` leaves this path unchanged.
 
-**Cause and correction.** `model/FeatureDao.java:60–72` loads the entry and content together. `managers/FeatureManager.java:1331–1332,1349` translates the internal parent ID with a later query (`FeatureDao.java:193–202`). The second statement sees the deletion. Project the parent's external ID in the same statement as the entry, using a left join so genuine roots remain visible. Use that result for both single reads and pages. Review the content-free page at `FeatureManager.java:671` for the same split. The tests here exercise the two reads with content.
+## 4. Low · Rotation can clear a failure recorded after it selected a batch
 
-## 4. Low · The last part of a sampling pause still appears in the first load sample
+**Reproduced on both databases** in `AbstractRotationLockOrderTest.testReviewRotationRecheck`. Select one object for rotation. Simulate a malformed stored checksum while keeping its content intact, then run the ordinary sanity check in a separate transaction. It committed `FAILED`. Process the previously selected ID. The worker returned true, the persisted status became `OK`, and the rotation ended with `DONE`. No Member fetched or replaced the object.
 
-The fix for R19-STATUS-1 now discards counts on each disabled tick. It misses activity after the final disabled tick. The first new sample and the five-minute history can include requests, failures and active accounts recorded while gathering was off. The gap is normally less than a second and can grow when the scheduler skips a run (`eds-quarkus`, `StatusSchedule.gather`).
+**Cause.** `model/RotationDao.java:150–156` excludes failed rows when building the batch. After locking, `managers/RotationManager.java:244–260` checks the version alone. The content can still be read when only the checksum was damaged. The rewrite generates a fresh checksum and `model/DataDao.java:135–141` resets the status. The result depends on whether the same sanity check commits before or after selection. The design says failed objects are skipped and hold up completion (`RUNTIME.md:875–888`, `RUNNING.md:988`).
 
-**Reproduction.** Take a sample at second 1. Tick with interval zero at seconds 2 and 3. Call the existing `countOne` helper once after each disabled tick. Re-enable sampling at second 4. The first sample and the day both included the second request, one failure, 100 bytes in, 200 out, 2 ms, one account and one refused recovery. The lifetime refusal count correctly remained two. The existing `StatusCollectorTest.java:179–198` leaves the gap after the last disabled tick empty.
+**Correction.** Read status with the key ID under the content lock, then skip a newly failed row before rewriting any parts. Preserve the existing exclusion on the initial query. This needs a separate fix from finding 1, which concerns a failure saved after the worker releases its lock.
 
-**Cause and correction.** `status/StatusCollector.java:237–252` discards unfinished counts on an interval change only if the previous interval was positive. A zero-to-positive transition therefore carries the last counts forward, contrary to `accessories/design/STATUS.md:47–50`. Track an observed pause separately from initial startup. Drain the pending counts on resumption and preserve lifetime totals. Test the first enabled interval as well, to catch an extra drain.
+## 5. Low · A single oversized socket GET closes an otherwise idle connection
 
-## Retention policy to clarify · Switching to one entry per Member
+**Reproduced** with the in-memory connection and feature response fixture in `SocketHubPageTest.testReviewGetLargeEntry`. A 24 MiB entry produces 32 Mi characters of Base64 before its name and frame overhead. With no pending messages, the connection received close code 1013. The promised result is an `ERROR` frame with 413 and a usable connection (`RUNTIME.md:688–696`). The default inline limit is 10 MiB. This case needs a larger custom declaration, within the supported 64 MiB limit (`BEHAVIOUR.md:651`). I tested the hub with a generated response, without sending a large body over HTTP.
 
-Both databases retained two notes from the same author after a change from `keep: all` to `keep: member` and two further adds. Each add replaced the newest note, retaining its ID. The older note stayed in the listing. `model/FeatureDao.java:73–74,221–230` orders newest first and returns only the first match. `managers/FeatureManager.java:436–445` returns immediately after replacing it.
+**Cause and correction.** `socket/SocketHub.java:1215–1256` checks the cost of a single `LIST` answer, but `GET` goes directly to `answer`. At lines 2034–2056 and 1714–1716 the queue treats an individually oversized reply as a slow connection. Check the single reply against the connection limit before enqueueing it. Return a correlated 413 and suggest REST for a single entry. Test that a subsequent small request succeeds on the same connection.
 
-The contract describes one entry per Member (`features.md:50`) but gives no migration rule for existing duplicates. The patch records the current behavior as a passing characterization test. Decide whether to document that exception or require reconciliation before accepting such a change. Automatically deleting the older entries could take their replies with them.
+## 6. Low · The sanity alarm can stay DOWN with no objects left to check
 
-## Reproducing the findings
+**Reproduced on H2** in `SanityRunTest.testReviewAlarmAtLimit`. I used the fixture's reduced capacity of one remembered failure (production uses 1,000). Two failed reads set `moreUncheckable`. After recovery the next run left zero due. For ten more runs, exactly one object became due and filled that run's byte budget. Each run checked it successfully and ended with zero due, but `moreUncheckable` stayed true. With that arrival pattern the alarm has no way to clear. The problem requires a previous overflow and a limited budget.
 
-Apply the accompanying test-only patch in a disposable copy at `5c810492`. Run these commands at its root with JDK 25. For the PostgreSQL cases, set `EDS_TEST_POSTGRESQL_URL` to a JDBC URL for an **empty, disposable test database** before running Maven. The fixtures drop and recreate schemas. Without it, the H2 and collector tests still run.
+**Cause.** At `SanitizerBean.java:277–289`, when the budget is used up on the last item, the loop retains the nonempty batch and reports that it did not reach the end. `UncheckableObjects.java:55–60,79–92` then retains the cursor and requires a complete pass from the front to clear the alarm. Quarkus `SanityHealthCheck.java:47–52` reports DOWN solely on that flag. See `RUNTIME.md:972–976` and the recovery guidance in `RUNNING.md:1639–1642`.
 
-```bash
-git apply --check ../REVIEW_CODEX_tests.patch
-git apply ../REVIEW_CODEX_tests.patch
-mvn -Dstone -pl eds-api,eds-core -am test \
-  '-Dtest=NameRace*Test#testReview*,FeatureRace*Test#testReview*,StatusCollectorTest#testReview*' \
-  -Dsurefire.failIfNoSpecifiedTests=false
-```
+**Correction.** Distinguish an exhausted batch from a partially processed one. If the budget alone ended a completed batch, check for one more due ID without reading content. Preserve the alarm across a failed query, a disabled check, and partial passes. Include a control with a genuinely unresolved object earlier than the cursor.
 
-With both databases, the reviewed code produced **15 assertion failures, two passes and zero errors** among the 17 new cases. Six failures cover name lookup, four cover deletion and pruning, four cover reply reads, and one covers the sampling pause. The two passing cases document the `member` transition. With H2 alone expect eight assertion failures and one passing characterization case. The patch changes three test files. It contains no production changes or database configuration.
+## Verification and coverage
 
-**Controls.** I reran the same tests in a separate copy with four temporary changes. I returned 503 if a name-based fetch refreshed to a different folded name, traversed all descendants of acyclic chains while checking closed entries on explicit removal, selected the parent ID in the entry query, and drained outstanding counts when sampling resumed. All 17 passed. The 503 experiment tests the cause. Repeating the lookup may give a better answer when the name was reused.
-
-In the temporary copy Hibernate rejected the first version of the parent join. Moving the joins after `cross join total t` resolved it. A first version of the traversal also changed the behavior of an old cycle. `FeaturesTest.testAnOldCycleOfMoreThanARemovalTakesIsRemovedByTwo` at lines 1785–1802 deliberately expects two removals for an 18-entry cycle. Keep the legacy limit specific to an actual cycle, or change that test and the documented behavior together. The final diagnostic kept the limit when the root of an explicit removal was itself in a cycle. All 252 selected cases and 12 time-zone cases passed in that final control run, including all 17 patch cases. I compared the JUnit results by class and method between the original and diagnostic implementations.
-
-## CodeQL and scope
-
-I ran CodeQL 2.27.7 with Java queries 1.12.2 on a clean offline Stone compile. Maven compiled 322 Java sources across the API, core and Quarkus modules. The CodeQL archive contained all 302 implementation sources. The other 20 files were `package-info.java`. The selection comprised 106 correctness queries from `Likely Bugs`, covering collections, comparisons, concurrency, null handling, resource lifetimes and other Java mistakes.
-
-**Nine alerts reviewed.** None established another defect. Two conditional expressions widen characters to integer code points. The `about` dereference at `FeatureManager.java:437` occurs under `member-about`, which requires a declared parent and a supplied entry (`FeatureDeclaration.java:357–359`, `FeatureManager.java:825–841`). The two stream wrappers borrow HTTP request streams. The two alerts in `PostgresPeers` concern work performed in the loop condition and a prepared statement retained until the sender closes its connection. The two ignored `text` return values are on a builder that mutates its own buffer.
-
-The comparison touched 59 production Java files. I traced selected behavior through data lookup and replacement, storage accounting, feature writes and reads, socket delivery, HTTP response handling and status collection. I also ran the project's existing backend regression suites. This pass covers functional correctness. It excludes vulnerability discovery, cryptanalysis, deployment review, Rune, the Go client and the separate system integration suite.
-
-## Existing tests on the reviewed code
-
-**4,882 passed, 16 skipped, no remaining failures or errors.** I ran Maven 3.9.12 offline with JDK 25, `-Dstone -pl eds-api,eds-core,eds-quarkus -am test`, in-memory H2 and a private PostgreSQL 18 instance. I checked the Surefire XML reports against the test source files and counted each class once across the original and resumed runs. Maven was allowed to continue after assertion failures. These counts exclude the patch and the diagnostic implementations.
+I ran the existing Stone suites in a clean export with JDK 25, Maven 3.9.12 offline, H2 and a private PostgreSQL 18.7 instance. The command used `-Dstone -pl eds-api,eds-core,eds-quarkus -am test`, four active processors and a 1,280 MiB heap cap. I allowed Maven to continue after test failures and checked the individual Surefire XML totals.
 
 | Module | Classes | Passed | Failed | Errors | Skipped |
 |---|---:|---:|---:|---:|---:|
-| eds-api | 49 | 625 | 0 | 0 | 1 |
-| eds-core, including the time-zone run | 258 | 3,787 | 0 | 0 | 11 |
-| eds-quarkus | 85 | 470 | 0 | 0 | 4 |
-| **Total** | **392** | **4,882** | **0** | **0** | **16** |
+| API | 49 | 628 | 0 | 0 | 1 |
+| Core including time-zone run | 290 | 4,578 | 0 | 0 | 11 |
+| Quarkus | 93 | 531 | 0 | 0 | 4 |
+| **Total** | **432** | **5,737** | **0** | **0** | **16** |
 
-The initial run hit a temporary storage quota during `EncryptedDataStoreTest` and left missing or incomplete reports. I reran the affected classes with a fresh test database. All six storage cases passed, including the 512 MiB copy with a 128 MiB child heap. The first Quarkus test JVM exited with code 137 during `EdsBodyReceiverTest`. The cause is unconfirmed. I resumed the 79 unfinished classes with a 1,280 MiB heap cap and three active processors. Of those 434 cases, 430 passed and four were skipped.
+The skips were one name reference case, eight H2 race cases, three Git checks in the exported tree and four web app cases. I verified the three ignore rules separately in the checkout. The six slow-reader tests passed. Quarkus subsequently logged a graceful shutdown timeout after 30 seconds, consistent with the existing R18-HTTP-6. I did not isolate the request responsible.
 
-The skips were one optional Unicode reference check, eight H2 race cases, three Git checks in the exported source copy and four web app cases excluded by the Stone profile. I separately verified all three ignore rules with `git check-ignore` in the checkout.
+The previous report's long-chain deletion, renamed-file lookup, missing parent ID and sampling-pause cases now have passing regression coverage. `FEATURES.md` also specifies what happens to existing duplicates when switching to one entry per Member. Findings 2 and 3 cover different interleavings.
 
-**Known behavior observed again.** All six `EdsSlowReaderTest` cases passed. During the following profile switch, Quarkus waited for HTTP requests from 18:24:11.921 to 18:24:41.922 and logged a graceful shutdown timeout. This matches R18-HTTP-6. I did not isolate the individual request responsible.
+I traced selected paths through data writes and reads, feature retention, account and Circle changes, rotation, background checking, status sampling, HTTP and socket delivery. This is a functional correctness review of the Java backend. It excludes vulnerability discovery, cryptanalysis, client code, deployment and the separate system integration suite. The diagnostic runs used a second export and a separate test database. I made no production changes and did not verify proposed fixes.
+
+## Reproduction appendix
+
+The test-only diff below produced **12 assertion failures and zero errors** in two targeted runs. Ten cases are shared across H2 and PostgreSQL, one uses the socket fixture and one uses H2. The tests deliberately establish intermediate observations before asserting the expected behavior. When turning them into permanent regressions, remove assertions that characterize a bad result. The socket fixture substitutes the large GET response for this diagnostic run only.
+
+Save just the diff block as `review.diff` beside a disposable source export at the reviewed revision. From that export, use the commands below. Set `EDS_TEST_POSTGRESQL_URL` to an **empty disposable database** for the PostgreSQL cases. The fixtures recreate schemas.
+
+```bash
+git apply --check ../review.diff
+git apply ../review.diff
+mvn -o -Dstone -pl eds-api,eds-core -am test \
+  '-Dtest=NameRace*Test#testReview*,SocketHubPageTest#testReview*,RotationLockOrder*Test#testReview*,SanityRunTest#testReview*' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+<details>
+<summary>JUnit diagnostic patch against 54b14d093</summary>
+
+```diff
+--- a/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java
+@@ -2513,4 +2513,34 @@
+         final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
+         assertEquals(parts, stored);
+     }
++
++    @Test
++    void testReviewFolderByName() {
++        final String circle = createCircle("folder review");
++        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
++        final AtomicReference<String> child = new AtomicReference<>();
++        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, false),
++                new Moment(sql -> sql.contains("eds_metadata") && sql.contains("parent_id") && sql.contains("order by") && sql.contains(" desc"), () -> {
++                    commit(patch(folder, FINAL, null, null, null));
++                    child.set(addWith(circle, folder, generateData(14)));
++                }));
++        assertNotFound(overtaken(em -> fetchByName(em, circle, false)));
++        assertEquals(List.of(child.get()), result.getMetadata().stream().map(Metadata::getDataId).toList());
++        assertNotFound(result);
++    }
++
++    @ParameterizedTest
++    @ValueSource(booleans = {false, true})
++    void testReviewAmbiguity(final boolean metadataOnly) {
++        final String circle = createCircle("duplicate review " + metadataOnly);
++        final String folder = addCommitted(circle, "Folder", Constants.FOLDER_TYPENAME);
++        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
++        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, metadataOnly), atTheLook(() -> {
++            commit(patch(addWith(circle, folder, generateData(14)), DRAFT, null, null, null));
++            commit(update(file, DRAFT, generateData(23)));
++        }));
++        assertEquals(406, overtaken(em -> fetchByName(em, circle, metadataOnly)).getReturnCode());
++        assertFetched(result, file, DRAFT, 23, metadataOnly);
++        assertEquals(406, result.getReturnCode());
++    }
+ }
+--- a/eds-core/src/test/java/net/haugr/eds/core/AbstractRotationLockOrderTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/AbstractRotationLockOrderTest.java
+@@ -2766,4 +2766,54 @@
+             }
+         }
+     }
++
++    @Test
++    void testReviewRotationRecheck() throws Exception {
++        String room = createCircleWithContent("review checked");
++        long circle = circleIdOf(room);
++        long id = dataRowOf(circle);
++        RotationManager.Rotation r = beginRotation(room, circle, settings);
++        assertEquals(List.of(id), inOwnTransaction(em -> new RotationManager(settings, em, null).next(r,100)));
++        inOwnTransaction(em -> em.createNativeQuery("update eds_data set checksum='invalid' where id=?").setParameter(1,id).executeUpdate());
++        var failed = inOwnTransaction(em -> new net.haugr.eds.core.managers.SanityManager(settings,em).processEntity(id));
++        assertEquals("FAILED",failed.status().name());
++        boolean moved = inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(r,id));
++        String state = inOwnTransaction(em -> em.createNativeQuery("select sanity_status from eds_data where id=?").setParameter(1,id).getSingleResult().toString());
++        assertEquals("FAILED",state,"moved="+moved+" end="+endOrMore(r));
++    }
++
++    @Test
++    void testReviewLateMark() throws Exception {
++        String room = createCircleWithContent("review mark");
++        long circle = circleIdOf(room);
++        long id = dataRowOf(circle);
++        String object = objectOf(id);
++        try (Connection cn=holder()) {
++            replaceParts(cn,id);
++            cn.commit();
++        }
++        byte[] replacement = generateData(123);
++        var write = uploadOf(object,replacement.clone());
++        var rotation = new AtomicReference<RotationManager.Rotation>();
++        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
++            if (rotation.get()==null && sql.toLowerCase(Locale.ROOT).contains("union all select d.id from eds_data")) {
++                var r = beginRotation(room,circle,settings);
++                rotation.set(r);
++                var ex = assertThrows(RuntimeException.class, () -> inOwnTransaction(em -> new RotationManager(settings,em,null).reencrypt(r,id)));
++                assertTrue(ex instanceof net.haugr.eds.core.exceptions.CryptoException ||
++                    (ex instanceof net.haugr.eds.core.exceptions.EDSException e && net.haugr.eds.core.stream.ContentCopier.isDamage(e)),ex.toString());
++            }
++            return sql;
++        }).openSession()) {
++            session.getTransaction().begin();
++            var resp = write.apply(session);
++            assertTrue(resp.isOk(), resp.getReturnMessage());
++            session.getTransaction().commit();
++        }
++        assertNotNull(rotation.get());
++        boolean marked = inOwnTransaction(em -> new RotationManager(settings,em,null).markFailed(rotation.get(),id));
++        boolean stuck = inOwnTransaction(em -> new RotationManager(settings,em,null).isOnlyFailedLeft(rotation.get()));
++        assertArrayEquals(replacement,read(object));
++        assertFalse(marked,"stuck="+stuck);
++    }
+ }
+--- a/eds-core/src/test/java/net/haugr/eds/core/SanityRunTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/SanityRunTest.java
+@@ -914,4 +914,24 @@
+             throw e.getCause();
+         }
+     }
++
++    @Test
++    void testReviewAlarmAtLimit() {
++        var ids = add(1,2);
++        var runner = bean(1);
++        failing.addAll(ids);
++        runner.sanitize();
++        assertAlarm(0,true);
++        failing.clear();
++        limitTo(1);
++        runner.sanitize();
++        assertEquals(0,SanityReport.current().run().due());
++        for (int n=3; n<=12; n++) {
++            add(n,1);
++            runner.sanitize();
++            assertEquals(1,SanityReport.current().run().checked());
++            assertEquals(0,SanityReport.current().run().due());
++        }
++        assertAlarm(0,false);
++    }
+ }
+--- a/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubPageTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubPageTest.java
+@@ -140,7 +140,14 @@
+ 
+         @Override
+         public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId, final ContentGate gate) {
+-            return load(token, 1, gate);
++            gate.loading(numberOf(identify(token).memberId()), 25_200_000);
++            final EntryResponse result = new EntryResponse();
++            final Entry entry = new Entry();
++            entry.setEntryId(entryId);
++            entry.setName("example");
++            entry.setContent("QUJD".repeat(8 * 1024 * 1024));
++            result.setEntries(List.of(entry));
++            return result;
+         }
+ 
+         private EntryResponse load(final byte[] token, final int count, final ContentGate gate) {
+@@ -658,4 +665,13 @@
+             events.add("abort");
+         }
+     }
++
++    @Test
++    void testReviewGetLargeEntry() {
++        final Peer peer = joined(MEMBER_2);
++        peer.tell(frame("GET", "\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\""));
++        awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
++        assertTrue(peer.events.isEmpty(), peer.events.toString());
++        assertEquals(413, peer.next().getInt("returnCode"));
++    }
+ }
+```
+
+</details>

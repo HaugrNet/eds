@@ -46,6 +46,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -141,8 +142,11 @@ final class SocketHubPageTest extends DatabaseSetup {
         }
 
         @Override
-        public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate) {
-            return load(token, ENTRIES, gate);
+        public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate,
+                                     final Consumer<EntryResponse> check) {
+            final EntryResponse page = load(token, ENTRIES, gate);
+            check.accept(page);
+            return page;
         }
 
         @Override

@@ -224,9 +224,20 @@ public class FeatureBean {
 
     /** As {@link #entries(byte[], String, String, EntryQuery)}, for who counts the large content which is loaded. */
     public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate) {
+        return entries(token, circleId, feature, query, gate, _ -> { });
+    }
+
+    /**
+     * As {@link #entries(byte[], String, String, EntryQuery, ContentGate)}, for who can refuse a page which was found: the check
+     * throws an {@link EDSException} then, and what the listing deleted is undone with it, as with any other refusal.
+     */
+    public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate,
+                                 final Consumer<EntryResponse> check) {
         return run(manager -> {
             manager.askBeforeLoading(gate);
-            return manager.entries(token, circleId, feature, query);
+            final EntryResponse page = manager.entries(token, circleId, feature, query);
+            check.accept(page);
+            return page;
         }, EntryResponse::new);
     }
 

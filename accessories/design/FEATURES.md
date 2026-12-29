@@ -187,7 +187,7 @@ open it, so what it is about stays too. Administrators do not get the right to o
   request shows it, in any state of the feature. It is deleted at the next add of the kind or, if the feature is `ON`, at a listing which
   could show the kind. Such a listing takes the lock of the Circle like a write; if there
   is no free place for a write it deletes nothing and still gives the right page.
-  Otherwise a listing takes no lock. If the page is refused, the deletion is undone with it. Until it is
+  Otherwise a listing takes no lock. If the page is refused, also as more than the connection of a socket may hold, the deletion is undone with it. Until it is
   deleted, a change, a removal or a closing by its ID still finds it, and a new entry can be about it; the filter `about` does not find it (404).
 - **Counting** gives the entries of a kind after a position. Clients count the unread ones this way.
 - An entry whose content cannot be decrypted is listed with `content` null.

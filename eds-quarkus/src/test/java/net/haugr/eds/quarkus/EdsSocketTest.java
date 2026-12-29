@@ -30,6 +30,7 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
+import jakarta.inject.Inject;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -42,9 +43,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.FeatureBean;
+import net.haugr.eds.core.socket.SmallHeapSocket;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -76,8 +81,15 @@ final class EdsSocketTest {
     private static final String SEALED_DECLARATION = """
             {"feature":"sealedtalk","version":1,"signals":0,"kinds":{"talk":{"add":"WRITE","size":1000}}}""";
 
+    private static final String AGED_PAGES_DECLARATION = """
+            {"feature":"agedpages","version":1,"kinds":{"photo":{"add":"WRITE","size":2097152},\
+            "old":{"add":"WRITE","keep":"age:1","size":10},"reply":{"add":"WRITE","about":"old","size":10}}}""";
+
     @TestHTTPResource("api/v1/socket")
     URI socketUri;
+
+    @Inject
+    FeatureBean features;
 
     @BeforeEach
     void apiRoot() {
@@ -557,6 +569,60 @@ final class EdsSocketTest {
 
     private static String declaration() {
         return declarationOf(DECLARATION);
+    }
+
+    /**
+     * A listing deletes what is past its age, with what is about it. If its page is more than the connection may hold, which a small
+     * heap lowers, it is refused, and the deletion is undone and not told; the next listing which is answered does both.
+     */
+    @Test
+    void testAListingWhichIsRefusedForTheConnectionDeletesNothing() throws Exception {
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        final String memberId = createMember("socket-aged");
+        final String member = login("socket-aged", MEMBER_CREDENTIAL);
+        as(admin).body(declarationOf(AGED_PAGES_DECLARATION)).when().put("/features/{feature}", "agedpages").then().statusCode(200);
+        final String circleId = as(member).body("{\"circleName\":\"Aged Circle\"}").when().post("/circles").then().statusCode(200).extract().path("circleId");
+        try (SmallHeapSocket socket = new SmallHeapSocket(features)) {
+            final String path = "/circles/" + circleId + "/features/agedpages";
+            as(member).body("{\"state\":\"ON\"}").when().put(path).then().statusCode(200);
+            final String entries = path + "/entries";
+            final String old = as(member).body("{\"kind\":\"old\",\"content\":\"YQ==\"}").when().post(entries)
+                    .then().statusCode(200).extract().path("entries[0].entryId");
+            final String reply = as(member).body("{\"kind\":\"reply\",\"content\":\"Yg==\",\"about\":\"" + old + "\"}").when().post(entries)
+                    .then().statusCode(200).extract().path("entries[0].entryId");
+            // Seven photos of 2 MiB: a page may hold them, this connection may not.
+            final String photo = "{\"kind\":\"photo\",\"content\":\"" + encode("a".repeat(2 * 1024 * 1024)) + "\"}";
+            for (int i = 0; i < 7; i++) {
+                as(member).body(photo).when().post(entries).then().statusCode(200);
+            }
+            await(() -> as(member).when().get(entries + '/' + old).statusCode() == 404);
+            assertEquals("READY", JsonPath.from(socket.ask("{\"type\":\"AUTH\",\"token\":\"" + member + "\"}")).getString("type"));
+            assertEquals("JOINED", JsonPath.from(socket.ask(join(circleId))).getString("type"));
+
+            final String list = "{\"type\":\"LIST\",\"circleId\":\"" + circleId + "\",\"feature\":\"agedpages\"";
+            final JsonPath refused = JsonPath.from(socket.ask(list + '}'));
+            assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+            assertEquals("The page is too large; ask for fewer entries, or without the content.", refused.getString("returnMessage"));
+            as(member).when().get(entries + '/' + reply).then().statusCode(200);
+
+            // Without the content the page fits: seven photos, and the two are gone.
+            final JsonPath page = JsonPath.from(socket.ask(list + ",\"bare\":true}"));
+            assertEquals("ENTRIES", page.getString("type"));
+            assertEquals(7, page.getList("entries").size());
+            as(member).when().get(entries + '/' + reply).then().statusCode(404);
+        } finally {
+            PassphraseActs.deleteCircle("socket-aged", MEMBER_CREDENTIAL, circleId);
+            as(admin).when().delete("/features/{feature}", "agedpages").then().statusCode(200);
+            PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+        }
+    }
+
+    private static void await(final BooleanSupplier condition) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < deadline, "It did not happen in time.");
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+        }
     }
 
     private static String declarationOf(final String text) {

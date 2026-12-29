@@ -1229,7 +1229,13 @@ public class SocketHub {
                 .after(frame.getAfter()).before(frame.getBefore()).oldestFirst(frame.getOldestFirst())
                 .limit(frame.getLimit()).content(!Boolean.TRUE.equals(frame.getBare()));
         try (FramePlace place = place(client)) {
-            answer(client, page(frame, circleId, checked(features.entries(client.token(), circleId, feature(frame), query, place))), place);
+            // The listing refuses a page whose content is more than a page may hold, before it reads any of it
+            // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
+            // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
+            // the same code. It is counted within the transaction of the listing, so a refusal undoes what that deleted.
+            final EntryResponse found = checked(features.entries(client.token(), circleId, feature(frame), query, place,
+                    page -> checkFits(page, "The page is too large; ask for fewer entries, or without the content.")));
+            answer(client, page(frame, circleId, found), place);
         }
     }
 
@@ -1247,12 +1253,6 @@ public class SocketHub {
     }
 
     private SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
-        // The listing refuses a page whose content is more than a page may hold, before it reads any of it
-        // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
-        // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
-        // the same code.
-        checkFits(found, "The page is too large; ask for fewer entries, or without the content.");
-
         final SocketFrame page = reply(SocketFrameType.ENTRIES, frame);
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());

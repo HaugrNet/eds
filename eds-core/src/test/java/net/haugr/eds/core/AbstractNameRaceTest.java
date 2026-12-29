@@ -1422,6 +1422,114 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(List.of(inside.get()), fetched.getMetadata().stream().map(Metadata::getDataId).toList());
     }
 
+    /** The first object keeps its name, and gets new content after a second one got the name: the new content was never the only match. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchByNameIsRefusedWhenASecondObjectGetsTheNameBeforeTheContentIsWritten(final boolean metadataOnly) {
+        final String circle = createCircle("by name second " + metadataOnly);
+        final String folder = addCommitted(circle, "Folder", Constants.FOLDER_TYPENAME);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, metadataOnly), atTheLook(() -> {
+            commit(patch(addWith(circle, folder, generateData(14)), DRAFT, null, null, null));
+            commit(update(file, DRAFT, generateData(23)));
+        }));
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertTrue(fetched.getMetadata().isEmpty());
+        assertNull(fetched.getData());
+    }
+
+    /** The folder loses its name before its page is read, and gets an object then, or stays empty. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchByNameOfAFolderRenamedMeanwhileIsAnsweredAsNotFound(final boolean empty) {
+        final String circle = createCircle("folder renamed " + empty);
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atThePage(() -> {
+            commit(patch(folder, FINAL, null, null, null));
+            if (!empty) {
+                addWith(circle, folder, generateData(14));
+            }
+        }));
+
+        assertNotFound(fetched);
+        assertTrue(fetched.getMetadata().isEmpty());
+    }
+
+    @Test
+    void testAFetchByNameListsTheFolderWhichGotTheNameOfAnotherMeanwhile() {
+        final String circle = createCircle("folder reused");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final AtomicReference<String> inside = new AtomicReference<>();
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atThePage(() -> {
+            commit(patch(folder, FINAL, null, null, null));
+            addWith(circle, folder, generateData(10));
+            inside.set(addWith(circle, addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME), generateData(14)));
+        }));
+
+        assertListed(fetched, inside.get());
+    }
+
+    @Test
+    void testAFetchByIdListsAFolderWhichIsRenamedMeanwhile() {
+        final String circle = createCircle("folder by id");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final AtomicReference<String> inside = new AtomicReference<>();
+
+        final FetchDataResponse fetched = overtaken(em -> fetch(em, folder, Way.CONTENT), atThePage(() -> {
+            commit(patch(folder, FINAL, null, null, null));
+            inside.set(addWith(circle, folder, generateData(14)));
+        }));
+
+        assertListed(fetched, inside.get());
+    }
+
+    /** The name goes to another object once the first one was read, and comes back to the first one with new content in the row it has. */
+    @Test
+    void testAFetchByNameReadsAnObjectAnewWhichGetsItsNameBack() {
+        final String circle = createCircle("by name back");
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        final String other = addCommitted(circle, "Other", Constants.DATA_TYPENAME, 14);
+        final byte[] content = generateData(23);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atTheLook(() -> { }),
+                new Moment(sql -> sql.contains("name_lower=?"), () -> {
+                    commit(patch(file, FINAL, null, null, null));
+                    commit(patch(other, DRAFT, null, null, null));
+                }),
+                atTheLook(() -> {
+                    commit(patch(other, "Other", null, null, null));
+                    commit(patch(file, DRAFT, null, null, null));
+                    upload(file, content);
+                }));
+
+        assertFetched(fetched, file, DRAFT, 23, false);
+        assertArrayEquals(content, fetched.getData());
+    }
+
+    /** New content in the content row which the Data Object has. */
+    private void upload(final String file, final byte[] content) {
+        final byte[] token = token(MEMBER_1);
+        final ProcessDataResponse response = inOwnTransaction(em ->
+                prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(content.clone()), content.length, null));
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    private static void assertListed(final FetchDataResponse fetched, final String inside) {
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertEquals(List.of(inside), fetched.getMetadata().stream().map(Metadata::getDataId).toList());
+        assertEquals(1L, fetched.getRecords());
+    }
+
+    /** The step is taken when the request has found the folder, and is about to read its page. */
+    private static Moment atThePage(final Runnable step) {
+        return new Moment(sql -> sql.contains("eds_metadata") && sql.contains("parent_id=?") && sql.contains(" desc"), step);
+    }
+
     /** The place for the content of the first one is given back, and one is asked for only if the content of the other one needs it. */
     @ParameterizedTest
     @CsvSource({ "14, 300 KB;given back", "400000, 300 KB;given back;400 KB" })

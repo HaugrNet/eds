@@ -173,6 +173,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 count = dao.countVisibleFolderContent(root.getId());
             }
             response = prepareResponse(root.getExternalId(), found, count);
+            // Let go: if another folder is read after this one, its page must not be given any of these from memory, as they were.
+            dao.detach(found);
         }
 
         return response;

@@ -53,7 +53,7 @@ public class DataDao extends CommonDao {
     // A Data Object as it is at one moment: its row, folder, thumbnail and content in one statement, which sees one snapshot of the
     // database, with the access of the Member. The content is joined twice: its length and first part always, all of it only up to the bound.
     private static final String WHOLE_OBJECT = """
-            select m.parentId, m.name, m.nameKey, m.mediaType, f, n, c.id,
+            select m.parentId, m.name, m.nameKey, m.mediaType, f.externalId, n.externalId, c.id,
                    (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes, d
             from MetadataEntity m
             join TrusteeEntity t on t.circle.id = m.circle.id and t.member = :member and t.trustLevel in :trustLevels
@@ -410,8 +410,8 @@ public class DataDao extends CommonDao {
                 && Objects.equals(metadata.getName(), row[1])
                 && Objects.equals(metadata.getNameKey(), row[2])
                 && Objects.equals(metadata.getMediaType(), row[3]);
-        final String folderId = ((MetadataEntity) row[4]).getExternalId();
-        final String thumbnailId = (row[5] instanceof MetadataEntity thumbnail) ? thumbnail.getExternalId() : null;
+        final String folderId = (String) row[4];
+        final String thumbnailId = (String) row[5];
         // Content without a part, which only a damaged database has, has a length of 0 and no first bytes.
         final byte[] first = (row[8] instanceof byte[] bytes) ? bytes : new byte[0];
         final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), first);

@@ -39,6 +39,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -56,6 +57,7 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -1497,18 +1499,138 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
                 atTheLook(() -> { }),
-                new Moment(sql -> sql.contains("name_lower=?"), () -> {
-                    commit(patch(file, FINAL, null, null, null));
-                    commit(patch(other, DRAFT, null, null, null));
-                }),
+                atTheName(() -> swap(file, FINAL, other)),
                 atTheLook(() -> {
-                    commit(patch(other, "Other", null, null, null));
-                    commit(patch(file, DRAFT, null, null, null));
+                    swap(other, "Other", file);
                     upload(file, content);
                 }));
 
         assertFetched(fetched, file, DRAFT, 23, false);
         assertArrayEquals(content, fetched.getData());
+    }
+
+    /** An object of the first folder is moved into the one which gets the name, and changed: the page has it as it is there. */
+    @Test
+    void testAFetchByNameListsAnObjectAsItIsInTheFolderWhichGotTheName() {
+        final String circle = createCircle("page moved");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String next = addCommitted(circle, "Next", Constants.FOLDER_TYPENAME);
+        final String child = addWith(circle, folder, generateData(14));
+        final AtomicReference<String> added = new AtomicReference<>();
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atThePage(() -> { }),
+                atTheName(() -> {
+                    swap(folder, FINAL, next);
+                    commit(patch(child, AFTER, next, PNG, null));
+                    added.set(addWith(circle, next, generateData(14)));
+                }));
+
+        assertEquals(Map.of(child, AFTER, added.get(), BEFORE), namesOf(fetched));
+        assertEquals(PNG, fetched.getMetadata().stream().filter(entry -> child.equals(entry.getDataId())).findFirst().orElseThrow().getMediaType());
+    }
+
+    @Test
+    void testAFetchByNameListsAFolderAnewWhichGetsItsNameBack() {
+        final String circle = createCircle("page back");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String next = addCommitted(circle, "Next", Constants.FOLDER_TYPENAME);
+        final String child = addWith(circle, folder, generateData(14));
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atThePage(() -> { }),
+                atTheName(() -> swap(folder, FINAL, next)),
+                atThePage(() -> {
+                    swap(next, "Next", folder);
+                    commit(patch(child, AFTER, null, null, null));
+                }));
+
+        assertEquals(Map.of(child, AFTER), namesOf(fetched));
+    }
+
+    /** The folder which gets the name holds the folder of the first object, which has another name by then. */
+    @Test
+    void testAFetchByNameListsTheFolderOfTheFirstObjectAsItIsNow() {
+        final String circle = createCircle("page parent");
+        final String outer = addCommitted(circle, "Outer", Constants.FOLDER_TYPENAME);
+        final ProcessDataRequest request = add(circle, outer, "Inner");
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+        final String inner = commit(request).getDataId();
+        final String file = addWith(circle, inner, generateData(14));
+        commit(patch(file, DRAFT, null, null, null));
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false),
+                atTheLook(() -> { }),
+                atTheName(() -> {
+                    swap(file, FINAL, outer);
+                    commit(patch(inner, "Inner now", null, null, null));
+                }));
+
+        assertEquals(Map.of(inner, "Inner now"), namesOf(fetched));
+    }
+
+    @Test
+    void testAFetchByNameReadsTheObjectWhichGotTheNameOfAFolder() {
+        final String circle = createCircle("folder to object");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String file = addCommitted(circle, "Other", Constants.DATA_TYPENAME, 14);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atThePage(() -> swap(folder, FINAL, file)));
+
+        assertFetched(fetched, file, DRAFT, 14, false);
+    }
+
+    /** The large content was read whole when the name goes to a small object: its place is given back, and no other one is asked for. */
+    @Test
+    void testAFetchByNameKeepsNoPlaceForAnObjectWhichLosesItsNameOnceItWasRead() {
+        final String circle = createCircle("place read");
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 300_000);
+        final String other = addCommitted(circle, "Other", Constants.DATA_TYPENAME, 14);
+        final NotingGate gate = new NotingGate(() -> { });
+
+        final FetchDataResponse fetched = overtaken(em -> prepareShareBean(em, settings).fetchData(named(circle), gate),
+                atTheLook(() -> { }), atTheLook(() -> { }), atTheName(() -> swap(file, FINAL, other)));
+
+        assertFetched(fetched, other, DRAFT, 14, false);
+        assertEquals("300 KB;given back", String.join(";", gate.asked));
+    }
+
+    /** Two folders take the name from each other each time once the page was read. */
+    @Test
+    void testAFetchByNameEndsIfTheNameGoesToAnotherFolderAtEachLook() {
+        final String circle = createCircle("folders in turn");
+        final String one = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String two = addCommitted(circle, "Other", Constants.FOLDER_TYPENAME);
+        final List<Moment> moments = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            moments.add(atThePage(() -> { }));
+            moments.add(atTheName(() -> swap(one, "Other", two)));
+            moments.add(atThePage(() -> { }));
+            moments.add(atTheName(() -> swap(two, "Other", one)));
+        }
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), moments.toArray(Moment[]::new));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertTrue(fetched.getMetadata().isEmpty());
+    }
+
+    /** The first one gives the name away, and the second one gets it. */
+    private void swap(final String from, final String newName, final String to) {
+        commit(patch(from, "Between", null, null, null));
+        commit(patch(to, DRAFT, null, null, null));
+        commit(patch(from, newName, null, null, null));
+    }
+
+    private static Map<String, String> namesOf(final FetchDataResponse fetched) {
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+
+        return fetched.getMetadata().stream().collect(Collectors.toMap(Metadata::getDataId, Metadata::getDataName));
+    }
+
+    /** The step is taken when the request is about to look the name up. */
+    private static Moment atTheName(final Runnable step) {
+        return new Moment(sql -> sql.contains("name_lower=?"), step);
     }
 
     /** New content in the content row which the Data Object has. */

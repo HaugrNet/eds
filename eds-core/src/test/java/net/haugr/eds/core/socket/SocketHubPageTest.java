@@ -114,11 +114,15 @@ final class SocketHubPageTest extends DatabaseSetup {
     void start() {
         shared = SerializedEntityManager.of(entityManager);
         features = new MadeEntries();
-        hub = new SocketHub(features, 60_000, Clock.fixed(Instant.now(), ZoneOffset.UTC), 3_600_000, null, new Peers(),
-                new SocketHub.Tuning(new UnsentBudget(SocketHub.MAX_PENDING_SENT * 4, SocketHub.MAX_PENDING_SENT * 2),
-                        new Heartbeat(nanos::get, Heartbeat.QUIET_MILLIS, Heartbeat.DEADLINE_MILLIS)));
+        hub = hub(60_000);
         assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "fast", FAST).isOk());
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "fast", FeatureState.ON).isOk());
+    }
+
+    private SocketHub hub(final long closeTimeoutMillis) {
+        return new SocketHub(features, closeTimeoutMillis, Clock.fixed(Instant.now(), ZoneOffset.UTC), 3_600_000, null, new Peers(),
+                new SocketHub.Tuning(new UnsentBudget(SocketHub.MAX_PENDING_SENT * 4, SocketHub.MAX_PENDING_SENT * 2),
+                        new Heartbeat(nanos::get, Heartbeat.QUIET_MILLIS, Heartbeat.DEADLINE_MILLIS)));
     }
 
     @AfterEach
@@ -506,6 +510,8 @@ final class SocketHubPageTest extends DatabaseSetup {
     /** The transport is shut before the library tells that the connection is closed: only then the Member is absent. */
     @Test
     void testAMemberWhosePageFailsIsToldAsAbsentOnceTheConnectionIsClosed() {
+        hub.shutdown();
+        hub = hub(100);
         final Peer watcher = joined(MEMBER_3);
         final Peer reader = joined(MEMBER_2);
         reader.tell(frame("JOIN", "\"unseen\":false"));
@@ -520,6 +526,8 @@ final class SocketHubPageTest extends DatabaseSetup {
         hub.closed(reader.id);
         final JsonObject gone = watcher.next();
         assertEquals(List.of("ABSENT", MEMBER_2_ID), List.of(gone.getString("type"), gone.getString("memberId")));
+        // Nothing of it is kept once the grace of a close is over.
+        awaitTrue(() -> hub.endingConnections() == 0);
     }
 
     /** The transport is shut on a thread of its own: until it is, nothing may follow the page which was cut. */

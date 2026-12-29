@@ -381,6 +381,11 @@ public class SocketHub {
         return unsent.underflowed();
     }
 
+    /** The connections which are closed, and not known to be shut yet, for the tests. */
+    int endingConnections() {
+        return closing.size();
+    }
+
     /** The places of a Member after AUTH which are taken, for the tests. */
     int placesTaken(final String memberId) {
         return places.getOrDefault(memberId, 0);
@@ -2323,7 +2328,7 @@ public class SocketHub {
 
         /** The transport is forced shut without a graceful close, if it isn't yet: on a virtual thread of its own. */
         private void abort() {
-            if (!aborted.get()) {
+            if (!aborted.get() || sender.isTerminated()) {
                 Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(this::shut);
             }
         }
@@ -2335,6 +2340,9 @@ public class SocketHub {
                 stop();
                 // Until the send has ended its frame is counted, and the connection is one of those which are being shut.
                 sender.close();
+                hub.closing.remove(this);
+            } else if (sender.isTerminated()) {
+                // It was shut before the hub was told that it is closed, and was added since.
                 hub.closing.remove(this);
             }
         }

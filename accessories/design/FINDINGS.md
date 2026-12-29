@@ -325,6 +325,7 @@ Old, harmless points which the reviews of other changes came across (Low or Info
 - With `eds.auth.acts.need.passphrase` on, "Update" of a feature in Rune and `offer` of Tolk are refused, as both send a session only; the setting is off by default.
 - When the check of a client's access fails, the entry which was about to be sent to it is dropped without a sign to the client (`SocketHub`).
 - When a second replacement of the MasterKey is started with its two sources in the wrong order, the log still says that the replacement is done.
+- When the mark of damaged content in a rotation of the Circle Secret meets a database which fails, or a row which an upload holds for longer than the timeout, the job ends and begins again after 30 s or more; `RUNTIME.md` says that a failure of the database only leaves the object for the next round.
 
 **Rune**
 - `accept.ts` shows raw text of the generated client; the same at a connection lost while joining.

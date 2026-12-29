@@ -20,8 +20,11 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.container.ContainerResponseContext;
 import jakarta.ws.rs.container.ContainerResponseFilter;
+import jakarta.ws.rs.core.StreamingOutput;
 import jakarta.ws.rs.ext.Provider;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.source.RequestEnd;
 import net.haugr.eds.core.status.StatusCollector;
 
 /**
@@ -34,6 +37,10 @@ import net.haugr.eds.core.status.StatusCollector;
  * a success. The sizes are those the headers tell; a body without a length
  * isn't counted.</p>
  *
+ * <p>A request is counted when its answer is made. The answer of a download is
+ * only made while it is sent, so a download is counted when the request has
+ * ended ({@link RequestEnd}): sent, or left by its client.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -41,6 +48,7 @@ import net.haugr.eds.core.status.StatusCollector;
 public final class StatusFilter implements ContainerRequestFilter, ContainerResponseFilter {
 
     private static final String STARTED = "eds.status.started";
+    private static final String DOWNLOAD = "eds.status.download";
 
     /**
      * Default Constructor.
@@ -59,9 +67,43 @@ public final class StatusFilter implements ContainerRequestFilter, ContainerResp
     @Override
     public void filter(final ContainerRequestContext request, final ContainerResponseContext response) {
         final Object started = request.getProperty(STARTED);
-        final long nanos = (started instanceof Long start) ? (System.nanoTime() - start) : 0;
+        final long start = (started instanceof Long nanos) ? nanos : System.nanoTime();
         final boolean failure = (response.getStatus() >= 400)
                 || ((response.getEntity() instanceof EDSResponse answer) && !answer.isOk());
-        StatusCollector.getInstance().request(nanos, failure, request.getLength(), response.getLength());
+        final Answer answer = new Answer(start, failure, request.getLength(), response.getLength());
+        if (request.getProperty(DOWNLOAD) instanceof Download download) {
+            // Refused before its first byte: the answer of the same request is another one now.
+            download.answer = answer;
+        } else if (response.getEntity() instanceof StreamingOutput) {
+            final Download download = new Download(answer);
+            request.setProperty(DOWNLOAD, download);
+            RequestEnd.onEnd(download::ended);
+        } else {
+            answer.count();
+        }
+    }
+
+    private record Answer(long start, boolean failure, long in, long out) {
+
+        private void count() {
+            StatusCollector.getInstance().request(System.nanoTime() - start, failure, in, out);
+        }
+    }
+
+    /** A download which is counted once, though its end may be told twice. */
+    private static final class Download {
+
+        private final AtomicBoolean counted = new AtomicBoolean(false);
+        private volatile Answer answer;
+
+        private Download(final Answer answer) {
+            this.answer = answer;
+        }
+
+        private void ended() {
+            if (counted.compareAndSet(false, true)) {
+                answer.count();
+            }
+        }
     }
 }

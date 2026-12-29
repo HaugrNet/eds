@@ -69,7 +69,8 @@ else. It is a key and not a login, because a login would need a passphrase in th
 Once a second the stone looks whether a sample is due. Counting must cost next to nothing, and no request waits
 for a sample.
 
-- Every request of the REST API is counted when it ends: its time, the bytes the headers tell in both directions (a body without a length counts 0), and
+- Every request of the REST API is counted when its answer is made, just before it is written; a download, whose answer is made while it is sent,
+  when it has ended, sent or left by its client. Counted are its time until then, the bytes the headers tell in both directions (a body without a length counts 0), and
   whether it failed. Failed is an HTTP status from 400, or a return code which is not a success, since the JSON operations
   answer 200. `GET /openapi.json` counts when it begins, with its bytes and no time.
 - A sample takes all counts at once and starts them anew, so a request is in exactly one. `requestMillis` is 0 without a request.

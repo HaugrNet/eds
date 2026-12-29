@@ -32,6 +32,7 @@ import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -2115,6 +2116,46 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals(1L, count(Sql.COUNT_ENTRIES));
         assertNull(turnOf(features, newest).getAbout());
         assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    @Test
+    void testOfWhatIsPrunedTogetherEachIsToldBeforeTheEntryItIsAbout() {
+        final List<FeatureEvent> events = new ArrayList<>();
+        final FeatureBean features = new FeatureBean(entityManager, settings, events::add);
+        // Two plans, one about a step which is about the other; then plans are about nothing, and only the newest is kept.
+        declare(features, kind("plan", ""), kind("step", about("plan")));
+        final String root = turn(features, "plan", null);
+        final String middle = turn(features, "step", root);
+        declare(features, kind("plan", about("step")), kind("step", ""));
+        final String leaf = turn(features, "plan", middle);
+        declare(features, kind("plan", ", \"keep\": \"count:1\""), kind("step", about("plan")));
+        events.clear();
+
+        final String added = turn(features, "plan", null);
+
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertEquals(List.of(leaf, middle, root, added), events.stream().map(event -> event.entry().getEntryId()).toList());
+    }
+
+    @Test
+    void testTheTimeAnEntryTellsIsTheOneItsAgeIsCountedFrom() {
+        final FeatureBean features = features();
+        declare(features, kind("post", ", \"keep\": \"age:60\""));
+        final EntryResponse response = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("post", null, null, "post"));
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final Entry added = response.getEntries().getFirst();
+        final EntryEntity stored = entity(added);
+        assertEquals(stored.getAdded(), added.getAdded());
+
+        // Its metadata was made 30 seconds before, as storing the content took so long.
+        stored.getMetadata().setAdded(stored.getAdded().minusSeconds(30));
+        entityManager.flush();
+        entityManager.clear();
+        // As the database has it, which keeps microseconds.
+        final LocalDateTime kept = entity(added).getAdded();
+
+        assertEquals(kept, turnOf(features, added.getEntryId()).getAdded());
+        assertEquals(List.of(kept), features.entries(session(MEMBER_2), CIRCLE_1_ID, TURNS, EntryQuery.all()).getEntries().stream().map(Entry::getAdded).toList());
     }
 
     @Test

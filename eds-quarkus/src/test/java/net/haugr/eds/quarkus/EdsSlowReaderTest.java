@@ -54,6 +54,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.status.StatusCollector;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -169,6 +170,37 @@ final class EdsSlowReaderTest {
         assertTrue(pool.getMetrics().maxUsedCount() < poolSize,
                 "The downloads used up the " + poolSize + " connections of the database: " + pool.getMetrics().maxUsedCount());
         assertEquals(0, pool.getMetrics().awaitingCount(), "A request waits for a connection of the database.");
+    }
+
+    @Test
+    void testADownloadIsCountedWhenItHasEnded() throws ExecutionException, TimeoutException, InterruptedException {
+        final String session = fixture();
+        final long before = StatusCollector.getInstance().sampleLoad(System.nanoTime()).getSequence();
+
+        slowDownload(session);
+        assertEquals(Map.of(OK, 1), answers());
+        assertEquals(1, StreamLimit.SHARED.running());
+        assertEquals(0, countedSince(before, "requests"));
+
+        // Its client leaves: it is counted, once, with the bytes its headers told.
+        downloads.forEach(Download::cancel);
+        assertTrue(noPlacesTaken(), STILL_TAKEN + StreamLimit.SHARED.running());
+        assertTrue(await(() -> countedSince(before, "requests") > 0, 30), "The download was not counted.");
+        assertEquals(1, countedSince(before, "requests"));
+        assertEquals(CONTENT_SIZE, countedSince(before, "bytesOut"));
+
+        // And one which is read to its end.
+        given().header("Authorization", "Bearer " + session).when().get(CONTENT, dataId).then().statusCode(200);
+        assertTrue(await(() -> countedSince(before, "requests") > 1, 30), "The second download was not counted.");
+        assertEquals(2, countedSince(before, "requests"));
+        assertEquals(0, countedSince(before, "failed"));
+    }
+
+    /** What the samples after the given one add up to: the scheduler of the stone takes samples too. */
+    private static long countedSince(final long sequence, final String name) {
+        StatusCollector.getInstance().sampleLoad(System.nanoTime());
+
+        return StatusCollector.getInstance().load(sequence).getSamples().stream().mapToLong(sample -> Math.round(sample.getValues().get(name))).sum();
     }
 
     @Test

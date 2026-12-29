@@ -183,11 +183,11 @@ open it, so what it is about stays too. Administrators do not get the right to o
   never made shorter, because clients take a page with fewer entries than the limit for the last one.
   A page without content, and one entry read by itself, have no such bound.
 - What is measured, what is returned and each entry's position, name and content come from one snapshot of the database.
-- **Past its age** (`added` earlier than now less the seconds): no listing, no count, no read of one entry and no data
+- **Past its age** (`added`, the time of its own row in `eds_entries`, earlier than now less the seconds; the data requests tell that of its object, which is made a moment before): no listing, no count, no read of one entry and no data
   request shows it, in any state of the feature. It is deleted at the next add of the kind or, if the feature is `ON`, at a listing which
   could show the kind. Such a listing takes the lock of the Circle like a write; if there
   is no free place for a write it deletes nothing and still gives the right page.
-  Otherwise a listing takes no lock. If the page is refused, the deletion is undone with it. Until it is
+  Otherwise a listing takes no lock. If the page is refused, also as more than the connection of a socket may hold, the deletion is undone with it. Until it is
   deleted, a change, a removal or a closing by its ID still finds it, and a new entry can be about it; the filter `about` does not find it (404).
 - **Counting** gives the entries of a kind after a position. Clients count the unread ones this way.
 - An entry whose content cannot be decrypted is listed with `content` null.
@@ -233,7 +233,7 @@ A kind or an ID which is not valid is not repeated in a message.
 - The answers on the socket keep the content, unless the answer to a write would be more than the connection may hold: then
   `content` is null as above, and the `entries` of a removal are. Its announcements follow the same limit of 16384 characters.
 - After the commit, and only then, each connection which joined the Circle is told: `ADDED`, `CHANGED`
-  (change, replacement, closing, opening) and `REMOVED` with the entry, `FEATURE` for a changed state or a removed feature. A removal tells the deepest entries first; what an
+  (change, replacement, closing, opening) and `REMOVED` with the entry, `FEATURE` for a changed state or a removed feature. Of entries removed together, each is told before the entry it is about (but for entries about each other, and what is about those, from an old declaration); what an
   add prunes is told before its `ADDED`. If one request removes more than 200 entries, one `FEATURE` takes the
   place of all its `REMOVED`, and the client reads the entries again.
 

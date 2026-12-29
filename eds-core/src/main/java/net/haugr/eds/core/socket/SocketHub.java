@@ -182,6 +182,8 @@ public class SocketHub {
     static final long SIGNAL_FRAME_RATE = 50;
     /** What an entry of a page takes besides its content and name, when its frame is built (characters, rounded up). */
     static final long ENTRY_FRAME_OVERHEAD = 512;
+    /** How often the access is checked for one announcement, if it changes during each check: then the announcement is dropped. */
+    private static final int MOST_CHECKS = 5;
     /** The changes of entries a connection may make at once, and how many come back a second. */
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
@@ -685,20 +687,40 @@ public class SocketHub {
      */
     private void sendChecked(final Client client, final String circleId, final String json, final long cost) {
         client.held.incrementAndGet();
-        client.run(() -> {
-            try {
-                if (stale(client, circleId)) {
-                    check(client);
+        client.heldTexts.add(new Held(circleId, json, cost));
+        client.run(() -> sendHeld(client, 1));
+    }
+
+    /**
+     * Sends the first of what is held for a connection, on the thread which handles its frames. The answer to a write sends all
+     * of it early, so the task which was queued for a text may find nothing left. Once a check has failed, none is made for the
+     * others: nothing is sent which wasn't checked.
+     */
+    private void sendHeld(final Client client, final int most) {
+        boolean checked = true;
+        for (int sent = 0; sent < most; sent++) {
+            final Held next = client.heldTexts.poll();
+            if (next != null) {
+                try {
+                    // One look after each check, which holds for the sending too: a change behind it comes too late for this one,
+                    // as for an announcement which is sent at once. If the access changed during the check, it is checked again.
+                    boolean stale = stale(client, next.circleId());
+                    for (int checks = 0; checked && stale && (checks < MOST_CHECKS) && client.circles.contains(next.circleId()); checks++) {
+                        checked = check(client);
+                        stale = stale(client, next.circleId());
+                    }
+                    if (!stale && client.circles.contains(next.circleId())) {
+                        client.sendText(next.json(), next.cost(), false);
+                    }
+                } finally {
+                    client.held.decrementAndGet();
                 }
-                // Not if the check failed, so it is still stale: nothing is
-                // sent which wasn't checked.
-                if (client.circles.contains(circleId) && !stale(client, circleId)) {
-                    client.sendText(json, cost, false);
-                }
-            } finally {
-                client.held.decrementAndGet();
             }
-        });
+        }
+    }
+
+    /** An announcement of a Circle which waits for a check of the access. */
+    private record Held(String circleId, String json, long cost) {
     }
 
     // =========================================================================
@@ -1229,7 +1251,13 @@ public class SocketHub {
                 .after(frame.getAfter()).before(frame.getBefore()).oldestFirst(frame.getOldestFirst())
                 .limit(frame.getLimit()).content(!Boolean.TRUE.equals(frame.getBare()));
         try (FramePlace place = place(client)) {
-            answer(client, page(frame, circleId, checked(features.entries(client.token(), circleId, feature(frame), query, place))), place);
+            // The listing refuses a page whose content is more than a page may hold, before it reads any of it
+            // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
+            // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
+            // the same code. It is counted within the transaction of the listing, so a refusal undoes what that deleted.
+            final EntryResponse found = checked(features.entries(client.token(), circleId, feature(frame), query, place,
+                    page -> checkFits(page, "The page is too large; ask for fewer entries, or without the content.")));
+            answer(client, page(frame, circleId, found), place);
         }
     }
 
@@ -1246,13 +1274,7 @@ public class SocketHub {
         }
     }
 
-    private SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
-        // The listing refuses a page whose content is more than a page may hold, before it reads any of it
-        // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
-        // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
-        // the same code.
-        checkFits(found, "The page is too large; ask for fewer entries, or without the content.");
-
+    private static SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
         final SocketFrame page = reply(SocketFrameType.ENTRIES, frame);
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());
@@ -1452,6 +1474,8 @@ public class SocketHub {
             done.setEntries(null);
             text = SocketCodec.write(done);
         }
+        // What the write announced comes first, also if it waits for a check of the access.
+        sendHeld(client, client.held.get());
         client.sendText(text, cost(text), false);
     }
 
@@ -1477,11 +1501,19 @@ public class SocketHub {
         }
     }
 
-    private void check(final Client client) {
+    /**
+     * Checks which Circles a connection may still read, and tells it of those it may not.
+     *
+     * @return False if that could not be found out, or the connection is closed
+     */
+    private boolean check(final Client client) {
         final byte[] token = client.token.get();
-        if (token == null) {
-            return;
-        }
+
+        return (token != null) && check(client, token);
+    }
+
+    private boolean check(final Client client, final byte[] token) {
+        boolean succeeded = false;
         try {
             // The versions before the check: a change committed meanwhile is
             // checked again.
@@ -1509,6 +1541,7 @@ public class SocketHub {
                     client.send(left);
                 }
             }
+            succeeded = true;
         } catch (EDSException e) {
             if ((e.getReturnCode() == ReturnCode.AUTHENTICATION_WARNING) || (e.getReturnCode() == ReturnCode.AUTHORIZATION_WARNING)) {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, e.getMessage());
@@ -1518,6 +1551,8 @@ public class SocketHub {
         } catch (RuntimeException e) {
             LOGGER.warn("The socket connection {} could not be checked: {}", client.connection.id(), e.getMessage(), e);
         }
+
+        return succeeded;
     }
 
     /** A run of the heartbeat: a failure is logged, as a task of a scheduled executor which throws is never run again. */
@@ -1972,6 +2007,8 @@ public class SocketHub {
         private final AtomicLong access = new AtomicLong(0);
         /** What is told to the connection behind a check of its access, not yet sent. */
         private final AtomicInteger held = new AtomicInteger(0);
+        /** The announcements which wait for a check of the access, in their order: each is sent, or dropped, by the thread which handles the frames. */
+        private final Queue<Held> heldTexts = new ConcurrentLinkedQueue<>();
         /** Whether the connection still waits for its AUTH. */
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         /** A whole message of the connection has arrived: the stone owes it an answer. */

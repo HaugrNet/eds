@@ -641,7 +641,7 @@ The frames for entries are the REST operations of the same name, with the same r
 
 An entry has `entryId`, `circleId`, `feature`, `kind`, `position`, `about`, `name`, `memberId`, `accountName`, `added`, `changed`, `closed`, `content`; what is empty is left out. `ADDED` and `CHANGED` leave out a content of more than 16,384 characters of Base64, which the client reads with `GET`; `REMOVED` always does.
 
-**Announcements** (the rows from `ADDED` to `FILES`, and the last two) go to every connection which joined the Circle, on every stone, after the commit, whoever made the change and over whichever interface. The connection which asked gets them too, before its `DONE`. A request which fails announces nothing.
+**Announcements** (the rows from `ADDED` to `FILES`, and the last two) go to every connection which joined the Circle, on every stone, after the commit, whoever made the change and over whichever interface. The connection which asked gets them too, before its `DONE`: if they wait for a check of its access, the check is made and they are sent first. If that check fails, it gets the `DONE` alone; if it ends the access to the Circle, `LEFT` and `DONE`; if the Session is gone, the `ERROR` of 7.5 and no `DONE`, though the write is done. A request which fails announces nothing.
 
 - A move of a file to another Circle tells the old Circle the old id and the new one the new id. A copy tells only the Circle it was made in.
 - If one request removed more than 200 entries, one `FEATURE` takes the place of all `REMOVED`, ahead of the request's other frames.
@@ -655,7 +655,7 @@ An entry has `entryId`, `circleId`, `feature`, `kind`, `position`, `about`, `nam
 
 A committed change of Members, Circles, Trustees or the MasterKey is applied to the connections at once.
 
-- It raises a number of the Circle (or of the Member, or of all) in memory, right after the commit. A connection which was checked under an older number is checked again before anything of the Circle is sent to it. What was announced meanwhile waits behind the check, in order.
+- It raises a number of the Circle (or of the Member, or of all) in memory, right after the commit. A connection which was checked under an older number is checked again before anything of the Circle is sent to it. What was announced meanwhile waits behind the check, in order. If the access changes again during the check, it is checked again, at most five times for one announcement, which is dropped then.
 - A change of one Member (a login too) checks only that Member's connections; a change of a Circle or Trustee only that Circle's; the MasterKey all. Otherwise every login would check every connection.
 - A connection whose AUTH runs while its Member changes checks itself.
 - No longer allowed to read the Circle: `LEFT` with 403. Session gone: `ERROR` and 1008. The check itself failed, as the database was gone: the connection stays, and is told nothing of the Circle until a check succeeds.
@@ -1049,6 +1049,7 @@ A claim is a session advisory lock, `pg_try_advisory_lock(kind << 56 | id)`, tri
 - A delay of a wrong passphrase, the places and the budgets are for each stone and forgotten at a restart.
 - A stream holds a worker, a connection and a snapshot of the database for as long as it runs, so downloads are bounded by 6.1.
 - A refused or broken upload is sent again from its beginning.
+- A fetch by name looks the name up before and after it reads. If the name meant something else, or more than one object, only in between, that is not noticed. The answer is of the object or folder which has the name before and after, as it was at one moment in between.
 - An object may be a little larger than the sanity run's limit allows, as the limit is looked at before each object. An object whose row is held at every run is never checked; only `oldestCheck` shows it.
 - A Trustee who is added to a Circle while the deletion of that Member waits for another Circle goes with the account, and the Circle is not marked for a rotation.
 - A Circle whose end of a rotation met a long upload may keep both secrets for up to an hour more.

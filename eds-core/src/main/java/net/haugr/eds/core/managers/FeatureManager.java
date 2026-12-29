@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -1113,8 +1114,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Removes the entries with all that is about them, directly or through others, in a few statements for each
-     * level. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
-     * about; of several, as a prune has them, one root can be about an entry below another, and is told after it.
+     * level. Each entry is told as removed once, and before the entry it is about, but for an old cycle.
      *
      * @return The entries which were removed, without their content
      */
@@ -1125,19 +1125,36 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     /**
      * The entries, then what is about them, level by level to the end, so nothing is left which is about an entry
      * that is gone. A chain stored under several declarations can have more levels than one of them allows. Each
-     * entry is there once, at the level it was first met, which ends a cycle too.
+     * entry is there once, which ends a cycle too.
      */
     private List<List<EntryEntity>> levels(final List<EntryEntity> roots) {
+        final Map<Long, EntryEntity> met = new LinkedHashMap<>();
+        List<EntryEntity> found = roots;
+        while (!found.isEmpty()) {
+            found.forEach(entry -> met.put(entry.getId(), entry));
+            found = deeper(found, met.keySet());
+        }
+
+        return byDepth(met);
+    }
+
+    /**
+     * The entries by levels, each at a deeper one than the entry it is about: of several roots, as a prune has them, one can
+     * be about an entry below another. The entries of an old cycle, and what is about them, have no first level: they come
+     * last, one by one, in the order they were met.
+     */
+    private static List<List<EntryEntity>> byDepth(final Map<Long, EntryEntity> met) {
+        final Map<Long, List<EntryEntity>> about = met.values().stream()
+                .filter(entry -> met.containsKey(entry.getAboutId())).collect(Collectors.groupingBy(EntryEntity::getAboutId));
+        final Map<Long, EntryEntity> left = new LinkedHashMap<>(met);
         final List<List<EntryEntity>> levels = new ArrayList<>();
-        final Set<Long> known = new HashSet<>();
-        List<EntryEntity> level = roots;
+        List<EntryEntity> level = met.values().stream().filter(entry -> !met.containsKey(entry.getAboutId())).toList();
         while (!level.isEmpty()) {
             levels.add(level);
-            for (final EntryEntity entry : level) {
-                known.add(entry.getId());
-            }
-            level = deeper(level, known);
+            level.forEach(entry -> left.remove(entry.getId()));
+            level = level.stream().flatMap(entry -> about.getOrDefault(entry.getId(), List.of()).stream()).toList();
         }
+        left.values().forEach(entry -> levels.add(List.of(entry)));
 
         return levels;
     }
@@ -1160,7 +1177,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return removed;
     }
 
-    /** The entries which are about the given ones and not among those already met: an entry about another of the set is told once, at the level it was first met. */
+    /** The entries which are about the given ones and not among those already met: an entry about another of the set is told once. */
     private List<EntryEntity> deeper(final List<EntryEntity> level, final Set<Long> known) {
         return dao.findEntriesAboutAny(level.stream().map(EntryEntity::getId).toList()).stream().filter(entry -> !known.contains(entry.getId())).toList();
     }
@@ -1431,7 +1448,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             entry.setPosition(entity.getPosition());
             entry.setAbout((entity.getAboutId() != null) ? abouts.get(entity.getAboutId()) : null);
             entry.setName(metadata.getName());
-            entry.setAdded(metadata.getAdded());
+            // Of the entry, by which its age is counted: its metadata was made before the content was stored.
+            entry.setAdded(entity.getAdded());
             entry.setChanged(entity.getChanged());
             entry.setClosed(Boolean.TRUE.equals(entity.getClosed()));
             final String memberId = authors.get(i);

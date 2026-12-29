@@ -18,10 +18,13 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
@@ -31,6 +34,8 @@ import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>Small content is read as a whole, with its parts in the same statement
@@ -76,6 +81,42 @@ final class DataDaoWholeContentTest extends DatabaseSetup {
         final DataDao.WholeObject measured = dataDao.findWholeObject(memberOne(), metadataOf(dataId), stored - 1);
         assertNull(measured.content(), "Content a byte longer than the bound is not read.");
         assertEquals(whole.stored(), measured.stored(), "Its length and its first part are read all the same.");
+    }
+
+    /** Whatever of the row was changed meanwhile, the caller is told to read it anew. */
+    @ParameterizedTest
+    @ValueSource(strings = { "name = 'another'", "name_key = 'another'", "media_type = 'text/another'" })
+    void testARowWhichWasChangedMeanwhileIsNotCurrent(final String change) {
+        final DataDao dataDao = new DataDao(entityManager);
+        final MetadataEntity metadata = metadataOf(storeContent());
+        final MemberEntity member = memberOne();
+        assertTrue(dataDao.findWholeObject(member, metadata, -1).current());
+
+        assertEquals(1, entityManager.createNativeQuery("update eds_metadata set " + change + " where id = :id")
+                .setParameter("id", metadata.getId())
+                .executeUpdate());
+        assertFalse(dataDao.findWholeObject(member, metadata, -1).current());
+    }
+
+    /** Content whose parts are gone, which is damage: its row is found, with nothing of the content to show. */
+    @Test
+    void testContentWithoutPartsHasAnEmptyHead() {
+        final DataDao dataDao = new DataDao(entityManager);
+        final MetadataEntity metadata = metadataOf(storeContent());
+        final MemberEntity member = memberOne();
+        entityManager.createNativeQuery("delete from eds_data_parts where data_id = (select d.id from eds_data d where d.metadata_id = :id)")
+                .setParameter("id", metadata.getId())
+                .executeUpdate();
+
+        final EncryptedDataStore.Location found = dataDao.withConnection(connection -> EncryptedDataStore.locate(connection, metadata.getId(), member.getId(), 16));
+        assertEquals(new EncryptedDataStore.StoredHead(found.stored().storedLength(), new byte[0]), found.stored());
+    }
+
+    @Test
+    void testNothingIsAskedForNoDataObjects() {
+        final DataDao dataDao = new DataDao(entityManager);
+        assertEquals(Map.of(), dataDao.findDataByMetadata(List.of()));
+        assertEquals(List.of(), dataDao.findThumbnails(List.of()));
     }
 
     private MemberEntity memberOne() {

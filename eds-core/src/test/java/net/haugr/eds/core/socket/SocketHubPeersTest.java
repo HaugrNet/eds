@@ -224,6 +224,29 @@ final class SocketHubPeersTest extends DatabaseSetup {
         assertEquals(MEMBER_2_ID, there.expect("ABSENT").getString("memberId"));
     }
 
+    /** Who joined another Circle is present there only, by a connection of the same stone as by one of the other. */
+    @Test
+    void testWhoIsInAnotherCircleIsNotPresentInThisOne() {
+        final String joinOther = "{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_2_ID + "\"}";
+        final Client here = authenticated(hubA, MEMBER_1);
+        here.tell(joinOther);
+        here.expect("JOINED");
+        final Client there = authenticated(hubB, MEMBER_2);
+        there.tell(joinOther);
+        assertEquals(sorted(MEMBER_1_ID, MEMBER_2_ID), present(there.expect("JOINED")));
+        assertEquals(MEMBER_2_ID, here.expect("PRESENT").getString("memberId"));
+
+        final Client reader = authenticated(hubA, MEMBER_3);
+        reader.tell(frame("JOIN", ""));
+        assertEquals(List.of(MEMBER_3_ID), present(reader.expect("JOINED")));
+        assertNull(here.none());
+
+        // Nor does a change of the access to the one Circle touch those who joined the other.
+        hubA.accessChanged(AccessChange.of(CIRCLE_2_ID));
+        hubA.dataChanged(new DataChange(CIRCLE_1_ID, "told"));
+        assertEquals("told", reader.expect("FILES").getString("dataId"));
+    }
+
     @Test
     void testAMemberOnBothStonesIsAbsentOnlyWhenTheLastConnectionGoes() {
         final Client watcher = joined(hubA, MEMBER_1);

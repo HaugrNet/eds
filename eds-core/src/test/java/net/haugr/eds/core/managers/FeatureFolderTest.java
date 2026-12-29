@@ -16,7 +16,10 @@
  */
 package net.haugr.eds.core.managers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -32,6 +35,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +124,27 @@ final class FeatureFolderTest extends DatabaseSetup {
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.OFF).isOk());
         assertTrue(FeatureFolder.isSwitchedOff(dataDao, folder));
         assertTrue(FeatureFolder.isSwitchedOff(featureDao, entry));
+    }
+
+    /** The entry may be removed between two looks: what is left in memory of its Metadata is no expired entry, but none. */
+    @Test
+    void testAnEntryWhichWasRemovedMeanwhileIsNotExpired() {
+        final MetadataEntity entry = metadata("m.externalId = '" + note.getEntryId() + "'");
+        assertFalse(FeatureFolder.isExpired(dataDao, entry));
+        assertEquals(1, entityManager.createNativeQuery("delete from eds_entries where metadata_id = :id").setParameter("id", entry.getId()).executeUpdate());
+        assertFalse(FeatureFolder.isExpired(dataDao, entry));
+    }
+
+    /** The feature is read again after it was forgotten; to forget that of a folder which has none changes nothing. */
+    @Test
+    void testWhatWasReadOfAFeatureIsForgottenOnlyForItsOwnFolder() {
+        final MetadataEntity folder = metadata("m.name = '.board'");
+        final CircleFeatureEntity read = featureDao.findCircleFeatureByFolder(folder.getId());
+        featureDao.forgetFeatureOf(root(), root().getId());
+        assertSame(read, featureDao.findCircleFeatureByFolder(folder.getId()));
+
+        featureDao.forgetFeatureOf(folder, folder.getId());
+        assertNotSame(read, featureDao.findCircleFeatureByFolder(folder.getId()));
     }
 
     // =========================================================================

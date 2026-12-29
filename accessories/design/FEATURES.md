@@ -230,8 +230,8 @@ A kind or an ID which is not valid is not repeated in a message.
   characters. A client never writes such a null back as an empty content: in a change null keeps the content, and `""` empties it.
 - The answer to a removal lists what was removed, without content; over 48 KiB `entries` is null, never a shorter list. The entries are
   removed all the same.
-- The answers on the socket keep the content. Its announcements follow the same limit of 16384
-  characters.
+- The answers on the socket keep the content, unless the answer to a write would be more than the connection may hold: then
+  `content` is null as above, and the `entries` of a removal are. Its announcements follow the same limit of 16384 characters.
 - After the commit, and only then, each connection which joined the Circle is told: `ADDED`, `CHANGED`
   (change, replacement, closing, opening) and `REMOVED` with the entry, `FEATURE` for a changed state or a removed feature. A removal tells the deepest entries first; what an
   add prunes is told before its `ADDED`. If one request removes more than 200 entries, one `FEATURE` takes the

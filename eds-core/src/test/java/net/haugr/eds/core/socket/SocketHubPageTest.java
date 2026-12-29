@@ -53,6 +53,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.SocketFrameType;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.SocketFrame;
+import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -67,6 +68,8 @@ import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>The answers of the socket with large content: the places they take while the content is loaded, how they are sent in parts, what
@@ -98,7 +101,9 @@ final class SocketHubPageTest extends DatabaseSetup {
     private final AtomicInteger mostLoading = new AtomicInteger();
     private final AtomicReference<CountDownLatch> loadingGate = new AtomicReference<>(new CountDownLatch(0));
     private final AtomicBoolean small = new AtomicBoolean(false);
-    private final AtomicBoolean huge = new AtomicBoolean(false);
+    /** How many characters the content has; 0 for {@link #CONTENT}. */
+    private final AtomicLong huge = new AtomicLong(0);
+    private final AtomicInteger removed = new AtomicInteger(1);
     private EntityManager shared = null;
     private FeatureBean features = null;
     private SocketHub hub = null;
@@ -144,6 +149,27 @@ final class SocketHubPageTest extends DatabaseSetup {
             return load(token, 1, gate);
         }
 
+        @Override
+        public EntryResponse changeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final EntryRequest request) {
+            return written(1, contentNow());
+        }
+
+        @Override
+        public EntryResponse closeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final Boolean closed) {
+            return written(1, contentNow());
+        }
+
+        @Override
+        public EntryResponse removeEntry(final byte[] token, final String circleId, final String feature, final String entryId) {
+            return written(removed.get(), null);
+        }
+
+        private EntryResponse written(final int count, final String content) {
+            final EntryResponse response = new EntryResponse("Written.");
+            response.setEntries(made(count, content));
+            return response;
+        }
+
         private EntryResponse load(final byte[] token, final int count, final ContentGate gate) {
             if (!small.get()) {
                 gate.loading(numberOf(identify(token).memberId()), 2 * LARGE);
@@ -160,7 +186,7 @@ final class SocketHubPageTest extends DatabaseSetup {
     }
 
     private String contentNow() {
-        final String large = huge.get() ? CONTENT.repeat((int) (SocketHub.MAX_PENDING_SENT / CONTENT.length())) : CONTENT;
+        final String large = (huge.get() > 0) ? "QUJD".repeat((int) (huge.get() / 4)) : CONTENT;
 
         return small.get() ? "QUJD" : large;
     }
@@ -279,7 +305,7 @@ final class SocketHubPageTest extends DatabaseSetup {
     void testAnEntryWhichIsMoreThanTheConnectionMayHoldIsRefusedAndTheConnectionStays() {
         final Peer peer = joined(MEMBER_2);
         final String entry = "\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\"";
-        huge.set(true);
+        huge.set(SocketHub.MAX_PENDING_SENT);
         peer.tell(frame("GET", entry + ",\"ref\":\"huge\""));
         awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
 
@@ -292,10 +318,49 @@ final class SocketHubPageTest extends DatabaseSetup {
                 refused.getString("returnMessage"));
         assertEquals(0, hub.unsentHeld());
 
-        huge.set(false);
+        huge.set(0);
         peer.tell(frame("GET", entry + ",\"ref\":\"large\""));
         assertEquals("large", peer.next().getString("ref"));
         assertEquals(List.of(), peer.events);
+    }
+
+    /** The name is outside Latin-1, so half of what the connection may hold is all of it: the write is done, and is answered without its content. */
+    @ParameterizedTest
+    @ValueSource(strings = { "\"type\":\"CLOSE\",\"closed\":true", "\"type\":\"CHANGE\",\"name\":\"other\"" })
+    void testTheAnswerToAWriteWhichIsMoreThanTheConnectionMayHoldLeavesTheContentOut(final String write) {
+        final Peer peer = joined(MEMBER_2);
+        huge.set(SocketHub.MAX_PENDING_SENT / 2);
+        final JsonObject done = answerTo(peer, write);
+
+        final JsonObject entry = done.getJsonArray("entries").getJsonObject(0);
+        assertEquals(NAME, entry.getString("name"));
+        assertFalse(entry.containsKey("content"));
+
+        // What fits is told with its content.
+        huge.set(0);
+        assertEquals(CONTENT, answerTo(peer, write).getJsonArray("entries").getJsonObject(0).getString("content"));
+        assertEquals(List.of(), peer.events);
+    }
+
+    @Test
+    void testTheAnswerToARemovalOfTooManyHasNoEntries() {
+        final Peer peer = joined(MEMBER_2);
+        removed.set(20_000);
+        assertFalse(answerTo(peer, "\"type\":\"REMOVE\"").containsKey("entries"));
+
+        removed.set(2);
+        assertEquals(2, answerTo(peer, "\"type\":\"REMOVE\"").getJsonArray("entries").size());
+        assertEquals(List.of(), peer.events);
+    }
+
+    private JsonObject answerTo(final Peer peer, final String write) {
+        peer.tell("{" + write + ",\"circleId\":\"" + CIRCLE_1_ID + "\",\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\"}");
+        awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
+        assertEquals(List.of(), peer.events);
+        final JsonObject answer = peer.next();
+        assertEquals("DONE", answer.getString("type"));
+
+        return answer;
     }
 
     // =========================================================================
@@ -461,7 +526,8 @@ final class SocketHubPageTest extends DatabaseSetup {
         assertEquals(0, peer.lasts.get(), "a message which was cut must not look like a whole one");
         assertEquals(List.of("abort"), peer.events);
         awaitTrue(() -> hub.unsentHeld() == 0);
-        assertEquals(0, StreamLimit.CONTENT.running());
+        // The thread which queued the page gives its place back, and may do so after the page has ended.
+        awaitTrue(() -> StreamLimit.CONTENT.running() == 0);
         // As the library tells when its channel is closed.
         hub.closed(peer.id);
         assertEquals(0, hub.placesTaken(MEMBER_2_ID));

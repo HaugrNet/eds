@@ -32,6 +32,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchMemberRequest;
@@ -188,6 +189,62 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
             }
             return reader;
         });
+    }
+
+    /** The Data Object gets another case of its name and the Circle a new secret, once the name was looked up: the fetch begins again, and reads the content. */
+    @ParameterizedTest
+    @CsvSource({ "BEGINS, true", "BEGINS, false", "ENDS, true", "ENDS, false" })
+    void testAFetchByNameWhichBeginsAgainReadsContentWithANewSecret(final Turn turn, final boolean withSession) {
+        final String circleId = newCircle("begins again " + turn + ' ' + withSession, MEMBER_2_ID, TrustLevel.READ);
+        final byte[] content = generateData(300);
+        final String dataId = addNamed(circleId, content);
+        final byte[] session = session(MEMBER_2);
+        overtakenAfter(AbstractOvertakenReadTest::isLookupOfAName, () -> {
+            ok(send(data(Action.UPDATE, dataId, request -> request.setDataName("MOVED"))));
+            rotate(circleId, turn);
+        }, em -> {
+            assertArrayEquals(content, ok(prepareShareBean(em, settings).fetchData(byName(circleId, withSession ? session : null))).getData());
+            return withSession;
+        });
+    }
+
+    /** The content is damaged as well: the fetch which began again finds it, and marks it. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void testAFetchByNameWhichBeginsAgainMarksDamagedContent(final boolean withSession) {
+        final String circleId = newCircle("begins again damaged " + withSession, MEMBER_2_ID, TrustLevel.READ);
+        final String dataId = addNamed(circleId, generateData(300));
+        final byte[] session = session(MEMBER_2);
+        overtakenAfter(AbstractOvertakenReadTest::isLookupOfAName, () -> {
+            ok(send(data(Action.UPDATE, dataId, request -> request.setDataName("MOVED"))));
+            inTransaction(em -> em.createNativeQuery("UPDATE eds_data SET checksum = 'damaged' WHERE metadata_id = (SELECT id FROM eds_metadata WHERE external_id = ?)")
+                    .setParameter(1, dataId).executeUpdate());
+        }, em -> {
+            assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), prepareShareBean(em, settings).fetchData(byName(circleId, withSession ? session : null)).getReturnCode());
+            assertEquals("FAILED", em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE metadata_id = (SELECT id FROM eds_metadata WHERE external_id = ?)")
+                    .setParameter(1, dataId).getSingleResult().toString());
+            return withSession;
+        });
+    }
+
+    private static boolean isLookupOfAName(final String sql) {
+        return sql.contains("name_lower=?") && sql.contains("from eds_metadata");
+    }
+
+    private String addNamed(final String circleId, final byte[] content) {
+        return ok(send(data(Action.ADD, null, request -> {
+            request.setCircleId(circleId);
+            request.setDataName("moved");
+            request.setData(content.clone());
+        }))).getDataId();
+    }
+
+    private static FetchDataRequest byName(final String circleId, final byte[] session) {
+        final FetchDataRequest request = (session != null) ? prepareSessionRequest(FetchDataRequest.class, session.clone()) : prepareRequest(FetchDataRequest.class, MEMBER_2);
+        request.setCircleId(circleId);
+        request.setDataName("moved");
+
+        return request;
     }
 
     /** The rows of the others are read after the own one, and are sealed with the next secret by then. */

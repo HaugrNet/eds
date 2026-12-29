@@ -54,6 +54,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -2031,6 +2032,102 @@ final class SocketHubTest extends DatabaseSetup {
         work.drain();
         assertEquals(List.of("REMOVED", "REMOVED", "DONE"),
                 List.of(writer.next(null).getString("type"), writer.next(null).getString("type"), writer.next(null).getString("type")));
+    }
+
+    @Test
+    void testTheAnswerToAWriteWaitsForOneCheckWhichFailsNotForOneOfEachAnnouncement() {
+        final AtomicInteger checks = new AtomicInteger();
+        final AtomicReference<Set<String>> readable = new AtomicReference<>();
+        final ManualWork work = checking(() -> {
+            checks.incrementAndGet();
+            if (readable.get() == null) {
+                throw new EDSException(ReturnCode.DATABASE_ERROR, "The database is busy.");
+            }
+        }, readable::get);
+        final Peer writer = joinedBy(work, MEMBER_2);
+        final String note = noteWithReplies(work, writer);
+
+        // The removal of three is not told, as the access can't be checked, but it is answered.
+        writer.tell(frame("REMOVE", "\"feature\":\"board\",\"entryId\":\"" + note + "\""));
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        work.next().run();
+        assertEquals("DONE", writer.next(null).getString("type"));
+        assertEquals(1, checks.get());
+        work.drain();
+
+        // The access has ended: one check says so for all three.
+        final String other = noteWithReplies(work, writer);
+        checks.set(0);
+        readable.set(Set.of());
+        writer.tell(frame("REMOVE", "\"feature\":\"board\",\"entryId\":\"" + other + "\""));
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        work.next().run();
+        assertEquals("LEFT", writer.next(null).getString("type"));
+        assertEquals("DONE", writer.next(null).getString("type"));
+        assertEquals(1, checks.get());
+    }
+
+    @Test
+    void testAnAnnouncementIsSentAlsoIfTheAccessChangesDuringItsCheck() throws InterruptedException {
+        final AtomicInteger changes = new AtomicInteger();
+        final ManualWork work = checking(() -> {
+            if (changes.getAndDecrement() > 0) {
+                hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+            }
+        }, () -> Set.of(CIRCLE_1_ID));
+        final Peer reader = joinedBy(work, MEMBER_3);
+
+        changes.set(2);
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "kept"));
+        work.next().run();
+        work.next().run();
+        assertEquals("kept", reader.expect("FILES").getString("dataId"));
+        work.drain();
+
+        // If it changes during each check, that ends: the announcement is dropped, and the connection stays.
+        changes.set(100);
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "dropped"));
+        work.next().run();
+        work.next().run();
+        // One was the check which the change asked for itself.
+        assertEquals(94, changes.get());
+        assertNull(reader.frames.poll(300, TimeUnit.MILLISECONDS));
+        assertEquals(1, hub.connections());
+    }
+
+    /** The hub is replaced by one whose frames are handled when the test says so, and whose checks of the access do and find what it says. */
+    private ManualWork checking(final Runnable check, final Supplier<Set<String>> readable) {
+        final ManualWork work = new ManualWork();
+        replace(new SocketHub(new FeatureBean(shared, settings, event -> listening.get().featureChanged(event)) {
+            @Override
+            public Set<String> readableCircles(final byte[] token) {
+                check.run();
+                return readable.get();
+            }
+        }, new Given<>(work), new Peers()));
+
+        return work;
+    }
+
+    /** A note with two replies, by a connection which hears of them itself; its ID. */
+    private String noteWithReplies(final ManualWork work, final Peer writer) {
+        // Joined anew, so the access is as it was checked last.
+        writer.tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        work.drain();
+        writer.expect("JOINED");
+        String note = null;
+        for (int i = 0; i < 3; i++) {
+            final String kind = (note == null) ? "\"note\"" : ("\"reply\",\"about\":\"" + note + '"');
+            writer.tell(frame("ADD", "\"feature\":\"board\",\"kind\":" + kind + ",\"content\":\"" + b64("text") + "\""));
+            work.drain();
+            final String added = writer.next(null).getJsonObject("entry").getString("entryId");
+            assertEquals("DONE", writer.next(null).getString("type"));
+            note = (note == null) ? added : note;
+        }
+
+        return note;
     }
 
     @Test

@@ -311,7 +311,6 @@
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#answerUnexpected
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#applyAccess
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#beat
-1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#check
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#dataChanged
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#decode
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#execute

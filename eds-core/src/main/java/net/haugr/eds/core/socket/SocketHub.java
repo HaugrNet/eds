@@ -182,6 +182,8 @@ public class SocketHub {
     static final long SIGNAL_FRAME_RATE = 50;
     /** What an entry of a page takes besides its content and name, when its frame is built (characters, rounded up). */
     static final long ENTRY_FRAME_OVERHEAD = 512;
+    /** How often the access is checked for one announcement, if it changes during each check: then the announcement is dropped. */
+    private static final int MOST_CHECKS = 5;
     /** The changes of entries a connection may make at once, and how many come back a second. */
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
@@ -685,34 +687,49 @@ public class SocketHub {
      */
     private void sendChecked(final Client client, final String circleId, final String json, final long cost) {
         client.held.incrementAndGet();
-        client.heldTexts.add(() -> {
-            try {
-                if (stale(client, circleId)) {
-                    check(client);
-                }
-                // Not if the check failed, so it is still stale: nothing is
-                // sent which wasn't checked.
-                if (client.circles.contains(circleId) && !stale(client, circleId)) {
-                    client.sendText(json, cost, false);
-                }
-            } finally {
-                client.held.decrementAndGet();
-            }
-        });
+        client.heldTexts.add(new Held(circleId, json, cost));
         client.run(() -> sendHeld(client, 1));
     }
 
     /**
      * Sends the first of what is held for a connection, on the thread which handles its frames. The answer to a write sends all
-     * of it early, so the task which was queued for a text may find nothing left.
+     * of it early, so the task which was queued for a text may find nothing left. Once a check has failed, none is made for the
+     * others: nothing is sent which wasn't checked.
      */
-    private static void sendHeld(final Client client, final int most) {
+    private void sendHeld(final Client client, final int most) {
+        boolean checked = true;
         for (int sent = 0; sent < most; sent++) {
-            final Runnable next = client.heldTexts.poll();
+            final Held next = client.heldTexts.poll();
             if (next != null) {
-                next.run();
+                try {
+                    checked = checked && checkAgain(client, next.circleId());
+                    if (client.circles.contains(next.circleId()) && !stale(client, next.circleId())) {
+                        client.sendText(next.json(), next.cost(), false);
+                    }
+                } finally {
+                    client.held.decrementAndGet();
+                }
             }
         }
+    }
+
+    /**
+     * Checks the access of a connection to a Circle it is in, if that may have changed since the last check, and again if it
+     * changed during the check, up to a bound.
+     *
+     * @return False if a check failed
+     */
+    private boolean checkAgain(final Client client, final String circleId) {
+        boolean checked = true;
+        for (int checks = 0; checked && (checks < MOST_CHECKS) && client.circles.contains(circleId) && stale(client, circleId); checks++) {
+            checked = check(client);
+        }
+
+        return checked;
+    }
+
+    /** An announcement of a Circle which waits for a check of the access. */
+    private record Held(String circleId, String json, long cost) {
     }
 
     // =========================================================================
@@ -1266,7 +1283,7 @@ public class SocketHub {
         }
     }
 
-    private SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
+    private static SocketFrame page(final SocketFrame frame, final String circleId, final EntryResponse found) {
         final SocketFrame page = reply(SocketFrameType.ENTRIES, frame);
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());
@@ -1493,11 +1510,19 @@ public class SocketHub {
         }
     }
 
-    private void check(final Client client) {
+    /**
+     * Checks which Circles a connection may still read, and tells it of those it may not.
+     *
+     * @return False if that could not be found out, or the connection is closed
+     */
+    private boolean check(final Client client) {
         final byte[] token = client.token.get();
-        if (token == null) {
-            return;
-        }
+
+        return (token != null) && check(client, token);
+    }
+
+    private boolean check(final Client client, final byte[] token) {
+        boolean succeeded = false;
         try {
             // The versions before the check: a change committed meanwhile is
             // checked again.
@@ -1525,6 +1550,7 @@ public class SocketHub {
                     client.send(left);
                 }
             }
+            succeeded = true;
         } catch (EDSException e) {
             if ((e.getReturnCode() == ReturnCode.AUTHENTICATION_WARNING) || (e.getReturnCode() == ReturnCode.AUTHORIZATION_WARNING)) {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, e.getMessage());
@@ -1534,6 +1560,8 @@ public class SocketHub {
         } catch (RuntimeException e) {
             LOGGER.warn("The socket connection {} could not be checked: {}", client.connection.id(), e.getMessage(), e);
         }
+
+        return succeeded;
     }
 
     /** A run of the heartbeat: a failure is logged, as a task of a scheduled executor which throws is never run again. */
@@ -1989,7 +2017,7 @@ public class SocketHub {
         /** What is told to the connection behind a check of its access, not yet sent. */
         private final AtomicInteger held = new AtomicInteger(0);
         /** The announcements which wait for a check of the access, in their order: each is sent, or dropped, by the thread which handles the frames. */
-        private final Queue<Runnable> heldTexts = new ConcurrentLinkedQueue<>();
+        private final Queue<Held> heldTexts = new ConcurrentLinkedQueue<>();
         /** Whether the connection still waits for its AUTH. */
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         /** A whole message of the connection has arrived: the stone owes it an answer. */

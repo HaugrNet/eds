@@ -113,7 +113,7 @@ import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * <p>The order in which a delete locks the rows it deletes, against the
@@ -1664,12 +1664,13 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     /**
      * The job finds the content damaged, and before it marks it, an upload which began before the rotation did replaces the
      * content, still on the retiring secret: the new content is not what failed, so it is not marked, and the next round
-     * takes it to the new secret. Without the upload, the damaged content is marked, and no further round is run for it.
+     * takes it to the new secret, also if another object is damaged and stays so. Without the upload, the damaged content is
+     * marked, and no further round is run for it.
      */
     @ParameterizedTest
-    @ValueSource(booleans = { true, false })
-    void testOnlyTheContentWhichFailedIsMarkedByTheRotation(final boolean replaced) throws Exception {
-        final String circleId = createCircleWithContent("damaged, replaced: " + replaced);
+    @CsvSource({ "true, false", "true, true", "false, false" })
+    void testOnlyTheContentWhichFailedIsMarkedByTheRotation(final boolean replaced, final boolean another) throws Exception {
+        final String circleId = createCircleWithContent("damaged, replaced: " + replaced + ", another: " + another);
         final long circle = circleIdOf(circleId);
         final long data = dataRowOf(circle);
         final String objectId = objectOf(data);
@@ -1677,6 +1678,17 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             replaceParts(holder, data);
             holder.commit();
         }
+        if (another) {
+            final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, circleId, "stays damaged", 100);
+            assertTrue(inOwnTransaction(em -> prepareShareBean(em, settings).processData(add)).isOk());
+            try (Connection holder = holder()) {
+                replaceParts(holder, dataRowOf(circle));
+                holder.commit();
+            }
+        }
+        // One worker, as the job has one session here: the objects fail in the order of their rows, the replaced one first.
+        final Settings alone = newSettings();
+        alone.set(StandardSetting.CIRCLE_SECRET_ROTATION_THREADS.getKey(), "1");
         final byte[] sound = generateData(123);
         final Function<EntityManager, ProcessDataResponse> upload = uploadOf(objectId, sound.clone());
         final CountDownLatch begun = new CountDownLatch(1);
@@ -1705,22 +1717,23 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     failed.countDown();
                     assertEquals(replaced, assertDoesNotThrow(() -> written.get(30, TimeUnit.SECONDS)));
                 }
-            }, session -> new RotationBean(session, new EntityManagerTransactions(session, "UPDATE eds_data SET key_id = key_id WHERE id = -1"), null, settings, null) {
+            }, session -> new RotationBean(session, new EntityManagerTransactions(session, "UPDATE eds_data SET key_id = key_id WHERE id = -1"), null, alone, null) {
                 @Override
                 void pauseBeforeAnotherRound() {
                     pauses.incrementAndGet();
                 }
             }.rounds(rotation, 0));
 
-            assertEquals(1, marks.get());
+            assertEquals(another ? 2 : 1, marks.get());
             assertEquals(replaced ? 1 : 0, pauses.get());
-            assertEquals(replaced, outcome != RotationManager.Outcome.MORE);
+            assertEquals(replaced && !another, outcome != RotationManager.Outcome.MORE);
+            assertEquals(replaced ? rotation.keyId() : rotation.previousKeyId(), single(LockSql.LOCK_DATA_KEY, data));
         } finally {
             failed.countDown();
         }
         assertEquals(replaced ? "OK" : "FAILED", inOwnTransaction(em ->
                 em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
-        assertEquals(replaced ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+        assertEquals((replaced && !another) ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
         if (replaced) {
             assertArrayEquals(sound, read(objectId));
         }

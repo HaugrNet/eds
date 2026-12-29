@@ -1443,18 +1443,16 @@ public class SocketHub {
      */
     private void done(final Client client, final SocketFrame frame, final String circleId, final EntryResponse response) {
         final SocketFrame done = done(frame, circleId, response);
-        if (!fitsAsText(done)) {
+        String text = SocketCodec.write(done);
+        if (cost(text) > unsent.connectionLimit()) {
             done.setEntries(done.getEntries().stream().map(EntryContent::withoutLong).toList());
+            text = SocketCodec.write(done);
         }
-        if (!fitsAsText(done)) {
+        if (cost(text) > unsent.connectionLimit()) {
             done.setEntries(null);
+            text = SocketCodec.write(done);
         }
-        client.send(done);
-    }
-
-    /** Whether the connection may hold the frame as one text, which costs two for each character if one is outside Latin-1 ({@link #cost}). */
-    private boolean fitsAsText(final SocketFrame frame) {
-        return (2 * pageCharacters(frame.getEntries())) <= unsent.connectionLimit();
+        client.sendText(text, cost(text), false);
     }
 
     private static SocketFrame done(final SocketFrame frame, final String circleId, final EntryResponse response) {

@@ -31,6 +31,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import org.hibernate.Session;
 import jakarta.persistence.Query;
+import jakarta.persistence.TypedQuery;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.common.ReturnCode;
@@ -65,6 +66,31 @@ public class DataDao extends CommonDao {
                 and (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = d.id) <= :maxStored
             left join fetch d.parts
             where m.id = :id""";
+    // What a folder lists: x is an object or folder in it.
+    private static final String NOT_SWITCHED_OFF = "and not exists (select f.id from CircleFeatureEntity f where f.folderId = x.id and f.state = 'OFF')";
+    static final String NOT_HIDDEN = "and x.name not like '.%'";
+    private static final String CONDITION = "{condition}";
+    // A page of a folder as it is at one moment: one statement, which sees one snapshot of the database, counts the folder, chooses the page by the
+    // same condition, and reads the row, the length and first part of the content and the thumbnail of each on it. The count gives a row in any case.
+    // The access of the Member is asked for the folder, as what is in it is in the same Circle.
+    private static final String IN_FOLDER = """
+            where x.parentId = :parentId and x.id <> x.parentId
+              and exists (select t.id from TrusteeEntity t, MetadataEntity o where o.id = :parentId and t.circle.id = o.circle.id and t.member = :member)
+              {condition}""";
+    private static final String FOLDER_PAGE = """
+            select a.total, m, n, c.id, (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes
+            from (select count(x.id) as total from MetadataEntity x
+            """ + IN_FOLDER + """
+            ) a
+            left join (select x.id as id from MetadataEntity x
+            """ + IN_FOLDER + """
+
+            order by x.id desc limit :size offset :offset) b on 1 = 1
+            left join MetadataEntity m on m.id = b.id
+            left join MetadataEntity n on n.parentId = m.id and n.type.name = 'thumbnail'
+            left join DataEntity c on c.metadata.id = m.id
+            left join c.parts h on h.start = 0
+            order by m.id desc""";
     private static final String SELECT_FREE = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED";
     private static final String SELECT_FREE_NOT_FAILED = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? AND sanity_status <> ? FOR UPDATE SKIP LOCKED";
 
@@ -412,9 +438,7 @@ public class DataDao extends CommonDao {
                 && Objects.equals(metadata.getMediaType(), row[3]);
         final String folderId = ((MetadataEntity) row[4]).getExternalId();
         final String thumbnailId = (row[5] instanceof MetadataEntity thumbnail) ? thumbnail.getExternalId() : null;
-        // Content without a part, which only a damaged database has, has a length of 0 and no first bytes.
-        final byte[] first = (row[8] instanceof byte[] bytes) ? bytes : new byte[0];
-        final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), first);
+        final EncryptedDataStore.StoredHead stored = storedHead(row[6], row[7], row[8]);
         DataEntity content = (row[9] instanceof DataEntity data) ? data : null;
         if (!current && (content != null)) {
             detach(content);
@@ -491,86 +515,84 @@ public class DataDao extends CommonDao {
     }
 
     /**
-     * Lists a page of a folder, the hidden entries (names starting with a dot) included, but not the folder
-     * of a feature which is switched off in the Circle: that is as if it weren't there.
+     * What is listed of an object or folder in a folder.
+     *
+     * @param metadata    The object or folder
+     * @param stored      The length of its content as stored, and the first bytes of it, which hold the header; null if it has none
+     * @param thumbnailId External ID of its thumbnail, or null
+     */
+    public record Listed(MetadataEntity metadata, EncryptedDataStore.StoredHead stored, String thumbnailId) {
+    }
+
+    /**
+     * A page of a folder as it was at one moment, see {@link #findFolderPage}.
+     *
+     * @param listed What is on the page, the one made last first
+     * @param total  The number in the whole folder
+     */
+    public record FolderPage(List<Listed> listed, long total) {
+    }
+
+    /**
+     * A page of a folder. The folder of a feature which is switched off in
+     * the Circle is as if it weren't there.
+     *
+     * @param member        The requesting Member
+     * @param folderId      The folder
+     * @param includeHidden True to list names starting with a dot too
+     * @param pageNumber    Page number, from 1
+     * @param pageSize      Page size
+     * @return The page; empty, with a total of 0, if the Member is no Trustee of its Circle (any more)
+     */
+    public FolderPage findFolderPage(final MemberEntity member, final Long folderId, final boolean includeHidden, final int pageNumber, final int pageSize) {
+        return findFolderPage(member, folderId, includeHidden ? NOT_SWITCHED_OFF : NOT_HIDDEN, Map.of(), pageNumber, pageSize);
+    }
+
+    /**
+     * Reads a page of a folder, the number in the whole folder, and of each on the page the size of its content and its thumbnail, in
+     * one statement, so all of it was committed together, whatever is changed meanwhile. It always gives a row, so the number is
+     * also there if nothing is on the page.
+     *
+     * <p>The offset of a page is worked out in long: in int, a large page number wrapped to a wrong or a negative offset. A folder
+     * has nothing at an offset which an int can't hold, so the highest one is asked for then.</p>
      *
      * @param member     The requesting Member
-     * @param parentId   The folder
+     * @param folderId   The folder
+     * @param condition  What is listed of the folder: JPQL about the object {@code x}, which begins with "and"
+     * @param parameters The parameters of the condition, by their names
      * @param pageNumber Page number, from 1
      * @param pageSize   Page size
      * @return The page
      */
-    public List<MetadataEntity> findMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
-        return findPage("metadata.findByMemberAndFolder", member, parentId, pageNumber, pageSize);
-    }
-
-    /**
-     * Lists a page of a folder, without the hidden entries (names starting
-     * with a dot).
-     *
-     * @param member     The requesting Member
-     * @param parentId   The folder
-     * @param pageNumber Page number, from 1
-     * @param pageSize   Page size
-     * @return The page
-     */
-    public List<MetadataEntity> findVisibleMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
-        return findPage("metadata.findVisibleByMemberAndFolder", member, parentId, pageNumber, pageSize);
-    }
-
-    /**
-     * The offset of a page is worked out in long: in int, a large page number
-     * wrapped to a wrong or a negative offset. An offset which an int can't
-     * hold is far beyond any folder, so the page is empty and the database
-     * isn't asked.
-     */
-    private List<MetadataEntity> findPage(final String queryName, final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
-        final long firstResult = ((long) pageNumber - 1) * pageSize;
-        if (firstResult > Integer.MAX_VALUE) {
-            return List.of();
-        }
-        final Query query = entityManager
-                .createNamedQuery(queryName)
+    protected final FolderPage findFolderPage(final MemberEntity member, final Long folderId, final String condition, final Map<String, Object> parameters,
+                                              final int pageNumber, final int pageSize) {
+        final TypedQuery<Object[]> query = entityManager.createQuery(FOLDER_PAGE.replace(CONDITION, condition), Object[].class)
                 .setParameter(MEMBER, member)
-                .setParameter(PARENT_ID, parentId)
-                .setMaxResults(pageSize)
-                .setFirstResult((int) firstResult);
-        final List<MetadataEntity> found = findList(query);
-        if (!found.isEmpty()) {
+                .setParameter(PARENT_ID, folderId)
+                .setParameter("size", pageSize)
+                .setParameter("offset", (int) Math.min(((long) pageNumber - 1) * pageSize, Integer.MAX_VALUE));
+        parameters.forEach(query::setParameter);
+        final List<Object[]> rows = query.getResultList();
+        final List<Listed> listed = new ArrayList<>(rows.size());
+        for (final Object[] row : rows) {
+            if (row[1] instanceof MetadataEntity metadata) {
+                final String thumbnailId = (row[2] instanceof MetadataEntity thumbnail) ? thumbnail.getExternalId() : null;
+                listed.add(new Listed(metadata, storedHead(row[3], row[4], row[5]), thumbnailId));
+            }
+        }
+        if (!listed.isEmpty()) {
             // A folder is in one Circle, so is its content.
-            verifyMembership(member.getId(), found.getFirst().getCircle().getId());
+            verifyMembership(member.getId(), listed.getFirst().metadata().getCircle().getId());
         }
 
-        return found;
+        return new FolderPage(listed, ((Number) rows.getFirst()[0]).longValue());
     }
 
-    /**
-     * Counts the entries of a folder as {@link #findMetadataByMemberAndFolder} lists them: the hidden ones
-     * included, a folder of a feature which is switched off not.
-     *
-     * @param parentId The folder
-     * @return Number of listed entries
-     */
-    public long countListedFolderContent(final Long parentId) {
-        final Query query = entityManager
-                .createNamedQuery("metadata.countListedFolderContent")
-                .setParameter(PARENT_ID, parentId);
+    /** The length and the first bytes of content; content without a part, which only a damaged database has, has a length of 0 and no first bytes. */
+    private static EncryptedDataStore.StoredHead storedHead(final Object dataId, final Object length, final Object first) {
+        final byte[] head = (first instanceof byte[] bytes) ? bytes : new byte[0];
 
-        return (long) query.getSingleResult();
-    }
-
-    /**
-     * Counts the entries of a folder, without the hidden ones.
-     *
-     * @param parentId The folder
-     * @return Number of visible entries
-     */
-    public long countVisibleFolderContent(final Long parentId) {
-        final Query query = entityManager
-                .createNamedQuery("metadata.countVisibleFolderContent")
-                .setParameter(PARENT_ID, parentId);
-
-        return (long) query.getSingleResult();
+        return (dataId == null) ? null : new EncryptedDataStore.StoredHead(((Number) length).longValue(), head);
     }
 
     /**

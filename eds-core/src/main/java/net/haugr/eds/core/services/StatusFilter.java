@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.source.RequestEnd;
+import net.haugr.eds.core.source.RequestFacts;
 import net.haugr.eds.core.status.StatusCollector;
 
 /**
@@ -38,7 +39,7 @@ import net.haugr.eds.core.status.StatusCollector;
  * a success. The sizes are those the headers tell; a body without a length
  * isn't counted.</p>
  *
- * <p>A request is counted when its answer is made. The answer of a download is
+ * <p>A request is counted when its answer is made, and the account whose it is with it. The answer of a download is
  * only made while it is sent, so a download is counted when the request has
  * ended ({@link RequestEnd}): sent, or left by its client. Its time is that
  * until the sending began, as the rest depends on the client: a slow one would
@@ -51,6 +52,7 @@ import net.haugr.eds.core.status.StatusCollector;
 public final class StatusFilter implements ContainerRequestFilter, ContainerResponseFilter {
 
     private static final String STARTED = "eds.status.started";
+    private static final String FACTS = "eds.status.facts";
     private static final String DOWNLOAD = "eds.status.download";
 
     /**
@@ -65,6 +67,9 @@ public final class StatusFilter implements ContainerRequestFilter, ContainerResp
     @Override
     public void filter(final ContainerRequestContext request) {
         request.setProperty(STARTED, System.nanoTime());
+        final RequestFacts facts = RequestFacts.current();
+        facts.countedWithItsAnswer();
+        request.setProperty(FACTS, facts);
     }
 
     @Override
@@ -73,7 +78,8 @@ public final class StatusFilter implements ContainerRequestFilter, ContainerResp
         final long nanos = (started instanceof Long start) ? (System.nanoTime() - start) : 0;
         final boolean failure = (response.getStatus() >= 400)
                 || ((response.getEntity() instanceof EDSResponse answer) && !answer.isOk());
-        final Answer answer = new Answer(nanos, failure, request.getLength(), response.getLength());
+        final long account = (request.getProperty(FACTS) instanceof RequestFacts facts) ? facts.memberId() : RequestFacts.NO_MEMBER;
+        final Answer answer = new Answer(account, nanos, failure, request.getLength(), response.getLength());
         if (request.getProperty(DOWNLOAD) instanceof Download download) {
             // Refused before its first byte: the answer of the same request is another one now.
             download.answer.set(answer);
@@ -86,10 +92,10 @@ public final class StatusFilter implements ContainerRequestFilter, ContainerResp
         }
     }
 
-    private record Answer(long nanos, boolean failure, long in, long out) {
+    private record Answer(long account, long nanos, boolean failure, long in, long out) {
 
         private void count() {
-            StatusCollector.getInstance().request(nanos, failure, in, out);
+            StatusCollector.getInstance().request(account, nanos, failure, in, out);
         }
     }
 

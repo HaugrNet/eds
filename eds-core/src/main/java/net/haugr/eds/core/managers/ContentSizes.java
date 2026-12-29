@@ -16,23 +16,17 @@
  */
 package net.haugr.eds.core.managers;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.DataFormat;
-import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
-import net.haugr.eds.core.model.entities.MetadataEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Sets the size of the content in Metadata (RUNTIME.md, "Content in JSON").
+ * <p>The size of the content in Metadata (RUNTIME.md, "Content in JSON").
  * The size is the plaintext size, computed from the stored length and the chunk
  * size in the header (DATA.md, "Format, version 1"), so the content itself is
- * never read; one query covers a whole listing.</p>
+ * never read.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -43,30 +37,6 @@ final class ContentSizes {
 
     private ContentSizes() {
         // Utility class.
-    }
-
-    /**
-     * Sets the size of each Metadata from its entity; both lists are in the
-     * same order. Folders, Data Objects without content and content with an
-     * unreadable header get no size.
-     *
-     * @param dao      Data DAO, for the connection
-     * @param entities The entities
-     * @param metadata The converted Metadata, same order
-     */
-    static void fill(final DataDao dao, final List<MetadataEntity> entities, final List<Metadata> metadata) {
-        final List<Long> ids = new ArrayList<>(entities.size());
-        for (final MetadataEntity entity : entities) {
-            ids.add(entity.getId());
-        }
-        final Map<Long, EncryptedDataStore.StoredHead> heads = dao.withConnection(connection -> EncryptedDataStore.heads(connection, ids, DataFormat.HEADER_BYTES));
-
-        for (int i = 0; i < entities.size(); i++) {
-            final EncryptedDataStore.StoredHead head = heads.get(entities.get(i).getId());
-            if (head != null) {
-                metadata.get(i).setSize(size(head));
-            }
-        }
     }
 
     /**

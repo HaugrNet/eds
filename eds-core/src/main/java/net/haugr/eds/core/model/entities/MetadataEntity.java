@@ -84,22 +84,6 @@ import org.hibernate.annotations.DynamicUpdate;
                 "  and m.nameLower = :nameLower" +
                 "  and m.id > :after " +
                 "order by m.id")
-@NamedQuery(name = "metadata.findByMemberAndFolder",
-        query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member = :member" +
-                "  and m.parentId = :parentId" +
-                "  and m.id <> m.parentId" +
-                "  and not exists (select f.id from CircleFeatureEntity f where f.folderId = m.id and f.state = 'OFF') " +
-                "order by m.id desc")
-@NamedQuery(name = "metadata.countListedFolderContent",
-        query = "select count(m.id) " +
-                "from MetadataEntity m " +
-                "where m.parentId = :parentId" +
-                "  and m.id <> m.parentId" +
-                "  and not exists (select f.id from CircleFeatureEntity f where f.folderId = m.id and f.state = 'OFF')")
 @NamedQuery(name = "metadata.findRootByMemberAndCircle",
         query = "select m " +
                 "from MetadataEntity m " +
@@ -109,22 +93,6 @@ import org.hibernate.annotations.DynamicUpdate;
                 "  and m.name = '/'" +
                 "  and m.parentId = m.id " +
                 "order by m.id desc")
-@NamedQuery(name = "metadata.findVisibleByMemberAndFolder",
-        query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member = :member" +
-                "  and m.parentId = :parentId" +
-                "  and m.id <> m.parentId" +
-                "  and m.name not like '.%' " +
-                "order by m.id desc")
-@NamedQuery(name = "metadata.countVisibleFolderContent",
-        query = "select count(m.id) " +
-                "from MetadataEntity m " +
-                "where m.parentId = :parentId" +
-                "  and m.id <> m.parentId" +
-                "  and m.name not like '.%'")
 @NamedQuery(name = "metadata.findThumbnails",
         query = "select m " +
                 "from MetadataEntity m " +

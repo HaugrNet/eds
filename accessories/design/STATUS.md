@@ -75,7 +75,7 @@ for a sample.
   whether it failed. Failed is an HTTP status from 400, or a return code which is not a success, since the JSON operations
   answer 200. `GET /openapi.json` counts when it begins, with its bytes and no time.
 - A sample takes all counts at once and starts them anew, so a request is in exactly one. `requestMillis` is 0 without a request.
-- `accounts` counts the different accounts with an authenticated request. Which ones is forgotten with the sample.
+- `accounts` counts the different accounts with an authenticated request, each in the sample of its request, and those active over the socket. Which ones is forgotten with the sample.
 - `databaseMillis` is the time of `SELECT 1`, measured at most every 10 seconds, and is absent if that failed.
 - `processShare` is the processor time of the process since the last sample, divided by the time which passed and the number of processors,
   from 0 to 1. It is absent in the first sample after a start or a pause, and where the platform does not tell.

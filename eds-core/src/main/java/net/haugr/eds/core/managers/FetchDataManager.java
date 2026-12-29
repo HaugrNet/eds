@@ -138,7 +138,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         verifyRequest(request, Permission.FETCH_DATA);
         Arrays.fill(request.getCredential(), (byte) 0);
 
-        return readWhatIsMeant(request, lookUp(request));
+        return readWhatIsMeant(request, lookUp(request, false));
     }
 
     /** The page of the folder which was asked for, or null if what was found is no folder. */
@@ -157,23 +157,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             final int pageSize = request.getPageSize();
             // Names starting with a dot are hidden, unless asked for, like
             // the folders of the features (FEATURES.md).
-            final List<MetadataEntity> found;
-            final long count;
+            final boolean hidden = request.includesHidden();
             final Map<String, LocalDateTime> expiry = FeatureFolder.expiryOfFolder(dao, root);
-            if (!expiry.isEmpty()) {
-                // The folder of a feature leaves out the entries past their age.
-                final FeatureDao features = new FeatureDao(dao.entityManager());
-                final boolean hidden = request.includesHidden();
-                found = features.findFolderPageWithoutExpired(member, root.getId(), hidden, expiry, pageNumber, pageSize);
-                count = features.countFolderWithoutExpired(root.getId(), hidden, expiry);
-            } else if (request.includesHidden()) {
-                found = dao.findMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
-                count = dao.countListedFolderContent(root.getId());
-            } else {
-                found = dao.findVisibleMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
-                count = dao.countVisibleFolderContent(root.getId());
-            }
-            response = prepareResponse(root.getExternalId(), found, count);
+            // The folder of a feature leaves out the entries past their age.
+            final DataDao.FolderPage page = expiry.isEmpty()
+                    ? dao.findFolderPage(member, root.getId(), hidden, pageNumber, pageSize)
+                    : new FeatureDao(dao.entityManager()).findFolderPageWithoutExpired(member, root.getId(), hidden, expiry, pageNumber, pageSize);
+            response = prepareResponse(root.getExternalId(), page);
         }
 
         return response;
@@ -193,14 +183,15 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * <p>If no record is found, then a null value is returned.</p>
      *
      * @param request Request Object with Circle & Data ID's
+     * @param again   Whether the request looked before: features are read anew then
      * @return Root Metadata Record to base the rest of the processing on
      */
-    private MetadataEntity findRootMetadata(final FetchDataRequest request) {
+    private MetadataEntity findRootMetadata(final FetchDataRequest request, final boolean again) {
         final String circleId = request.getCircleId();
         final String dataName = (request.getDataName() != null) ? labelOf(request.getDataName()) : null;
 
         if (isByName(request)) {
-            return findByName(circleId, CaseFolding.of(dataName));
+            return findByName(circleId, CaseFolding.of(dataName), again);
         }
 
         final String dataId = request.getDataId();
@@ -231,10 +222,11 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      *
      * @param circleId  External ID of the Circle, or null
      * @param nameLower The name, folded
+     * @param again     Whether the request looked before: a feature is read anew then, as it may have been switched on or off since
      * @return The one object, or null if there is none
      * @throws EDSException VERIFICATION_WARNING, if the name matches more than one object
      */
-    private MetadataEntity findByName(final String circleId, final String nameLower) {
+    private MetadataEntity findByName(final String circleId, final String nameLower, final boolean again) {
         MetadataEntity first = null;
         long after = 0L;
         int read;
@@ -242,7 +234,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             final List<MetadataEntity> page = dao.findMetadataByMemberAndName(member.getId(), circleId, nameLower, after, nameScanPage);
             for (final MetadataEntity row : page) {
                 after = row.getId();
-                if (!FeatureFolder.isHidden(dao, row)) {
+                if (!isHidden(row, again)) {
                     if (first != null) {
                         throw new EDSException(ReturnCode.VERIFICATION_WARNING, (circleId != null) ? AMBIGUOUS_IN_CIRCLE : AMBIGUOUS);
                     }
@@ -253,6 +245,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         } while (read == nameScanPage);
 
         return first;
+    }
+
+    private boolean isHidden(final MetadataEntity row, final boolean again) {
+        return again ? FeatureFolder.isHiddenNow(dao, row) : FeatureFolder.isHidden(dao, row);
     }
 
     /**
@@ -376,7 +372,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     private boolean isStillMeant(final FetchDataRequest request, final Look look) {
         final boolean current = (look.whole() == null) || look.whole().current();
 
-        return current && (!isByName(request) || isSame(look.read(), lookUp(request)));
+        return current && (!isByName(request) || isSame(look.read(), lookUp(request, true)));
     }
 
     /**
@@ -396,7 +392,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             dao.startAnew();
             // The rows of the access too: one is read anew if the content has a new Circle Secret by now, which one that is forgotten can't be.
             trustees = dao.findTrusteesByMember(member, TrustLevel.getLevels(Permission.FETCH_DATA.getTrustLevel()));
-            found = lookUp(request);
+            found = lookUp(request, false);
         } else {
             readAnew(read);
         }
@@ -404,8 +400,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return found;
     }
 
-    private MetadataEntity lookUp(final FetchDataRequest request) {
-        final MetadataEntity found = findRootMetadata(request);
+    private MetadataEntity lookUp(final FetchDataRequest request, final boolean again) {
+        final MetadataEntity found = findRootMetadata(request, again);
         if (found == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
         }
@@ -541,19 +537,21 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return status;
     }
 
-    private FetchDataResponse prepareResponse(final String folderId, final List<MetadataEntity> records, final long count) {
-        final List<Metadata> list = new ArrayList<>(records.size());
-
-        for (final MetadataEntity metadata : records) {
-            final Metadata data = DataDao.convert(metadata, folderId);
+    /** What is answered of a page of a folder; the size is that of the plain content (RUNTIME.md, "Content in JSON"). */
+    private static FetchDataResponse prepareResponse(final String folderId, final DataDao.FolderPage page) {
+        final List<Metadata> list = new ArrayList<>(page.listed().size());
+        for (final DataDao.Listed listed : page.listed()) {
+            final Metadata data = DataDao.convert(listed.metadata(), folderId);
+            if (listed.stored() != null) {
+                data.setSize(ContentSizes.size(listed.stored()));
+            }
+            data.setThumbnailId(listed.thumbnailId());
             list.add(data);
         }
-        ContentSizes.fill(dao, records, list);
-        Thumbnails.fill(dao, records, list);
 
         final FetchDataResponse response = new FetchDataResponse();
         response.setMetadata(list);
-        response.setRecords(count);
+        response.setRecords(page.total());
 
         return response;
     }

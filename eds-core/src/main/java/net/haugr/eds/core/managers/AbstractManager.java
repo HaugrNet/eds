@@ -524,8 +524,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         final MemberEntity checked = (found.member() != null) ? found.member() : found.byName();
         // The highest count came with the account, so the pad of a refusal reads nothing in this transaction.
         final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS, found::costly);
-        StatusCollector.getInstance().active(found.byName().getId());
-        RequestFacts.current().member(found.byName().getId());
+        activeNow(found.byName());
         try {
             if (found.member() == null) {
                 checkMemberAccount(found.byName(), circleId);
@@ -864,13 +863,23 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param circleId     Optional Circle ID to verify relation with
      */
     private void checkMemberAccount(final MemberEntity memberEntity, final String circleId) {
-        // For the status of the stone: how many accounts are active, not which.
-        StatusCollector.getInstance().active(memberEntity.getId());
-        RequestFacts.current().member(memberEntity.getId());
+        activeNow(memberEntity);
         if ((circleId == null) || (memberEntity.getMemberRole() == MemberRole.ADMIN)) {
             member = memberEntity;
         } else {
             member = dao.findMemberByNameAndCircleId(memberEntity.getName(), circleId);
+        }
+    }
+
+    /**
+     * For the status of the stone: how many accounts are active, not which. The account of a request which is counted when it is
+     * answered is counted then, with it.
+     */
+    private static void activeNow(final MemberEntity account) {
+        final RequestFacts facts = RequestFacts.current();
+        facts.member(account.getId());
+        if (!facts.isCountedWithItsAnswer()) {
+            StatusCollector.getInstance().active(account.getId());
         }
     }
 

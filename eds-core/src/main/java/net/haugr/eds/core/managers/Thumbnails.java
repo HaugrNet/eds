@@ -16,15 +16,9 @@
  */
 package net.haugr.eds.core.managers;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
-import net.haugr.eds.api.dtos.Metadata;
-import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 
 /**
@@ -65,29 +59,5 @@ public final class Thumbnails {
      */
     public static void refuseIf(final boolean refused) {
         AbstractManager.throwConditionalException(refused, ReturnCode.ILLEGAL_ACTION, RESERVED);
-    }
-
-    /**
-     * Sets the thumbnail IDs of the converted Metadata, with one query.
-     *
-     * @param dao      DAO
-     * @param entities The Metadata entities
-     * @param converted The converted Metadata, in the same order
-     */
-    public static void fill(final DataDao dao, final List<MetadataEntity> entities, final List<Metadata> converted) {
-        final List<Long> ids = new ArrayList<>(entities.size());
-        for (final MetadataEntity entity : entities) {
-            if (!Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName())) {
-                ids.add(entity.getId());
-            }
-        }
-
-        final Map<Long, String> thumbnails = new HashMap<>();
-        for (final MetadataEntity thumbnail : dao.findThumbnails(ids)) {
-            thumbnails.put(thumbnail.getParentId(), thumbnail.getExternalId());
-        }
-        for (int i = 0; i < entities.size(); i++) {
-            converted.get(i).setThumbnailId(thumbnails.get(entities.get(i).getId()));
-        }
     }
 }

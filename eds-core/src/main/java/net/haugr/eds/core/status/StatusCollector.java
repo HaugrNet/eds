@@ -35,6 +35,7 @@ import java.util.function.Supplier;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
+import net.haugr.eds.core.source.RequestFacts;
 
 /**
  * <p>Gathers what a stone tells about itself (STATUS.md): its load, how
@@ -148,7 +149,7 @@ public final class StatusCollector {
     // =========================================================================
 
     /**
-     * A request was handled.
+     * A request of no account was handled.
      *
      * @param nanos   How long it took
      * @param failure True if it was refused or failed
@@ -156,8 +157,25 @@ public final class StatusCollector {
      * @param out     Bytes sent with its answer, as far as known
      */
     public void request(final long nanos, final boolean failure, final long in, final long out) {
+        request(RequestFacts.NO_MEMBER, nanos, failure, in, out);
+    }
+
+    /**
+     * A request was handled. Its account is counted with it, so both are in
+     * the same sample.
+     *
+     * @param account The internal ID of the account whose request it is, or {@link RequestFacts#NO_MEMBER}
+     * @param nanos   How long it took
+     * @param failure True if it was refused or failed
+     * @param in      Bytes received with it, as far as known
+     * @param out     Bytes sent with its answer, as far as known
+     */
+    public void request(final long account, final long nanos, final boolean failure, final long in, final long out) {
         synchronized (countLock) {
             counts.request(nanos, failure, in, out);
+            if (account != RequestFacts.NO_MEMBER) {
+                counts.accounts.add(account);
+            }
         }
     }
 
@@ -181,8 +199,9 @@ public final class StatusCollector {
     }
 
     /**
-     * An account made an authenticated request. Only how many did in a step
-     * is told; which ones is forgotten with the step.
+     * An account did something which is no request that is counted, as over
+     * the socket. Only how many did in a step is told; which ones is forgotten
+     * with the step.
      *
      * @param account The internal ID of the account
      */

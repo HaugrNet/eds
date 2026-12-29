@@ -32,11 +32,14 @@ public final class RequestFacts {
 
     /** The name the HTTP layer keeps the facts of a request under. */
     public static final String PARAMETER = "eds.facts";
+    /** The ID of no Member. */
+    public static final long NO_MEMBER = 0;
 
     private static final AtomicReference<Supplier<RequestFacts>> PROVIDER = new AtomicReference<>();
 
     // Set by the worker which handles the request, and read by the filters of its answer, which may run on another thread.
-    private volatile long memberId = 0;
+    private volatile long memberId = NO_MEMBER;
+    private volatile boolean counted = false;
     private volatile boolean changing = false;
 
     /**
@@ -72,10 +75,24 @@ public final class RequestFacts {
     /**
      * Whose request it is.
      *
-     * @return The ID of the Member in the database, 0 if it is of none, as with a status key
+     * @return The ID of the Member in the database, {@link #NO_MEMBER} if it is of none, as with a status key
      */
     public long memberId() {
         return memberId;
+    }
+
+    /** The request is counted for the status of the stone when it is answered, with whose it is. */
+    public void countedWithItsAnswer() {
+        counted = true;
+    }
+
+    /**
+     * Whether the request is counted when it is answered.
+     *
+     * @return True if it was told so
+     */
+    public boolean isCountedWithItsAnswer() {
+        return counted;
     }
 
     /** The request asks for a change, with a method which also reads. */

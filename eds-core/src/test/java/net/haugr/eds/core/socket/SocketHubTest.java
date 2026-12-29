@@ -24,7 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.function.Consumer;
+import net.haugr.eds.core.JsonFactories;
 import jakarta.json.Json;
+import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
@@ -45,6 +48,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -54,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -76,6 +81,8 @@ import net.haugr.eds.core.setup.SerializedEntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>The socket (RUNTIME.md, "The socket"): connections authenticate, join
@@ -2002,6 +2009,193 @@ final class SocketHubTest extends DatabaseSetup {
         work.drain();
         assertEquals("first", reader.expect("FILES").getString("dataId"));
         assertEquals("second", reader.expect("FILES").getString("dataId"));
+    }
+
+    @Test
+    void testWhatWaitsForACheckCountsAsUnsentUntilItIsSentOrDropped() {
+        final Set<String> readable = ConcurrentHashMap.newKeySet();
+        readable.add(CIRCLE_1_ID);
+        final ManualWork work = checking(() -> { }, () -> Set.copyOf(readable));
+        final Peer reader = joinedBy(work, MEMBER_3);
+        // The answer to the JOIN counts until its sending has ended, which is a moment after it came.
+        awaitNothingUnsent();
+
+        // Two wait for a check, and are sent once it is made.
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "first"));
+        final long one = hub.unsentHeld();
+        assertTrue(one > 0);
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "other"));
+        assertEquals(List.of(2 * one, 2 * one), List.of(hub.unsentHeld(), hub.unsentOf(MEMBER_3_ID)));
+        work.drain();
+        assertEquals("first", reader.expect("FILES").getString("dataId"));
+        assertEquals("other", reader.expect("FILES").getString("dataId"));
+        awaitNothingUnsent();
+
+        // The access has ended: it is not told, and no longer counted.
+        readable.clear();
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "third"));
+        assertEquals(one, hub.unsentHeld());
+        work.drain();
+        reader.expect("LEFT");
+        awaitNothingUnsent();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void testWhatWaitsForACheckIsNoLongerCountedOnceTheConnectionIsClosed(final boolean byThePeer) {
+        final ManualWork work = manualWork();
+        final Peer reader = joinedBy(work, MEMBER_3);
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "never told"));
+        assertTrue(hub.unsentHeld() > 0);
+
+        if (byThePeer) {
+            hub.closed(reader.id());
+        } else {
+            hub.failed(reader.id());
+        }
+        awaitNothingUnsent();
+        // The task which was to send it finds nothing, and gives nothing back a second time.
+        work.drain();
+        assertEquals(List.of(0L, 0L), List.of(hub.unsentHeld(), hub.unsentOf(MEMBER_3_ID)));
+    }
+
+    /** What waits for a check passes the limits as anything which waits to be sent: the connection is closed for it. */
+    @Test
+    void testTooMuchWhichWaitsForACheckClosesTheConnection() throws InterruptedException {
+        final ManualWork work = manualWork();
+        final Peer reader = joinedBy(work, MEMBER_3);
+        awaitNothingUnsent();
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        for (int i = 0; i < SocketHub.MAX_PENDING_FRAMES; i++) {
+            hub.dataChanged(new DataChange(CIRCLE_1_ID, "id"));
+        }
+        assertEquals(1, hub.connections());
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "id"));
+        assertEquals(0, hub.connections());
+        awaitNothingUnsent();
+        work.drain();
+        assertEquals(0, hub.unsentHeld());
+        assertNull(reader.frames.poll(100, TimeUnit.MILLISECONDS));
+    }
+
+    private void awaitNothingUnsent() {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while ((hub.unsentHeld() != 0) && (System.nanoTime() < until)) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2));
+        }
+        assertEquals(0, hub.unsentHeld());
+    }
+
+    @Test
+    void testTheLastTwoConnectionsOfAMemberWhichCloseTogetherAreToldAsOneWhichGoes() throws InterruptedException {
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        // Whoever joins last holds the lock of the presence, until both others were closed.
+        final Peers link = new Peers() {
+            @Override
+            public boolean publish(final String type, final String body) {
+                if (SocketHub.PRESENCE.equals(type) && body.contains(MEMBER_1_ID)) {
+                    inside.countDown();
+                    try {
+                        release.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return true;
+            }
+        };
+        replace(new SocketHub(features, 200, link));
+        final Peer watcher = joined(MEMBER_3);
+        final Peer first = joined(MEMBER_2);
+        final Peer second = joined(MEMBER_2);
+        watcher.next("PRESENT");
+        authenticated(MEMBER_1).tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        assertTrue(inside.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        final List<Thread> closing = List.of(Thread.startVirtualThread(() -> hub.closed(first.id())), Thread.startVirtualThread(() -> hub.closed(second.id())));
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while ((hub.connections() > 2) && (System.nanoTime() < until)) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2));
+        }
+        release.countDown();
+        for (final Thread thread : closing) {
+            thread.join();
+        }
+
+        assertEquals(MEMBER_1_ID, watcher.next("PRESENT").getString("memberId"));
+        assertEquals(MEMBER_2_ID, watcher.next("ABSENT").getString("memberId"));
+        // Nothing more was told of it, and it is not among those who are present.
+        watcher.tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        final JsonArray present = watcher.next("JOINED").getJsonArray("present");
+        assertEquals(Set.of(MEMBER_1_ID, MEMBER_3_ID), Set.copyOf(present.getValuesAs(JsonString::getString)));
+    }
+
+    /** What this stone says of who is present here, in its order, gives another stone who is: also if it is asked while they come and go. */
+    @Test
+    void testAnotherStoneWhichAsksWhileAMemberComesBackHearsThatItIsPresent() throws InterruptedException {
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicReference<Consumer<Peers.Message>> asked = new AtomicReference<>();
+        final Set<String> heard = ConcurrentHashMap.newKeySet();
+        final Peers link = new Peers() {
+            @Override
+            public void on(final String type, final Consumer<Peers.Message> handler) {
+                if (Peers.HELLO.equals(type)) {
+                    asked.set(handler);
+                }
+            }
+
+            @Override
+            public boolean publish(final String type, final String body) {
+                hear(heard, type, body);
+                if (SocketHub.PRESENCE.equals(type) && body.contains(MEMBER_1_ID)) {
+                    inside.countDown();
+                    try {
+                        release.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return true;
+            }
+        };
+        replace(new SocketHub(features, 200, link));
+        final Peer first = joined(MEMBER_2);
+        final Peer second = authenticated(MEMBER_2);
+        final Peer holder = authenticated(MEMBER_1);
+        final String join = "{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}";
+        holder.tell(join);
+        assertTrue(inside.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        // The lock of the presence is held: the Member comes with a second connection, its first one goes, and the other stone asks.
+        second.tell(join);
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(300));
+        final Thread closing = Thread.startVirtualThread(() -> hub.closed(first.id()));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+        final Thread asking = Thread.startVirtualThread(() -> asked.get().accept(new Peers.Message("other", Peers.HELLO, "")));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+        release.countDown();
+        closing.join();
+        asking.join();
+        second.next("JOINED");
+        holder.next("JOINED");
+        assertEquals(Set.of(MEMBER_1_ID, MEMBER_2_ID), heard);
+    }
+
+    /** Who is present on a stone, for another one which hears what it says. */
+    private static void hear(final Set<String> members, final String type, final String body) {
+        final JsonObject said = JsonFactories.readObject(body.isEmpty() ? "{}" : body);
+        if (SocketHub.PRESENCE_ALL.equals(type)) {
+            members.clear();
+            said.getJsonArray("all").getValuesAs(JsonObject.class).forEach(seat -> members.add(seat.getString("m")));
+        } else if (SocketHub.PRESENCE.equals(type) && said.getBoolean("p")) {
+            members.add(said.getString("m"));
+        } else if (SocketHub.PRESENCE.equals(type)) {
+            members.remove(said.getString("m"));
+        }
     }
 
     @Test

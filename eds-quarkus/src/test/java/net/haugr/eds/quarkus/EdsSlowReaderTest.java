@@ -180,13 +180,13 @@ final class EdsSlowReaderTest {
         slowDownload(session);
         assertEquals(Map.of(OK, 1), answers());
         assertEquals(1, StreamLimit.SHARED.running());
-        assertEquals(0, countedSince(before, "requests"));
+        assertEquals(List.of(0L, 0L), List.of(countedSince(before, "requests"), countedSince(before, "accounts")));
 
-        // Its client leaves: it is counted, once, with the bytes its headers told.
+        // Its client leaves: it is counted, once, with the bytes its headers told, and its account with it.
         downloads.forEach(Download::cancel);
         assertTrue(noPlacesTaken(), STILL_TAKEN + StreamLimit.SHARED.running());
         assertTrue(await(() -> countedSince(before, "requests") > 0, 30), "The download was not counted.");
-        assertEquals(1, countedSince(before, "requests"));
+        assertEquals(List.of(1L, 1L), List.of(countedSince(before, "requests"), countedSince(before, "accounts")));
         assertEquals(CONTENT_SIZE, countedSince(before, "bytesOut"));
 
         // And one which is read to its end.

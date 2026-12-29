@@ -1728,15 +1728,16 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             assertEquals(replaced ? 1 : 0, pauses.get());
             assertEquals(replaced && !another, outcome != RotationManager.Outcome.MORE);
             assertEquals(replaced ? rotation.keyId() : rotation.previousKeyId(), single(LockSql.LOCK_DATA_KEY, data));
+            if (replaced) {
+                assertArrayEquals(sound, read(objectId));
+            }
         } finally {
             failed.countDown();
+            CircleRotations.forget(circle);
         }
         assertEquals(replaced ? "OK" : "FAILED", inOwnTransaction(em ->
                 em.createNativeQuery("SELECT sanity_status FROM eds_data WHERE id = ?").setParameter(1, data).getSingleResult()).toString());
         assertEquals((replaced && !another) ? 1L : 2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
-        if (replaced) {
-            assertArrayEquals(sound, read(objectId));
-        }
     }
 
     /** Runs the work with a session of its own, which tells each statement, in lower case, before it is sent. */

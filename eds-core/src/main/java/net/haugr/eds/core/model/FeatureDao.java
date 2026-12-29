@@ -154,6 +154,26 @@ public final class FeatureDao extends DataDao {
                 .setParameter("folder", folderId));
     }
 
+    /**
+     * Forgets what was read of the feature an object or folder belongs to, and
+     * of its entry, so they are read from the database again: whether the
+     * feature is on, how long it keeps what, and what the entry is.
+     *
+     * @param metadata An entry, or the folder of a feature
+     * @param folderId Internal ID of the folder of the feature
+     */
+    public void forgetFeatureOf(final MetadataEntity metadata, final Long folderId) {
+        final EntryEntity entry = findEntryByMetadata(metadata);
+        final CircleFeatureEntity feature = findCircleFeatureByFolder(folderId);
+        if (entry != null) {
+            detach(entry);
+        }
+        if (feature != null) {
+            detach(feature.getFeature());
+            detach(feature);
+        }
+    }
+
     // =========================================================================
     // Entries
     // =========================================================================
@@ -590,54 +610,13 @@ public final class FeatureDao extends DataDao {
      * @param pageSize      Page size
      * @return The page
      */
-    public List<MetadataEntity> findFolderPageWithoutExpired(final MemberEntity member, final Long folderId, final boolean includeHidden,
-                                                             final Map<String, LocalDateTime> cutoffs, final int pageNumber, final int pageSize) {
-        final long firstResult = ((long) pageNumber - 1) * pageSize;
-        if (firstResult > Integer.MAX_VALUE) {
-            return List.of();
-        }
-        final StringBuilder jpql = new StringBuilder("select m from MetadataEntity m, TrusteeEntity t where m.circle.id = t.circle.id and t.member = :member")
-                .append(" and m.parentId = :parentId and m.id <> m.parentId");
-        withoutExpired(jpql, includeHidden, cutoffs);
-        final TypedQuery<MetadataEntity> query = entityManager.createQuery(jpql.append(" order by m.id desc").toString(), MetadataEntity.class)
-                .setParameter(MEMBER, member)
-                .setParameter(PARENT_ID, folderId)
-                .setMaxResults(pageSize)
-                .setFirstResult((int) firstResult);
-        bind(query, cutoffs);
-        final List<MetadataEntity> found = findList(query);
-        if (!found.isEmpty()) {
-            // A folder is in one Circle, so is its content.
-            verifyMembership(member.getId(), found.getFirst().getCircle().getId());
-        }
+    public FolderPage findFolderPageWithoutExpired(final MemberEntity member, final Long folderId, final boolean includeHidden,
+                                                   final Map<String, LocalDateTime> cutoffs, final int pageNumber, final int pageSize) {
+        final StringBuilder condition = new StringBuilder(includeHidden ? "" : (NOT_HIDDEN + ' '))
+                .append("and not exists (select e.id from EntryEntity e where e.metadata = x and (");
+        terms(condition, cutoffs);
 
-        return found;
-    }
-
-    /**
-     * Counts what {@link #findFolderPageWithoutExpired} lists.
-     *
-     * @param folderId      The folder of the feature
-     * @param includeHidden True to count names starting with a dot too
-     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired
-     * @return The number of entries
-     */
-    public long countFolderWithoutExpired(final Long folderId, final boolean includeHidden, final Map<String, LocalDateTime> cutoffs) {
-        final StringBuilder jpql = new StringBuilder("select count(m.id) from MetadataEntity m where m.parentId = :parentId and m.id <> m.parentId");
-        withoutExpired(jpql, includeHidden, cutoffs);
-        final TypedQuery<Long> query = entityManager.createQuery(jpql.toString(), Long.class).setParameter(PARENT_ID, folderId);
-        bind(query, cutoffs);
-
-        return query.getSingleResult();
-    }
-
-    private static void withoutExpired(final StringBuilder jpql, final boolean includeHidden, final Map<String, LocalDateTime> cutoffs) {
-        if (!includeHidden) {
-            jpql.append(" and m.name not like '.%'");
-        }
-        jpql.append(" and not exists (select e.id from EntryEntity e where e.metadata = m and (");
-        terms(jpql, cutoffs);
-        jpql.append("))");
+        return findFolderPage(member, folderId, condition.append("))").toString(), parameters(cutoffs), pageNumber, pageSize);
     }
 
     // The entries which are past their age: of a kind, and added before the time of the kind.
@@ -656,12 +635,19 @@ public final class FeatureDao extends DataDao {
     }
 
     private static void bind(final TypedQuery<?> query, final Map<String, LocalDateTime> cutoffs) {
+        parameters(cutoffs).forEach(query::setParameter);
+    }
+
+    private static Map<String, Object> parameters(final Map<String, LocalDateTime> cutoffs) {
+        final Map<String, Object> parameters = new HashMap<>();
         int i = 0;
         for (final Map.Entry<String, LocalDateTime> cutoff : cutoffs.entrySet()) {
-            query.setParameter("kind" + i, cutoff.getKey());
-            query.setParameter("cutoff" + i, cutoff.getValue());
+            parameters.put("kind" + i, cutoff.getKey());
+            parameters.put("cutoff" + i, cutoff.getValue());
             i++;
         }
+
+        return parameters;
     }
 
     private static <T> T first(final TypedQuery<T> query) {

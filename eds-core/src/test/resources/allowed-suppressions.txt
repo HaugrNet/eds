@@ -8,8 +8,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java	java:S1166	The cause is left out on purpose because its message may hold the URL; the catch variable is read only through getCause(), which the rule does not count as a use.
 1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessTrusteeManager.java	findbugs:NP_NULL_ON_SOME_PATH	verifyRequest answers that the system is not ready before it reads the request; a null check would change which error a null request gets.
 1	eds-core/src/main/java/net/haugr/eds/core/managers/UploadDataManager.java	PMD.CloseResource	The stream reads the body of the request, which the HTTP layer owns and closes; closing it here would close that body.
-1	eds-core/src/main/java/net/haugr/eds/core/model/EncryptedDataStore.java	findsecbugs:SQL_INJECTION_JDBC	The statement joins placeholders only and every value is bound; the alternative, = ANY(?), is not the same on H2 and PostgreSQL.
-1	eds-core/src/main/java/net/haugr/eds/core/model/EncryptedDataStore.java	java:S2077	The statement joins placeholders only and every value is bound; the alternative, = ANY(?), is not the same on H2 and PostgreSQL.
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java	findsecbugs:SQL_INJECTION_JDBC	The statements are the DDL of the schema script, run one by one on purpose; no value comes from a request.
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java	java:S6912	The statements are the DDL of the schema script, run one by one on purpose; no value comes from a request.
 1	eds-core/src/main/java/net/haugr/eds/core/services/BodyCounter.java	PMD.CloseResource	The counted stream is the body of the request, which the reader reads and the HTTP layer closes; closing it here would end the request.

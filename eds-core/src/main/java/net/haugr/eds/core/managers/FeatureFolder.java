@@ -72,9 +72,7 @@ public final class FeatureFolder {
      */
     public static boolean isFeatureFolder(final DataDao dao, final MetadataEntity metadata) {
         return (metadata != null)
-                && Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())
-                && (metadata.getName() != null)
-                && metadata.getName().startsWith(".")
+                && isNamedAsFeatureFolder(metadata)
                 && (features(dao).findCircleFeatureByFolder(metadata.getId()) != null);
     }
 
@@ -104,7 +102,7 @@ public final class FeatureFolder {
         CircleFeatureEntity feature = null;
         if (isEntry(metadata)) {
             feature = features(dao).findCircleFeatureByFolder(metadata.getParentId());
-        } else if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName()) && (metadata.getName() != null) && metadata.getName().startsWith(".")) {
+        } else if (isNamedAsFeatureFolder(metadata)) {
             feature = features(dao).findCircleFeatureByFolder(metadata.getId());
         }
 
@@ -143,6 +141,30 @@ public final class FeatureFolder {
      */
     public static boolean isHidden(final DataDao dao, final MetadataEntity metadata) {
         return isSwitchedOff(dao, metadata) || isExpired(dao, metadata);
+    }
+
+    /**
+     * As {@link #isHidden}, but as the feature is now, not as it was when the
+     * request read it before: it may have been switched on or off, or have been
+     * told to keep its entries for another time.
+     *
+     * @param dao      DAO, to look the feature up
+     * @param metadata Metadata
+     * @return True if it is as if it weren't there
+     */
+    public static boolean isHiddenNow(final DataDao dao, final MetadataEntity metadata) {
+        if (isEntry(metadata)) {
+            features(dao).forgetFeatureOf(metadata, metadata.getParentId());
+        } else if (isNamedAsFeatureFolder(metadata)) {
+            features(dao).forgetFeatureOf(metadata, metadata.getId());
+        }
+
+        return isHidden(dao, metadata);
+    }
+
+    /** A folder whose name starts with a dot: only such a one can be the folder of a feature. */
+    private static boolean isNamedAsFeatureFolder(final MetadataEntity metadata) {
+        return Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName()) && (metadata.getName() != null) && metadata.getName().startsWith(".");
     }
 
     /**

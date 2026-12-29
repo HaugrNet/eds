@@ -201,11 +201,7 @@ final class EncryptedDataStoreTest {
                 assertArrayEquals(other, EncryptedDataStore.read(connection, id, 0, other.length));
             }
 
-            // A row without parts has an empty head.
             final long empty = StoreTestDatabases.createDataRow(connection);
-            final long metadataId = metadataId(connection, empty);
-            assertEquals(new EncryptedDataStore.StoredHead(0, new byte[0]), EncryptedDataStore.heads(connection, List.of(metadataId), 4).get(metadataId));
-
             // A stream which ends with the first part, before the declared length.
             final ByteArrayInputStream onePart = new ByteArrayInputStream(new byte[DataPart.HEAD_SIZE]);
             final SQLException ended = assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, empty, onePart, DataPart.HEAD_SIZE + 10L, HashAlgorithm.SHA_512));
@@ -429,8 +425,8 @@ final class EncryptedDataStoreTest {
     /**
      * What the store promises besides reading and writing: on a connection
      * which commits by itself, a write is a transaction of its own, also when
-     * it fails; invalid arguments and unknown rows are refused; and the heads
-     * of the same content are equal.
+     * it fails; invalid arguments and unknown rows are refused; and two
+     * heads which tell the same are equal.
      */
     private static void checkContract(final DataSource dataSource) throws Exception {
         try (Connection connection = dataSource.getConnection()) {
@@ -479,11 +475,10 @@ final class EncryptedDataStoreTest {
             assertEquals(ReturnCode.SERVICE_BUSY, unknown.getReturnCode());
             assertEquals(EncryptedDataStore.REPLACED_MEANWHILE, unknown.getMessage());
 
-            final long metadataId = metadataId(connection, id);
-            final EncryptedDataStore.StoredHead head = EncryptedDataStore.heads(connection, List.of(metadataId), 4).get(metadataId);
-            assertEquals(head, EncryptedDataStore.heads(connection, List.of(metadataId), 4).get(metadataId));
-            assertEquals(head.hashCode(), EncryptedDataStore.heads(connection, List.of(metadataId), 4).get(metadataId).hashCode());
-            assertNotEquals(head, EncryptedDataStore.heads(connection, List.of(metadataId), 3).get(metadataId));
+            final EncryptedDataStore.StoredHead head = new EncryptedDataStore.StoredHead(value.length, Arrays.copyOf(value, 4));
+            assertEquals(head, new EncryptedDataStore.StoredHead(value.length, Arrays.copyOf(value, 4)));
+            assertEquals(head.hashCode(), new EncryptedDataStore.StoredHead(value.length, Arrays.copyOf(value, 4)).hashCode());
+            assertNotEquals(head, new EncryptedDataStore.StoredHead(value.length, Arrays.copyOf(value, 3)));
             assertNotEquals(head, new EncryptedDataStore.StoredHead(head.storedLength() + 1, head.head()));
             assertNotEquals(head, (Object) head.toString());
             assertArrayEquals(Arrays.copyOf(value, 4), head.head());
@@ -511,18 +506,6 @@ final class EncryptedDataStoreTest {
                         throw e.getCause();
                     }
                 });
-    }
-
-    private static long metadataId(final Connection connection, final long dataId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT metadata_id FROM eds_data WHERE id = ?")) {
-            statement.setLong(1, dataId);
-            try (ResultSet result = statement.executeQuery()) {
-                if (!result.next()) {
-                    return fail("The data row " + dataId + " has no metadata.");
-                }
-                return result.getLong(1);
-            }
-        }
     }
 
     /** All bytes of a generated stream, which is closed after. */

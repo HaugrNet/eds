@@ -440,10 +440,10 @@ final class RowSealAttackTest extends DatabaseSetup {
             entityManager.clear();
             final MemberEntity again = entityManager.find(MemberEntity.class, forged.getId());
             final long rootId = rootIdOf(CIRCLE_3);
-            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndFolder(again, rootId, 1, 10));
+            assertThrows(RecordIntegrityException.class, () -> data.findFolderPage(again, rootId, true, 1, 10));
             entityManager.clear();
             final MemberEntity third = entityManager.find(MemberEntity.class, forged.getId());
-            assertThrows(RecordIntegrityException.class, () -> data.findVisibleMetadataByMemberAndFolder(third, rootId, 1, 10));
+            assertThrows(RecordIntegrityException.class, () -> data.findFolderPage(third, rootId, false, 1, 10));
             entityManager.clear();
             entityManager.createNativeQuery("DELETE FROM eds_trustees WHERE member_id = ? AND circle_id = ?").setParameter(1, member).setParameter(2, CIRCLE_3).executeUpdate();
             entityManager.clear();

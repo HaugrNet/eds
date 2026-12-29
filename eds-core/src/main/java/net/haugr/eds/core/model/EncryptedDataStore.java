@@ -28,10 +28,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.HashAlgorithm;
@@ -78,8 +74,6 @@ public final class EncryptedDataStore {
     // A row for every eds_data row, also for one without parts; none if
     // there is no such eds_data row.
     private static final String READ_LENGTH = "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data d LEFT JOIN eds_data_parts p ON p.data_id = d.id WHERE d.id = ? GROUP BY d.id";
-    private static final String READ_HEADS = "SELECT d.metadata_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part " +
-            "FROM eds_data d LEFT JOIN eds_data_parts h ON h.data_id = d.id AND h.part_offset = 0 WHERE d.metadata_id IN (";
     // A Data Object with what is stored of its content, for a Member who is a Trustee of its Circle: one statement, so all of it is of one
     // moment. A row also for one without content; none if the Data Object is gone or the Member is no Trustee.
     private static final String LOCATE = "SELECT m.name, m.media_type, d.id, d.key_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part " +
@@ -230,43 +224,6 @@ public final class EncryptedDataStore {
         }
     }
 
-    /**
-     * Reads the stored length and the first bytes of the content of the
-     * given Data Objects in one query, without reading the content, e.g. to
-     * give the size of each entry of a folder listing. Only the first part
-     * of each is read, which is short ({@link DataPart#HEAD_SIZE}), so no
-     * more than that many bytes are given.
-     *
-     * @param connection  JDBC Connection
-     * @param metadataIds Internal Ids of the eds_metadata rows
-     * @param headLength  Number of bytes to read from the start of each value
-     * @return The stored heads by metadata Id; Data Objects without content are missing
-     * @throws SQLException if the query fails
-     */
-    // The statement only gets a '?' per Id; every value is bound with setLong.
-    @SuppressWarnings({"findsecbugs:SQL_INJECTION_JDBC", "java:S2077"})
-    public static Map<Long, StoredHead> heads(final Connection connection, final Collection<Long> metadataIds, final int headLength) throws SQLException {
-        final Map<Long, StoredHead> heads = new HashMap<>();
-        if (metadataIds.isEmpty()) {
-            return heads;
-        }
-
-        final String sql = READ_HEADS + String.join(", ", Collections.nCopies(metadataIds.size(), "?")) + ')';
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            int index = 1;
-            for (final Long id : metadataIds) {
-                statement.setLong(index++, id);
-            }
-            try (ResultSet result = statement.executeQuery()) {
-                while (result.next()) {
-                    heads.put(result.getLong(1), new StoredHead(result.getLong(2), head(result.getBytes(3), headLength)));
-                }
-            }
-        }
-
-        return heads;
-    }
-
     /** The first bytes of the first part; none if there is no part. */
     private static byte[] head(final byte[] first, final int headLength) {
         return (first == null) ? new byte[0] : Arrays.copyOf(first, Math.clamp(headLength, 0, first.length));
@@ -293,7 +250,7 @@ public final class EncryptedDataStore {
      * @param connection JDBC Connection
      * @param metadataId Internal Id of the eds_metadata row
      * @param memberId   Internal Id of the Member who reads
-     * @param headLength Number of bytes to read from the start of the content, see {@link #heads}
+     * @param headLength Number of bytes to read from the start of the content, at most those of its first part, which is short ({@link DataPart#HEAD_SIZE})
      * @return The Data Object, or null if it is gone or the Member is no Trustee of its Circle (any more)
      * @throws SQLException if the query fails
      */

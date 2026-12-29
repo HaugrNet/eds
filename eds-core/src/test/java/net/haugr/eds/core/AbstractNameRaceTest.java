@@ -50,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -67,6 +68,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.dtos.TrusteeSecret;
+import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
@@ -75,6 +77,8 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.EntryResponse;
+import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
@@ -2784,5 +2788,138 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final long stored = count(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId);
         final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
         assertEquals(parts, stored);
+    }
+
+    // =========================================================================
+    // A feature which is switched on, and a folder which changes, while it is read
+    // =========================================================================
+
+    /** An entry of the Circle with the name of the file, of a feature which is as given. */
+    private void addEntryNamedAsTheFile(final String circle, final String declaration, final FeatureState state) {
+        declare(declaration);
+        final byte[] owner = token(MEMBER_1);
+        switchFeature(circle, FeatureState.ON);
+        final EntryRequest note = new EntryRequest();
+        note.setKind("note");
+        note.setName(DRAFT);
+        note.setContent("YQ==");
+        final EntryResponse made = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(owner, circle, "board", note));
+        assertTrue(made.isOk(), made.getReturnMessage());
+        switchFeature(circle, state);
+    }
+
+    private void declare(final String declaration) {
+        final byte[] admin = token(Constants.ADMIN_ACCOUNT);
+        final FeatureResponse declared = inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(admin, "board", declaration));
+        assertTrue(declared.isOk(), declared.getReturnMessage());
+    }
+
+    private void switchFeature(final String circle, final FeatureState state) {
+        final byte[] owner = token(MEMBER_1);
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).setCircleFeature(owner, circle, "board", state)).isOk());
+    }
+
+    private void assertAmbiguous(final FetchDataResponse fetched) {
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    @Test
+    void testAFetchByNameSeesAFeatureWhichIsSwitchedOnMeanwhile() {
+        final String circle = createCircle("Name with an entry");
+        addEntryNamedAsTheFile(circle, DECLARATION, FeatureState.OFF);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        assertFetched(overtaken(em -> fetchByName(em, circle, false)), file, DRAFT, 10, false);
+
+        assertAmbiguous(overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> {
+            switchFeature(circle, FeatureState.ON);
+            commit(update(file, DRAFT, generateData(23)));
+        })));
+        assertAmbiguous(overtaken(em -> fetchByName(em, circle, false)));
+
+        // Switched off again, its entry is as if it weren't there, and the file alone has the name.
+        switchFeature(circle, FeatureState.OFF);
+        assertFetched(overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> commit(update(file, DRAFT, generateData(5))))), file, DRAFT, 5, false);
+    }
+
+    @Test
+    void testAFetchByNameSeesAnEntryWhichIsKeptLongerMeanwhile() {
+        final String circle = createCircle("Name with an old entry");
+        final String shortly = DECLARATION.replace("\"note\": {", "\"note\": {\"keep\": \"age:1\", ");
+        assertNotEquals(DECLARATION, shortly);
+        addEntryNamedAsTheFile(circle, shortly, FeatureState.READONLY);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1200));
+        assertFetched(overtaken(em -> fetchByName(em, circle, false)), file, DRAFT, 10, false);
+
+        assertAmbiguous(overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> declare(DECLARATION))));
+    }
+
+    /** Whichever statement of the listing an update, or a delete, comes before: what is answered is of one moment. */
+    @Test
+    void testAListingIsOfOneMoment() {
+        final String circle = createCircle("Listing of one moment");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        int statements = 1;
+        for (int at = 0; at < statements; at++) {
+            final String changed = addWith(circle, folder, generateData(10));
+            final AtomicInteger seen = new AtomicInteger();
+            final FetchDataResponse listed = listedBefore(circle, folder, seen, at, () -> commit(update(changed, AFTER, generateData(23))));
+            final Metadata item = listed.getMetadata().getFirst();
+            assertEquals(BEFORE.equals(item.getDataName()) ? 10L : 23L, item.getSize(), item.getDataName());
+            statements = seen.get();
+
+            final FetchDataResponse left = listedBefore(circle, folder, new AtomicInteger(), at, () -> commit(delete(changed)));
+            assertEquals(left.getMetadata().size(), left.getRecords());
+        }
+        assertTrue(statements > 1);
+    }
+
+    /** The step is taken before the statement with the number, from 0, of those of the request which read objects or their content. */
+    private FetchDataResponse listedBefore(final String circle, final String folder, final AtomicInteger seen, final int at, final Runnable step) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setCircleId(circle);
+        request.setDataId(folder);
+        final FetchDataResponse listed = watched(em -> prepareShareBean(em, settings).fetchData(request), sql -> {
+            if ((sql.contains("eds_metadata") || sql.contains("eds_data")) && (seen.getAndIncrement() == at)) {
+                step.run();
+            }
+        });
+        assertTrue(listed.isOk(), listed.getReturnMessage());
+
+        return listed;
+    }
+
+    /** The number in the folder is also told for a page which has nothing, however far away it is. */
+    @Test
+    void testAPageBehindTheEndTellsTheNumberInTheFolder() throws SQLException {
+        final String circle = createCircle("Pages of a folder");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String empty = addCommitted(circle, "Empty", Constants.FOLDER_TYPENAME);
+        commit(addTo(circle, folder, "one"));
+        commit(addTo(circle, folder, "two"));
+        final String hidden = commit(addTo(circle, folder, "three")).getDataId();
+        try (Connection connection = holder()) {
+            renameRaw(connection, hidden, ".three", null);
+            connection.commit();
+        }
+
+        for (final int page : new int[] { 1, 2, 3, 4, Integer.MAX_VALUE }) {
+            assertPage(circle, folder, page, false, (page <= 2) ? 1 : 0, 2);
+            assertPage(circle, folder, page, true, (page <= 3) ? 1 : 0, 3);
+        }
+        assertPage(circle, empty, 1, true, 0, 0);
+    }
+
+    private void assertPage(final String circle, final String folder, final int page, final boolean hidden, final int size, final long records) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setCircleId(circle);
+        request.setDataId(folder);
+        request.setPageNumber(page);
+        request.setPageSize(1);
+        request.setIncludeHidden(hidden);
+        final FetchDataResponse listed = inOwnTransaction(em -> prepareShareBean(em, settings).fetchData(request));
+        assertTrue(listed.isOk(), listed.getReturnMessage());
+        assertEquals(List.of((long) size, records), List.of((long) listed.getMetadata().size(), listed.getRecords()));
     }
 }

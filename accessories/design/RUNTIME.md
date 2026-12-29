@@ -1049,6 +1049,7 @@ A claim is a session advisory lock, `pg_try_advisory_lock(kind << 56 | id)`, tri
 - A delay of a wrong passphrase, the places and the budgets are for each stone and forgotten at a restart.
 - A stream holds a worker, a connection and a snapshot of the database for as long as it runs, so downloads are bounded by 6.1.
 - A refused or broken upload is sent again from its beginning.
+- A fetch by name looks the name up before and after it reads. If the name meant something else, or more than one object, only in between, that is not noticed. The answer is of the object or folder which has the name before and after, as it was at one moment in between.
 - An object may be a little larger than the sanity run's limit allows, as the limit is looked at before each object. An object whose row is held at every run is never checked; only `oldestCheck` shows it.
 - A Trustee who is added to a Circle while the deletion of that Member waits for another Circle goes with the account, and the Circle is not marked for a rotation.
 - A Circle whose end of a rotation met a long upload may keep both secrets for up to an hour more.

@@ -269,24 +269,37 @@ public class SanitizerBean {
 
     /**
      * Goes through the Data Objects which are due, batch by batch, each batch
-     * after the last one of the batch before.
+     * after the last one of the batch before. If the limit is reached with the
+     * last one of a batch, it still asks whether any are due behind it.
      *
      * @return Whether it came to the end of them
      */
     private boolean checkDue(final int timeout, final LocalDateTime dueDate, final Part part) {
         List<DueObject> batch = nextBatch(timeout, dueDate, uncheckable.place());
         while (!batch.isEmpty() && goesOn(part)) {
+            boolean through = true;
             for (final DueObject due : batch) {
-                if (goesOn(part) && !uncheckable.holds(due.id())) {
-                    uncheckable.tries(due);
-                    tryOne(due.id(), timeout, part);
+                if (!uncheckable.holds(due.id())) {
+                    if (goesOn(part)) {
+                        uncheckable.tries(due);
+                        tryOne(due.id(), timeout, part);
+                    } else {
+                        through = false;
+                    }
                 }
             }
             // Asked before the next batch is: a part which stopped for its failures must not meet a failing database there.
-            batch = goesOn(part) ? nextBatch(timeout, dueDate, batch.getLast()) : batch;
+            batch = (through && mayAsk(part)) ? nextBatch(timeout, dueDate, batch.getLast()) : batch;
         }
 
         return batch.isEmpty();
+    }
+
+    /** Whether the part may look for more, also if it may not read them any more, as it has reached its limit. */
+    private boolean mayAsk(final Part part) {
+        part.counts.switchedOff |= !manager.isEnabled();
+
+        return !part.counts.switchedOff && !part.failsInARow();
     }
 
     /** Once it has seen that the checks are switched off, the run doesn't go on, also if they are switched on again: it would pass over what it has skipped. */
@@ -427,7 +440,11 @@ public class SanitizerBean {
         }
 
         private boolean goesOn() {
-            return !begun || ((counts.bytes < limit) && (failuresInARow < MAX_TRANSACTION_FAILURES_IN_A_ROW));
+            return !begun || ((counts.bytes < limit) && !failsInARow());
+        }
+
+        private boolean failsInARow() {
+            return failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW;
         }
 
         private void addTransactionFailure() {

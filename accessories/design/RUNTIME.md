@@ -970,7 +970,7 @@ The job reads stored content and compares it with its checksum, to find silent d
 - A database which can't read its own files (SQL states of class `XX`, `58030`, `58P01`): alarm at once, no mark, as a rebuilt index may mend it.
 - Any other failure: rolled back, logged with the id, the run goes on; five in a row end the part of the run.
 - Such objects are remembered in memory, at most 1000. A run does the others first, up to half of its limit, then tries each remembered one once. One which fails again raises the alarm. An exception nobody expected raises it at once and ends the run; the next run leaves that object for last.
-- When there is no room to remember, `moreUncheckable` is set, and the next run begins behind the last object tried. A run from the front which gets through everything clears it.
+- When there is no room to remember, `moreUncheckable` is set, and the next run begins behind the last object tried. A run from the front which gets through everything clears it. A run whose limit is used up by the last object of a batch asks for the next one before it counts as cut short, and reads none of it.
 
 The first 100 failures of a run are logged one by one, then their number.
 

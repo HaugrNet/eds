@@ -83,7 +83,8 @@ final class StatusFilterTest {
     void testAnAnswerWithoutAStartTakesNoTime() {
         properties.clear();
         filter.filter(request, response(200, null));
-        assertEquals(0.0, StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues().get("requestMillisMax"));
+        final Map<String, Double> values = StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues();
+        assertEquals(List.of(1.0, 0.0), List.of(values.get("requests"), values.get("requestMillisMax")));
     }
 
     @Test

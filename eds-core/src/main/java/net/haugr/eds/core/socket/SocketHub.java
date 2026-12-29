@@ -702,8 +702,14 @@ public class SocketHub {
             final Held next = client.heldTexts.poll();
             if (next != null) {
                 try {
-                    checked = checked && checkAgain(client, next.circleId());
-                    if (client.circles.contains(next.circleId()) && !stale(client, next.circleId())) {
+                    // One look after each check, which holds for the sending too: a change behind it comes too late for this one,
+                    // as for an announcement which is sent at once. If the access changed during the check, it is checked again.
+                    boolean stale = stale(client, next.circleId());
+                    for (int checks = 0; checked && stale && (checks < MOST_CHECKS) && client.circles.contains(next.circleId()); checks++) {
+                        checked = check(client);
+                        stale = stale(client, next.circleId());
+                    }
+                    if (!stale && client.circles.contains(next.circleId())) {
                         client.sendText(next.json(), next.cost(), false);
                     }
                 } finally {
@@ -711,21 +717,6 @@ public class SocketHub {
                 }
             }
         }
-    }
-
-    /**
-     * Checks the access of a connection to a Circle it is in, if that may have changed since the last check, and again if it
-     * changed during the check, up to a bound.
-     *
-     * @return False if a check failed
-     */
-    private boolean checkAgain(final Client client, final String circleId) {
-        boolean checked = true;
-        for (int checks = 0; checked && (checks < MOST_CHECKS) && client.circles.contains(circleId) && stale(client, circleId); checks++) {
-            checked = check(client);
-        }
-
-        return checked;
     }
 
     /** An announcement of a Circle which waits for a check of the access. */

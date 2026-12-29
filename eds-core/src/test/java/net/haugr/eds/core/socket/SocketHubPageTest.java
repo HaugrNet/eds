@@ -104,6 +104,7 @@ final class SocketHubPageTest extends DatabaseSetup {
     /** How many characters the content has; 0 for {@link #CONTENT}. */
     private final AtomicLong huge = new AtomicLong(0);
     private final AtomicInteger removed = new AtomicInteger(1);
+    private final AtomicReference<String> writtenName = new AtomicReference<>(NAME);
     private EntityManager shared = null;
     private FeatureBean features = null;
     private SocketHub hub = null;
@@ -167,6 +168,7 @@ final class SocketHubPageTest extends DatabaseSetup {
         private EntryResponse written(final int count, final String content) {
             final EntryResponse response = new EntryResponse("Written.");
             response.setEntries(made(count, content));
+            response.getEntries().forEach(entry -> entry.setName(writtenName.get()));
             return response;
         }
 
@@ -336,7 +338,11 @@ final class SocketHubPageTest extends DatabaseSetup {
         assertEquals(NAME, entry.getString("name"));
         assertFalse(entry.containsKey("content"));
 
-        // What fits is told with its content.
+        // What fits is told with its content: the same one, if a character takes one byte and not two, and a smaller one.
+        writtenName.set("In Latin-1");
+        tellWrite(peer, write);
+        assertTrue(peer.nextText().length() > huge.get(), "it has its content; it is too long for the reader of this test");
+        writtenName.set(NAME);
         huge.set(0);
         assertEquals(CONTENT, answerTo(peer, write).getJsonArray("entries").getJsonObject(0).getString("content"));
         assertEquals(List.of(), peer.events);
@@ -345,7 +351,7 @@ final class SocketHubPageTest extends DatabaseSetup {
     @Test
     void testTheAnswerToARemovalOfTooManyHasNoEntries() {
         final Peer peer = joined(MEMBER_2);
-        removed.set(20_000);
+        removed.set(30_000);
         assertFalse(answerTo(peer, "\"type\":\"REMOVE\"").containsKey("entries"));
 
         removed.set(2);
@@ -353,8 +359,12 @@ final class SocketHubPageTest extends DatabaseSetup {
         assertEquals(List.of(), peer.events);
     }
 
-    private JsonObject answerTo(final Peer peer, final String write) {
+    private static void tellWrite(final Peer peer, final String write) {
         peer.tell("{" + write + ",\"circleId\":\"" + CIRCLE_1_ID + "\",\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\"}");
+    }
+
+    private static JsonObject answerTo(final Peer peer, final String write) {
+        tellWrite(peer, write);
         awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
         assertEquals(List.of(), peer.events);
         final JsonObject answer = peer.next();

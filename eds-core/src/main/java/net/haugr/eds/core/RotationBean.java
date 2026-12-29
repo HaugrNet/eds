@@ -33,7 +33,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -196,13 +195,13 @@ public class RotationBean {
             // The entries of Members who left go first, and are tried again in the next round if this fails. The
             // rotation doesn't end before they went, as the end would set the next one due a period from now.
             sweepDone = sweepDone || removeLeft(rotation, round == 0);
-            long failed = reencryptAll(rotation);
+            reencryptAll(rotation);
             if (graceUntil(started + GRACE_MILLIS)) {
-                failed += reencryptAll(rotation);
+                reencryptAll(rotation);
             }
             resealEntries(rotation);
             outcome = sweepDone ? endStep(rotation, round == (MAX_ROUNDS - 1)) : RotationManager.Outcome.MORE;
-            if ((outcome == RotationManager.Outcome.MORE) && ((failed > 0) || (sweepDone && step(manager -> manager.isOnlyFailedLeft(rotation))))) {
+            if ((outcome == RotationManager.Outcome.MORE) && sweepDone && isOnlyFailedLeft(rotation)) {
                 // What failed its check stays on the retiring secret, so another round can't end the rotation either.
                 break;
             }
@@ -275,13 +274,8 @@ public class RotationBean {
         }
     }
 
-    /**
-     * Re-encrypts the objects on the retiring secret, batch by batch.
-     *
-     * @return How many failed
-     */
-    private long reencryptAll(final RotationManager.Rotation rotation) {
-        final AtomicLong failed = new AtomicLong();
+    /** Re-encrypts the objects on the retiring secret, batch by batch. */
+    private void reencryptAll(final RotationManager.Rotation rotation) {
         final List<Long> skipped = new ArrayList<>();
         List<Long> ids = step(manager -> manager.next(rotation, BATCH));
         while (!ids.isEmpty()) {
@@ -289,11 +283,10 @@ public class RotationBean {
             if (batch.isEmpty()) {
                 break;
             }
-            skipped.addAll(reencrypt(rotation, batch, failed));
+            skipped.addAll(reencrypt(rotation, batch));
             final int seen = skipped.size();
             ids = step(manager -> manager.next(rotation, BATCH + seen));
         }
-        return failed.get();
     }
 
     /**
@@ -338,14 +331,14 @@ public class RotationBean {
         }
     }
 
-    /** Re-encrypts a batch, several at a time; returns those which failed. */
-    private List<Long> reencrypt(final RotationManager.Rotation rotation, final List<Long> batch, final AtomicLong failed) {
+    /** Re-encrypts a batch, several at a time; returns those which could not be. */
+    private List<Long> reencrypt(final RotationManager.Rotation rotation, final List<Long> batch) {
         final List<Long> failures = Collections.synchronizedList(new ArrayList<>());
         final ConcurrentLinkedQueue<Long> queue = new ConcurrentLinkedQueue<>(batch);
         final Runnable worker = () -> {
             Long id = queue.poll();
             while (id != null) {
-                reencryptOne(rotation, id, failures, failed);
+                reencryptOne(rotation, id, failures);
                 id = queue.poll();
             }
         };
@@ -367,9 +360,10 @@ public class RotationBean {
         return failures;
     }
 
-    private void reencryptOne(final RotationManager.Rotation rotation, final long id, final List<Long> failures, final AtomicLong failed) {
+    private void reencryptOne(final RotationManager.Rotation rotation, final long id, final List<Long> failures) {
+        final RotationManager worker = manager();
         try {
-            step(manager -> manager.reencrypt(rotation, id));
+            StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> worker.reencrypt(rotation, id));
         } catch (RuntimeException e) {
             if (stopping(e)) {
                 // The stone stops: not damage, and not for later in this round.
@@ -378,13 +372,16 @@ public class RotationBean {
             } else {
                 failures.add(id);
                 if (damaged(e)) {
-                    failed.incrementAndGet();
                     LOGGER.error("The Data Object with the content row {} failed its check, and couldn't be re-encrypted for the rotation of the Circle {}: {}",
                             id, rotation.externalId(), e.getMessage());
                     // Counted when the mark has committed, so the health check of the sanity checks does not wait for the next run.
-                    final boolean marked = step(manager -> manager.markFailed(rotation, id));
+                    final boolean marked = step(manager -> manager.markFailed(rotation, id, worker.checksum()));
                     if (marked) {
                         SanityReport.contentFailed();
+                    } else {
+                        // What came into the row since is taken by the next round.
+                        LOGGER.info("The Data Object with the content row {} was replaced, deleted or marked meanwhile, and is not marked by the rotation of the Circle {}.",
+                                id, rotation.externalId());
                     }
                 } else {
                     // E.g. a deadlock with a request which changed the object
@@ -423,7 +420,15 @@ public class RotationBean {
 
     private <T> T step(final Function<RotationManager, T> work) {
         return StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
-                () -> work.apply(new RotationManager(settings, entityManager, readers)));
+                () -> work.apply(manager()));
+    }
+
+    private boolean isOnlyFailedLeft(final RotationManager.Rotation rotation) {
+        return step(manager -> manager.isOnlyFailedLeft(rotation));
+    }
+
+    private RotationManager manager() {
+        return new RotationManager(settings, entityManager, readers);
     }
 
     private void announce(final String circleId, final boolean ended) {

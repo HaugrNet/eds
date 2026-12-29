@@ -867,7 +867,7 @@ A changed period counts from a Circle's next rotation.
    - The external key of the Circle and the secrets of its Trustees (`DATA.md`) are sealed anew.
    - The new due date is set. From the commit on everything is written with the new secret. `ROTATING` is announced.
 2. **Entries of those who left:** for each feature of the Circle in any state, the entries of the kinds declared with `leave: remove` whose author is no Trustee any more are deleted, 100 at a time, each batch under the lock of the Circle with the Trustees read anew. An author which opens with neither secret stays and is told as a failure. A declaration which can't be read is skipped with a warning. One `FEATURE` for each feature touched, also if a later step fails.
-3. **Content:** all content not on the new secret, in batches of 100, `eds.circle.secret.rotation.threads` (2; 1 to 64) at a time, one transaction each. The content row is locked and must still be on the retiring secret; the parts are replaced chunk by chunk with the header kept, so the ETag stays; the row's key is switched. Large content is read on a second connection.
+3. **Content:** all content not on the new secret, in batches of 100, `eds.circle.secret.rotation.threads` (2; 1 to 64) at a time, one transaction each. The content row is locked and must still be on the retiring secret and not marked `FAILED`; the parts are replaced chunk by chunk with the header kept, so the ETag stays; the row's key is switched. Large content is read on a second connection.
 4. At least **5 s** after the start step 3 runs once more, for what requests wrote with the old secret meanwhile.
 5. **Authors and owner tags** of entries are sealed anew, 100 at a time, each batch under a short lock of the Circle.
 6. **End**, one transaction: the Circle; the retiring key row, `FOR UPDATE SKIP LOCKED`; then no content may be left on it. The previous secrets of the Trustees and the key row are deleted, and the due date is set. `ROTATED` is announced.
@@ -883,7 +883,7 @@ If the end finds something left, or the key row held, it changes nothing, and st
 | Any other exception | 30 s, doubled with each in a row, up to 5 minutes; on this stone only |
 | The stone stops, or the job is interrupted | the next request which opens the secret; one WARN, nothing is marked |
 
-The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED` and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. A failure of the database only leaves an object for the next round.
+The waits are in memory, and are forgotten with the Circle when it is deleted (`rotation-stop`). Content which fails its check is marked `FAILED`, only if the row still has the checksum it had then, and skipped; it keeps the retiring secret until it is deleted, replaced or read as sound. What an upload has put in its place meanwhile is taken by the next round. A failure of the database only leaves an object for the next round.
 
 **Beside a rotation:**
 

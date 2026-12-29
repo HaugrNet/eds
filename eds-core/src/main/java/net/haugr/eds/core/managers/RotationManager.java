@@ -87,6 +87,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
     private static final Logger LOGGER = LoggerFactory.getLogger(RotationManager.class);
 
     private final ConnectionSource readers;
+    private String checksum = null;
 
     /**
      * The rotation under way.
@@ -239,14 +240,18 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      *
      * @param rotation The rotation
      * @param dataId   Internal ID of the content row
-     * @return True if it was re-encrypted, false if it was gone or done
+     * @return True if it was re-encrypted, false if it was gone, done, or marked FAILED meanwhile
      */
     public boolean reencrypt(final Rotation rotation, final long dataId) {
         final Long keyId = dao.lockData(dataId);
-        if ((keyId == null) || (keyId != rotation.previousKeyId())) {
+        // Asked again once the row is held: a sanity check or a fetch may have marked it since the batch was chosen, and
+        // writing the content anew would take the mark away.
+        if ((keyId == null) || (keyId != rotation.previousKeyId()) || dao.isFailed(dataId)) {
             return false;
         }
 
+        // Read while the row is held, so it belongs to the content which is read now, whatever comes into the row after a failure.
+        checksum = dao.findChecksum(dataId);
         final String objectId = dao.findObjectId(dataId);
         final long length = dao.withConnection(connection -> EncryptedDataStore.length(connection, dataId));
         final ContentCopier.Source from = new ContentCopier.Source(dataId, length, rotation.previous(),
@@ -259,6 +264,16 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         dao.updateContentKey(dataId, dao.getReference(KeyEntity.class, rotation.keyId()));
 
         return true;
+    }
+
+    /**
+     * The stored checksum of the content which {@link #reencrypt} read last: after a failure, it tells the content which failed
+     * from one which came into its row since.
+     *
+     * @return The checksum, or null if nothing was read
+     */
+    public String checksum() {
+        return checksum;
     }
 
     /**
@@ -390,14 +405,16 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
 
     /**
      * Marks a Data Object which couldn't be re-encrypted, as its content
-     * failed its check; the sanity check reports it.
+     * failed its check; the sanity check reports it. Content which came into
+     * the row since is another one, and is not marked.
      *
      * @param rotation The rotation
      * @param dataId   Internal ID of the content row
-     * @return True if the row was marked now, false if it was not on the retiring secret, or was marked FAILED already
+     * @param failed   The checksum of the content which failed, see {@link #checksum}
+     * @return True if the row was marked now, false if its content was replaced or deleted, or was marked FAILED already
      */
-    public boolean markFailed(final Rotation rotation, final long dataId) {
-        return dao.markFailedOnKey(dataId, dao.getReference(KeyEntity.class, rotation.previousKeyId()));
+    public boolean markFailed(final Rotation rotation, final long dataId, final String failed) {
+        return dao.markFailedOnKey(dataId, dao.getReference(KeyEntity.class, rotation.previousKeyId()), failed);
     }
 
     /**

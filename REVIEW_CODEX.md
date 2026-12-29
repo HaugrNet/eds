@@ -1,254 +1,351 @@
-# Stone backend review · 28 December 2026
+# Stone backend review · 29 December 2026
 
-**Three medium and three low findings.** The most consequential issue affects a repair upload during Circle rotation. The upload commits valid content, then the job marks the replacement as damaged and stops making progress. Two other races make a successful fetch by name return a result that was never valid for that name. I reproduced all three on H2 and PostgreSQL 18. I found no evidence of permanent loss of file contents in these tests.
+**Two medium and four low findings.** The most consequential result was a socket listing that returned 413 after permanently removing a still-readable reply to an expired entry. A second issue lets a fetch by name return content or a folder page that was never valid for that name. The diagnostic tests reproduced all six findings.
 
-Reviewed `feature/refactor` at `54b14d093bf23322fd1a4bcb16f2532be0a9d561`, using the design documents in `accessories/design`, the API contract and the changes since `5c8104921`. I checked the findings against `FINDINGS.md`, including deferred items. Severity reflects the observed impact and conditions needed. I did not establish the first affected release.
+Reviewed `feature/refactor` at `416309024a49b2500cf6a2e2e2fe6e75e9db04f4` against `54b14d093`. I reviewed all eight changed production files, traced the surrounding API, persistence, transaction, job and socket paths, and checked the current contracts and the open and deferred items in `accessories/design/FINDINGS.md`. This was a functional correctness review with source inspection, Maven tests and additional diagnostics. It did not include CodeQL, a security audit or an exhaustive review of every backend path.
 
-Java references below start at `eds-core/src/main/java/net/haugr/eds/core/` unless stated otherwise. Numeric responses for JSON operations are EDS return codes. The test appendix contains the exact diagnostic changes.
+## What changed since the previous review
 
-## 1. Medium · A late rotation failure marks a successful replacement as damaged
+The regression tests for all six previous cases passed. **Finding 2 extends the two earlier name races.** The other five are separate observations. Source comparison shows the relevant behavior already existed in the prior revision. I ran the new diagnostics on the current revision only. I found no evidence that the fixes introduced these problems.
 
-**Impact.** A Member can replace damaged content, receive success, and still see the object reported as failed. The remaining object prevents rotation from finishing. A further replacement, deletion or a successful inline fetch can clear the mark. Files over the inline limit have fewer options.
+| Previous finding | Result on the updated stone |
+|---|---|
+| 1. Late rotation failure marks a replacement | The failure update now matches the checksum read under the row lock as well as the retiring key. The replacement tests passed on H2 and PostgreSQL. |
+| 2 and 3. Ambiguous file name and renamed folder | The final lookup catches the original schedules. Both tests below change the name mapping back before that lookup. |
+| 4. Rotation overwrites a concurrent failure mark | The worker checks the status again under the lock. Both database tests passed. |
+| 5. Oversized socket GET closes the connection | The oversized GET test received 413 and reused the connection. The new tests for shortening oversized write replies passed too. |
+| 6. Sanity overflow alarm at the exact limit | The new tests passed for the last item, a further batch and a trailing remembered item. |
 
-**Reproduced on both databases** in `AbstractRotationLockOrderTest.testReviewLateMark`, with separate transactions for the upload and job steps.
+The earlier review missed changes that reversed before the response, the committed state following a socket refusal, and the timing and ordering cases below. The new tests check those outcomes directly. Java paths below start at `eds-core/src/main/java/net/haugr/eds/core/`. Design references start at `accessories/design/`.
 
-1. Use the existing test fixture to simulate a truncated stored object. Start a replacement upload and pause before it takes its content locks. The upload has already read the Circle's current version.
-2. Begin a rotation. Its attempt to move the old content fails and rolls back. Pause before recording that failure.
-3. Resume the upload. It commits 123 valid bytes in the original content row. This is a supported case because the version it started with is now retiring and remains valid during the rotation.
-4. Record the earlier failure. Both `markFailed` and `isOnlyFailedLeft` returned true. A fresh fetch then returned the exact 123 replacement bytes. I checked the blocked state before that fetch, since the fetch itself can clear the mark.
+## 1. Medium · A refused socket LIST can commit a cascading deletion
 
-**Cause.** `RotationBean.java:370–389` records damage in a separate transaction. `managers/RotationManager.java:399–401`, `model/RotationDao.java:172–181` and `model/entities/DataEntity.java:60–64` only compare row ID, key ID and failure state. Both IDs survive this replacement. `UploadDataManager.java:188–198` reuses the row and `AbstractManager.java:2110–2122` accepts a retiring version. The existing `CircleRotationTest.java:906–933` covers an upload using the new version. See `RUNTIME.md:349–355,869–888`.
+**Reproduced with Quarkus, JTA and H2.** A child had no age limit and its parent had expired. A direct REST read of the child returned HTTP 200 immediately before the request. The socket answered LIST with `ERROR` 413 advising fewer entries. The same REST read then returned 404. The child was eligible for deletion with its parent on a successful prune. The defect is that the refusal committed the deletion. `FEATURES.md:186–191` promises rollback when a page is refused.
 
-**Correction.** Capture the stored checksum while the failing worker holds the content row and carry it through rollback. Require the same checksum in the conditional failure update, as the sanity job does. If the content changed, leave the replacement alone and let the next pass process it. Check the early exit at `RotationBean.java:205` too. A stale failure currently contributes to the decision to defer another pass even if the mark did not stick.
+The test used the real transactional `FeatureBean` with an in-memory socket and the production budget formula for a 128 MiB heap. Seven 2 MiB photos fit below the 16 MiB stored page limit. Their Base64 takes about 18.7 Mi characters, above the simulated 16 Mi connection limit. Only the socket budget was scaled. This condition is most relevant on small heaps, below the 512 MB recommendation in `RUNNING.md`. With a 32 Mi connection limit this page fits.
 
-## 2. Medium · A fetch by name chooses a file after the name becomes ambiguous
+**Cause.** `managers/FeatureManager.java:693–708,1220–1241` prunes before assembling the page. The transaction on `FeatureBean.java:60–61,226–230,254–271` ends when the bean returns. Only then does `socket/SocketHub.java:1225–1233,1249–1268` check the connection limit. At that point rollback is impossible. The old LIST path had this ordering at `54b14d093`, lines 1230 and 1252. Extracting `checkFits` preserved it.
 
-**Reproduced on both databases** in `AbstractNameRaceTest.testReviewAmbiguity`. Fetch `draft` in a Circle where only a 10-byte `Draft` matches. Before the whole-object query, commit a second `Draft` in a subfolder, then replace the original's content with 23 bytes without changing its metadata. The fetch returned 200 with the original ID and 23 bytes. The metadata-only overload returned 200 and size 23. Fresh requests both returned 406.
+**Fix.** Pass the connection's page-size check into the transactional listing. Run it on the final entries before publishing events and returning from the bean. A refusal should follow the existing rollback path. Test that the child survives, no removal is announced, and a later successful bare listing prunes it.
 
-There was **no point when those 23 bytes were the unique match**. The order of the two commits rules out an ordinary stale read. The previous day's rename fix works when the selected row changes its name. Here that row keeps its name, parent, media type and Name Key.
+## 2. Medium · Matching the same ID twice can still return a result that never belonged to the requested name
 
-**Cause.** `managers/FetchDataManager.java:248–265,291–311` only repeats the lookup when the selected row changes. `model/DataDao.java:55–68,397–405` checks those four metadata fields by ID. A change to the set of matches goes unnoticed. The existing ambiguity test in `AbstractNameRaceTest.java:1394–1407` also changes the original's media type, which forces the retry. The contract requires refusal on multiple visible matches (`BEHAVIOUR.md:354–359`, `POST /data/fetchData`).
+**Reproduced on H2 and PostgreSQL 18.** Two independent schedules expose the same gap. Each intervening change used the normal write path in its own committed transaction.
 
-**Correction.** Resolve the unique visible match and read its version from one snapshot. If using a retry, validate both the candidate set and the content version, including uploads that update a row in place. Preserve the Circle scope, folding, expiry and feature-state rules. An ID fetch should still follow the specified object.
+| Stage of the fetch by name | File case | Folder case |
+|---|---|---|
+| Initial lookup of Draft | Only file A matches. Its size is 10 bytes. | Folder F matches. Its child has its original name. |
+| Before the content or page query | Give B in another folder the same name, then replace A with 23 bytes. | Rename F away from Draft, then rename the child to Temporary. |
+| Before the final lookup | Replace A with 31 bytes, then rename B away. | Give the child its final name, then restore Draft to F. |
+| Successful response | 23 bytes. A was never the unique match at that size. | The child is named Temporary. F never held the name Draft while the child had that name. |
 
-## 3. Medium · A named folder can return children added only after it lost the name
+A fresh read returned 31 bytes or the final child name. The file test also reproduced the wrong size in the bean's metadata-only mode. The public name path is `POST /data/fetchData`. The ID-only REST endpoint was outside these schedules.
 
-**Reproduced on both databases** in `AbstractNameRaceTest.testReviewFolderByName`. Start with an empty folder `Draft`. Fetch it by `draft`. Immediately before the child page query, commit a rename to `Final`, then add a file inside `Final`. The outstanding request returned 200 and that child's ID. A fresh lookup of `draft` returned 404. When the folder was called `Draft`, the child did not exist.
+**Cause.** `managers/FetchDataManager.java:145–179,284–302,313–323,376–380` reads the object or page between two name lookups. The final comparison checks identity. Changes that come and go between lookups are invisible, so no retry runs. This follows the lookup procedure in `RUNTIME.md:419–424` but cannot assure a single valid result under the name rule in `BEHAVIOUR.md:354–360`. The new tests in the tree exercise changes visible on a later lookup. Here the original ID is already back on that lookup.
 
-**Cause.** `managers/FetchDataManager.java:146–189` routes folders directly to a page by parent ID, outside the file retry loop. The queries in `model/entities/MetadataEntity.java:87–129` have no test of the parent's current name. This is distinct from R20-DATA-6, which concerns the size of an item already selected for a listing.
+**Fix.** Resolve visible name matches and read the payload from one database snapshot. For a folder, include the page and count. If using a revision check instead, it must cover changes to other candidates and child rows, including candidates in other eligible Circles for an unscoped name. Another comparison of the selected ID alone misses both cases. Keep the existing bounded retries.
 
-**Correction.** Include folder resolution in the same consistent read as the page and count. Handle empty pages explicitly so a missing or renamed folder is distinguishable from a valid empty one. Test a reused name as well as an ID-based listing. A fix confined to `readDataObject` leaves this path unchanged.
+## 3. Low · A writer can receive DONE before its own ADDED
 
-## 4. Low · Rotation can clear a failure recorded after it selected a batch
+**Reproduced in the socket fixture.** Just before delivering the feature event for a successful ADD, the test delivered a Circle access-change notification. The writer retained access. It received `DONE, ADDED`. `RUNTIME.md:644` promises the announcement first. A client using DONE as the point at which its local view reflects the write can still be missing that entry. Both frames arrived.
 
-**Reproduced on both databases** in `AbstractRotationLockOrderTest.testReviewRotationRecheck`. Select one object for rotation. Simulate a malformed stored checksum while keeping its content intact, then run the ordinary sanity check in a separate transaction. It committed `FAILED`. Process the previously selected ID. The worker returned true, the persisted status became `OK`, and the rotation ended with `DONE`. No Member fetched or replaced the object.
+**Cause.** `socket/SocketHub.java:640–647,665–700,2030–2042` queues the check and announcement on the serial handler already processing ADD. Meanwhile `done` at lines 1444–1455 queues the reply directly for transmission, so it leaves first. The earlier implementation called `client.send` directly at line 1436 and had the same split. The test injects the notification at the listener boundary, without relying on concurrent thread timing.
 
-**Cause.** `model/RotationDao.java:150–156` excludes failed rows when building the batch. After locking, `managers/RotationManager.java:244–260` checks the version alone. The content can still be read when only the checksum was damaged. The rewrite generates a fresh checksum and `model/DataDao.java:135–141` resets the status. The result depends on whether the same sanity check commits before or after selection. The design says failed objects are skipped and hold up completion (`RUNTIME.md:875–888`, `RUNNING.md:988`).
+**Fix.** Order the writer's completion behind its pending checked announcements. Preserve the access check and queue accounting. Test with and without a notification, including a write which prunes several entries.
 
-**Correction.** Read status with the key ID under the content lock, then skip a newly failed row before rewriting any parts. Preserve the existing exclusion on the initial query. This needs a separate fix from finding 1, which concerns a failure saved after the worker releases its lock.
+## 4. Low · Pruning several roots can announce a parent before its child
 
-## 5. Low · A single oversized socket GET closes an otherwise idle connection
+**Reproduced on H2.** Use declarations to build a plan A, a step B about A, then a plan C about B. Make plans independent again with `count:1` and add D. The events were removals of B, C, A followed by the addition of D. The order required by `FEATURES.md:235–238` is C, B, A, D. The stored result was correct. A consumer applying events in sequence temporarily retains C after losing its parent B.
 
-**Reproduced** with the in-memory connection and feature response fixture in `SocketHubPageTest.testReviewGetLargeEntry`. A 24 MiB entry produces 32 Mi characters of Base64 before its name and frame overhead. With no pending messages, the connection received close code 1013. The promised result is an `ERROR` frame with 413 and a usable connection (`RUNTIME.md:688–696`). The default inline limit is 10 MiB. This case needs a larger custom declaration, within the supported 64 MiB limit (`BEHAVIOUR.md:651`). I tested the hub with a generated response, without sending a large body over HTTP.
+**Cause.** `managers/FeatureManager.java:1102–1123,1130–1165` seeds the first level with both A and C, marks both as known, then discovers B. Reversing the levels puts B before C. The method comment already describes the exception. This graph has no cycle and is reachable through supported declaration changes.
 
-**Cause and correction.** `socket/SocketHub.java:1215–1256` checks the cost of a single `LIST` answer, but `GET` goes directly to `answer`. At lines 2034–2056 and 1714–1716 the queue treats an individually oversized reply as a slow connection. Check the single reply against the connection limit before enqueueing it. Return a correlated 413 and suggest REST for a single entry. Test that a subsequent small request succeeds on the same connection.
+**Fix.** Order the collected entries by the actual child-to-parent relationships before emitting removals. Keep the existing cycle termination rule for historical data and the single FEATURE announcement for more than 200 removals.
 
-## 6. Low · The sanity alarm can stay DOWN with no objects left to check
+## 5. Low · An entry can outlive the age calculated from its public timestamp
 
-**Reproduced on H2** in `SanityRunTest.testReviewAlarmAtLimit`. I used the fixture's reduced capacity of one remembered failure (production uses 1,000). Two failed reads set `moreUncheckable`. After recovery the next run left zero due. For ten more runs, exactly one object became due and filled that run's byte budget. Each run checked it successfully and ended with zero due, but `moreUncheckable` stayed true. With that arrival pattern the alarm has no way to clear. The problem requires a previous overflow and a limited budget.
+**Reproduced on H2 and PostgreSQL 18.** With `keep: age:1`, I delayed the metadata insert for 1.5 seconds using the test session's statement inspector, then committed normally. A separate read started 1.635 seconds after the reported creation time on H2 and 1.617 seconds after it on PostgreSQL. Both returned 200. By the public `added` value the entry had expired and should have returned 404 under `FEATURES.md:186–191`. A slow insert or storing the content can widen the interval. The test deliberately magnifies it.
 
-**Cause.** At `SanitizerBean.java:277–289`, when the budget is used up on the last item, the loop retains the nonempty batch and reports that it did not reach the end. `UncheckableObjects.java:55–60,79–92` then retains the cursor and requires a complete pass from the front to clear the alarm. Quarkus `SanityHealthCheck.java:47–52` reports DOWN solely on that flag. See `RUNTIME.md:972–976` and the recovery guidance in `RUNNING.md:1639–1642`.
+**Cause.** `model/CommonDao.java:209–220` timestamps each new entity separately. `managers/FeatureManager.java:485–505` saves metadata, stores the content and then saves the entry. Line 1434 reports the earlier metadata timestamp. `model/FeatureDao.java:452,643–647` and `managers/FeatureFolder.java` use the entry timestamp for expiry. A client cannot predict the end of the retention interval from the reported value.
 
-**Correction.** Distinguish an exhausted batch from a partially processed one. If the budget alone ended a completed batch, check for one more due ID without reading content. Preserve the alarm across a failed query, a disabled check, and partial passes. Include a control with a genuinely unresolved object earlier than the cursor.
+**Fix.** Use one creation time for both purposes, preferably the entry timestamp already used by the expiry queries. Check agreement across the add response, single read, list, count and feature folder.
 
-## Verification and coverage
+## 6. Low · Status records a download as finished while the stream is still active
 
-I ran the existing Stone suites in a clean export with JDK 25, Maven 3.9.12 offline, H2 and a private PostgreSQL 18.7 instance. The command used `-Dstone -pl eds-api,eds-core,eds-quarkus -am test`, four active processors and a 1,280 MiB heap cap. I allowed Maven to continue after test failures and checked the individual Surefire XML totals.
+**Reproduced over HTTP on Quarkus.** I took a fresh sample, started one download and let the existing slow-reader client take only the headers. The next sample showed one request, 24,000,000 bytes out and 34.65 ms request time while the stone still held the download slot. The byte count follows the header-based convention. The issue is when it is recorded and how much time is attributed to the request. Long transfers are assigned to an earlier sample, and the time spent streaming is missing from the average and maximum. See `STATUS.md:72–75`.
 
-| Module | Classes | Passed | Failed | Errors | Skipped |
+**Cause.** `services/StatusFilter.java:59–65` records the request in the response filter. `services/DataService.java:291–305,345–394` supplies a deferred `StreamingOutput`. Its work happens after that filter. `status/StatusCollector.java:158–162,312–323` has already accepted the counters.
+
+**Fix.** Capture the start, return code and header lengths, then record exactly once at request completion using the request-end mechanism already used for download places. Check a sample during a paused transfer and another after completion or cancellation. Preserve the special rule for the OpenAPI document.
+
+## Verification
+
+I exported the reviewed commit into private directories for the unchanged suite and the diagnostics. OpenJDK 25.0.5.1, Maven 3.9.12, H2 and PostgreSQL 18.7 were used. The offline Maven run used `-Dstone -pl eds-api,eds-core,eds-quarkus -am test`, a temporary PostgreSQL database and isolated test ports. Maven took **20 minutes 12 seconds** for the unchanged suite. I allowed Maven to continue after test failures and checked the Surefire XML reports directly.
+
+| Unmodified suite | Reports | Passed | Failed | Errors | Skipped |
 |---|---:|---:|---:|---:|---:|
 | API | 49 | 628 | 0 | 0 | 1 |
-| Core including time-zone run | 290 | 4,578 | 0 | 0 | 11 |
+| Core including the time-zone run | 290 | 4,635 | 0 | 0 | 11 |
 | Quarkus | 93 | 531 | 0 | 0 | 4 |
-| **Total** | **432** | **5,737** | **0** | **0** | **16** |
+| **Total** | **432** | **5,794** | **0** | **0** | **16** |
 
-The skips were one name reference case, eight H2 race cases, three Git checks in the exported tree and four web app cases. I verified the three ignore rules separately in the checkout. The six slow-reader tests passed. Quarkus subsequently logged a graceful shutdown timeout after 30 seconds, consistent with the existing R18-HTTP-6. I did not isolate the request responsible.
+The skips cover one Unicode reference check, eight H2 race cases, three Git checks in the exported tree and four web app tests. The three Git ignore checks passed separately in the checkout. All six slow-reader tests passed. Quarkus logged a graceful-shutdown timeout afterwards, already tracked in `FINDINGS.md` under R18-HTTP-6.
 
-The previous report's long-chain deletion, renamed-file lookup, missing parent ID and sampling-pause cases now have passing regression coverage. `FEATURES.md` also specifies what happens to existing duplicates when switching to one entry per Member. Findings 2 and 3 cover different interleavings.
+**Separate diagnostics** produced 12 assertion failures and zero errors. Six cover the two name schedules across both databases, two cover age, and one each covers the refused LIST, writer order, prune order and download timing. These failures are separate from the table. The two socket ordering checks use test listeners. The LIST test uses the real CDI bean and an in-memory connection with a scaled limit. The download test uses an actual HTTP client.
 
-I traced selected paths through data writes and reads, feature retention, account and Circle changes, rotation, background checking, status sampling, HTTP and socket delivery. This is a functional correctness review of the Java backend. It excludes vulnerability discovery, cryptanalysis, client code, deployment and the separate system integration suite. The diagnostic runs used a second export and a separate test database. I made no production changes and did not verify proposed fixes.
+## Diagnostic patch
 
-## Reproduction appendix
+The following patch changes tests only. I checked it with `git apply --check` against the reviewed tree. To reproduce, save the diff as `probes.patch` in a disposable copy of the revision and use an isolated test database. Set `EDS_TEST_URL` to the PostgreSQL JDBC URL for the test fixtures. The commands below run the diagnostic methods without ignoring assertion failures.
 
-The test-only diff below produced **12 assertion failures and zero errors** in two targeted runs. Ten cases are shared across H2 and PostgreSQL, one uses the socket fixture and one uses H2. The tests deliberately establish intermediate observations before asserting the expected behavior. When turning them into permanent regressions, remove assertions that characterize a bad result. The socket fixture substitutes the large GET response for this diagnostic run only.
-
-Save just the diff block as `review.diff` beside a disposable source export at the reviewed revision. From that export, use the commands below. Set `EDS_TEST_POSTGRESQL_URL` to an **empty disposable database** for the PostgreSQL cases. The fixtures recreate schemas.
-
-```bash
-git apply --check ../review.diff
-git apply ../review.diff
+```sh
+git apply probes.patch
 mvn -o -Dstone -pl eds-api,eds-core -am test \
-  '-Dtest=NameRace*Test#testReview*,SocketHubPageTest#testReview*,RotationLockOrder*Test#testReview*,SanityRunTest#testReview*' \
+  "-Deds.test.postgresql.url=$EDS_TEST_URL" \
+  '-Dtest=NameRace*Test#testReview*,FeaturesTest#testReview*,FeatureRace*Test#testReview*,SocketHubTest#testReview*' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+
+mvn -o -Dstone -pl eds-api,eds-core,eds-quarkus -am test \
+  '-Dtest=EdsSocketTest#testReview*,EdsSlowReaderTest#testReview*' \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-<details>
-<summary>JUnit diagnostic patch against 54b14d093</summary>
-
 ```diff
+diff --git a/eds-core/src/test/java/net/haugr/eds/core/AbstractFeatureRaceTest.java b/eds-core/src/test/java/net/haugr/eds/core/AbstractFeatureRaceTest.java
+--- a/eds-core/src/test/java/net/haugr/eds/core/AbstractFeatureRaceTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/AbstractFeatureRaceTest.java
+@@ -2225,4 +2225,31 @@
+         return single("SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?", circle);
+     }
+ 
++
++    @Test
++    void testReviewReportedAge() throws Exception {
++        inACircleOfItsOwn("reviewage", ruled -> {
++            declare(ruled, kept("post", "age:1"));
++            final AtomicBoolean waited = new AtomicBoolean();
++            final Entry added;
++            try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
++                if (sql.toLowerCase(Locale.ROOT).contains("insert into eds_metadata") && waited.compareAndSet(false, true)) {
++                    LockSupport.parkNanos(1_500_000_000L);
++                }
++                return sql;
++            }).openSession()) {
++                session.getTransaction().begin();
++                added = accepted(new FeatureBean(session, settings).addEntry(ruled.owner(), ruled.circleId(),
++                        ruled.feature(), body("post", "first"))).getEntries().getFirst();
++                session.getTransaction().commit();
++            }
++            assertTrue(waited.get());
++            final var before = Utilities.newDate();
++            final EntryResponse read = inOwnTransaction(em -> new FeatureBean(em, settings).entry(ruled.owner(),
++                    ruled.circleId(), ruled.feature(), added.getEntryId()));
++            if (added.getAdded().plusSeconds(1).isBefore(before)) {
++                assertEquals(404, read.getReturnCode(), "added " + added.getAdded() + ", read " + before);
++            }
++        });
++    }
+ }
+diff --git a/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java b/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java
 --- a/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java
 +++ b/eds-core/src/test/java/net/haugr/eds/core/AbstractNameRaceTest.java
-@@ -2513,4 +2513,34 @@
+@@ -2785,4 +2785,50 @@
          final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
          assertEquals(parts, stored);
      }
 +
-+    @Test
-+    void testReviewFolderByName() {
-+        final String circle = createCircle("folder review");
-+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
-+        final AtomicReference<String> child = new AtomicReference<>();
-+        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, false),
-+                new Moment(sql -> sql.contains("eds_metadata") && sql.contains("parent_id") && sql.contains("order by") && sql.contains(" desc"), () -> {
-+                    commit(patch(folder, FINAL, null, null, null));
-+                    child.set(addWith(circle, folder, generateData(14)));
-+                }));
-+        assertNotFound(overtaken(em -> fetchByName(em, circle, false)));
-+        assertEquals(List.of(child.get()), result.getMetadata().stream().map(Metadata::getDataId).toList());
-+        assertNotFound(result);
-+    }
-+
 +    @ParameterizedTest
 +    @ValueSource(booleans = {false, true})
-+    void testReviewAmbiguity(final boolean metadataOnly) {
-+        final String circle = createCircle("duplicate review " + metadataOnly);
++    void testReviewTemporaryAmbiguity(final boolean metadataOnly) {
++        final String circle = createCircle("temporary ambiguity " + metadataOnly);
 +        final String folder = addCommitted(circle, "Folder", Constants.FOLDER_TYPENAME);
 +        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
-+        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, metadataOnly), atTheLook(() -> {
-+            commit(patch(addWith(circle, folder, generateData(14)), DRAFT, null, null, null));
-+            commit(update(file, DRAFT, generateData(23)));
-+        }));
-+        assertEquals(406, overtaken(em -> fetchByName(em, circle, metadataOnly)).getReturnCode());
-+        assertFetched(result, file, DRAFT, 23, metadataOnly);
-+        assertEquals(406, result.getReturnCode());
++        final String other = addWith(circle, folder, generateData(14));
++        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, metadataOnly),
++                atTheLook(() -> {
++                    commit(patch(other, DRAFT, null, null, null));
++                    commit(update(file, DRAFT, generateData(23)));
++                }),
++                atTheName(() -> {
++                    commit(update(file, DRAFT, generateData(31)));
++                    commit(patch(other, FINAL, null, null, null));
++                }));
++        assertFetched(overtaken(em -> fetchByName(em, circle, false)), file, DRAFT, 31, false);
++        if (result.isOk()) {
++            final long size = result.getMetadata().getFirst().getSize();
++            if (!metadataOnly) {
++                assertEquals(size, result.getData().length);
++            }
++            assertTrue(size == 10 || size == 31, "Never unique at size " + size);
++        }
++    }
++
++    @Test
++    void testReviewTemporaryRename() {
++        final String circle = createCircle("temporary rename");
++        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
++        final String child = addWith(circle, folder, generateData(14));
++        final FetchDataResponse result = overtaken(em -> fetchByName(em, circle, false),
++                atThePage(() -> {
++                    commit(patch(folder, FINAL, null, null, null));
++                    commit(patch(child, "Temporary", null, null, null));
++                }),
++                atTheName(() -> {
++                    commit(patch(child, AFTER, null, null, null));
++                    commit(patch(folder, DRAFT, null, null, null));
++                }));
++        assertEquals(Map.of(child, AFTER), namesOf(overtaken(em -> fetchByName(em, circle, false))));
++        if (result.isOk()) {
++            assertTrue(List.of(BEFORE, AFTER).contains(namesOf(result).get(child)), namesOf(result).toString());
++        }
 +    }
  }
---- a/eds-core/src/test/java/net/haugr/eds/core/AbstractRotationLockOrderTest.java
-+++ b/eds-core/src/test/java/net/haugr/eds/core/AbstractRotationLockOrderTest.java
-@@ -2766,4 +2766,54 @@
+diff --git a/eds-core/src/test/java/net/haugr/eds/core/FeaturesTest.java b/eds-core/src/test/java/net/haugr/eds/core/FeaturesTest.java
+--- a/eds-core/src/test/java/net/haugr/eds/core/FeaturesTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/FeaturesTest.java
+@@ -2450,4 +2450,20 @@
+         assertTrue(response.isOk(), response.getReturnMessage());
+         return response.getSession();
+     }
++
++    @Test
++    void testReviewPruneOrder() {
++        final List<FeatureEvent> events = new ArrayList<>();
++        final FeatureBean features = new FeatureBean(entityManager, settings, events::add);
++        declare(features, kind("plan", ""), kind("step", about("plan")));
++        final String root = turn(features, "plan", null);
++        final String middle = turn(features, "step", root);
++        declare(features, kind("plan", about("step")), kind("step", ""));
++        final String leaf = turn(features, "plan", middle);
++        declare(features, kind("plan", ", \"keep\": \"count:1\""), kind("step", about("plan")));
++        events.clear();
++        final String added = turn(features, "plan", null);
++        assertEquals(1L, count(Sql.COUNT_ENTRIES));
++        assertEquals(List.of(leaf, middle, root, added), events.stream().map(e -> e.entry().getEntryId()).toList());
++    }
+ }
+diff --git a/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubTest.java b/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubTest.java
+--- a/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubTest.java
++++ b/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubTest.java
+@@ -2704,4 +2704,20 @@
              }
          }
      }
 +
 +    @Test
-+    void testReviewRotationRecheck() throws Exception {
-+        String room = createCircleWithContent("review checked");
-+        long circle = circleIdOf(room);
-+        long id = dataRowOf(circle);
-+        RotationManager.Rotation r = beginRotation(room, circle, settings);
-+        assertEquals(List.of(id), inOwnTransaction(em -> new RotationManager(settings, em, null).next(r,100)));
-+        inOwnTransaction(em -> em.createNativeQuery("update eds_data set checksum='invalid' where id=?").setParameter(1,id).executeUpdate());
-+        var failed = inOwnTransaction(em -> new net.haugr.eds.core.managers.SanityManager(settings,em).processEntity(id));
-+        assertEquals("FAILED",failed.status().name());
-+        boolean moved = inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(r,id));
-+        String state = inOwnTransaction(em -> em.createNativeQuery("select sanity_status from eds_data where id=?").setParameter(1,id).getSingleResult().toString());
-+        assertEquals("FAILED",state,"moved="+moved+" end="+endOrMore(r));
++    void testReviewWriteOrder() {
++        stoppedHubs.add(hub);
++        features = new FeatureBean(shared, settings, event -> {
++            listening.get().accessChanged(AccessChange.of(CIRCLE_1_ID));
++            listening.get().featureChanged(event);
++        });
++        hub = new SocketHub(features, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000);
++        listening.set(hub);
++        final Peer writer = joined(MEMBER_2);
++        writer.tell(frame("ADD", "\"ref\":\"a\",\"feature\":\"board\",\"kind\":\"note\",\"content\":\"" + b64("hello") + "\""));
++        final JsonObject first = writer.next(null);
++        final JsonObject second = writer.next(null);
++        assertEquals(List.of("ADDED", "DONE"), List.of(first.getString("type"), second.getString("type")));
++    }
+ }
+diff --git a/eds-quarkus/src/test/java/net/haugr/eds/core/socket/ReviewSocket.java b/eds-quarkus/src/test/java/net/haugr/eds/core/socket/ReviewSocket.java
+new file mode 100644
+--- /dev/null
++++ b/eds-quarkus/src/test/java/net/haugr/eds/core/socket/ReviewSocket.java
+@@ -0,0 +1,29 @@
++package net.haugr.eds.core.socket;
++
++import java.time.Clock;
++import java.util.concurrent.*;
++import net.haugr.eds.core.FeatureBean;
++import net.haugr.eds.core.peers.Peers;
++
++public final class ReviewSocket implements SocketConnection, AutoCloseable {
++    private final BlockingQueue<String> answers = new LinkedBlockingQueue<>();
++    private final SocketHub hub;
++
++    public ReviewSocket(FeatureBean bean) {
++        hub = new SocketHub(bean, 5000, Clock.systemUTC(), 60000, null, new Peers(),
++                UnsentBudget.forHeap(128L << 20));
++        hub.open(this);
 +    }
 +
++    public String ask(String frame) throws InterruptedException {
++        hub.receive(id(), frame);
++        return answers.poll(30, TimeUnit.SECONDS);
++    }
++
++    public String id() { return "review"; }
++    public void send(String text) { answers.add(text); }
++    public void send(String part, boolean last) { answers.add("unexpected part"); }
++    public void close(int code, String reason) { answers.add("closed " + code); }
++    public void abort() { answers.add("aborted"); }
++    public void close() { hub.shutdown(); }
++}
+diff --git a/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSlowReaderTest.java b/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSlowReaderTest.java
+--- a/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSlowReaderTest.java
++++ b/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSlowReaderTest.java
+@@ -395,4 +395,16 @@
+     private static String encode(final String passphrase) {
+         return Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8));
+     }
++
 +    @Test
-+    void testReviewLateMark() throws Exception {
-+        String room = createCircleWithContent("review mark");
-+        long circle = circleIdOf(room);
-+        long id = dataRowOf(circle);
-+        String object = objectOf(id);
-+        try (Connection cn=holder()) {
-+            replaceParts(cn,id);
-+            cn.commit();
-+        }
-+        byte[] replacement = generateData(123);
-+        var write = uploadOf(object,replacement.clone());
-+        var rotation = new AtomicReference<RotationManager.Rotation>();
-+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
-+            if (rotation.get()==null && sql.toLowerCase(Locale.ROOT).contains("union all select d.id from eds_data")) {
-+                var r = beginRotation(room,circle,settings);
-+                rotation.set(r);
-+                var ex = assertThrows(RuntimeException.class, () -> inOwnTransaction(em -> new RotationManager(settings,em,null).reencrypt(r,id)));
-+                assertTrue(ex instanceof net.haugr.eds.core.exceptions.CryptoException ||
-+                    (ex instanceof net.haugr.eds.core.exceptions.EDSException e && net.haugr.eds.core.stream.ContentCopier.isDamage(e)),ex.toString());
++    void testReviewStatusDuringStream() throws Exception {
++        final String session = fixture();
++        final var counts = net.haugr.eds.core.status.StatusCollector.getInstance();
++        counts.sampleLoad(System.nanoTime());
++        slowDownload(session);
++        assertEquals(Map.of(OK, 1), answers());
++        final var values = counts.sampleLoad(System.nanoTime()).getValues();
++        assertEquals(1, StreamLimit.SHARED.running());
++        assertEquals(0.0, values.get("requests"), values.toString());
++    }
+ }
+diff --git a/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSocketTest.java b/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSocketTest.java
+--- a/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSocketTest.java
++++ b/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsSocketTest.java
+@@ -671,4 +671,44 @@
+             }
+         }
+     }
++
++    @jakarta.inject.Inject
++    net.haugr.eds.core.FeatureBean bean;
++
++    @Test
++    void testReviewSocketPrune() throws Exception {
++        final String admin = login("admin", ADMIN_CREDENTIAL);
++        final String id = createMember("review-prune");
++        final String member = login("review-prune", MEMBER_CREDENTIAL);
++        final String declaration = """
++                {"feature":"pages","version":1,"kinds":{"photo":{"add":"WRITE","size":2097152},"old":{"add":"WRITE","keep":"age:1","size":10},"child":{"add":"WRITE","about":"old","size":10}}}""";
++        as(admin).body(declarationOf(declaration)).put("/features/pages").then().statusCode(200);
++        final String circle = as(member).body("{\"circleName\":\"Review\"}").post("/circles").then().statusCode(200).extract().path("circleId");
++        try (var socket = new net.haugr.eds.core.socket.ReviewSocket(bean)) {
++            final String path = "/circles/" + circle + "/features/pages";
++            as(member).body("{\"state\":\"ON\"}").put(path).then().statusCode(200);
++            final String entries = path + "/entries";
++            final String parent = as(member).body("{\"kind\":\"old\",\"content\":\"YQ==\"}").post(entries)
++                    .then().statusCode(200).extract().path("entries[0].entryId");
++            final String child = as(member).body("{\"kind\":\"child\",\"content\":\"Yg==\",\"about\":\"" + parent + "\"}").post(entries)
++                    .then().statusCode(200).extract().path("entries[0].entryId");
++            final String photo = "{\"kind\":\"photo\",\"content\":\"" + encode("a".repeat(2 * 1024 * 1024)) + "\"}";
++            for (int i = 0; i < 7; i++) {
++                as(member).body(photo).post(entries).then().statusCode(200);
 +            }
-+            return sql;
-+        }).openSession()) {
-+            session.getTransaction().begin();
-+            var resp = write.apply(session);
-+            assertTrue(resp.isOk(), resp.getReturnMessage());
-+            session.getTransaction().commit();
++            Thread.sleep(1200);
++            as(member).get(entries + "/" + parent).then().statusCode(404);
++            as(member).get(entries + "/" + child).then().statusCode(200);
++            assertEquals("READY", JsonPath.from(socket.ask("{\"type\":\"AUTH\",\"token\":\"" + member + "\"}")).getString("type"));
++            assertEquals("JOINED", JsonPath.from(socket.ask(join(circle))).getString("type"));
++            final String reply = socket.ask("{\"type\":\"LIST\",\"circleId\":\"" + circle + "\",\"feature\":\"pages\"}");
++            assertEquals(413, JsonPath.from(reply).getInt("returnCode"), reply);
++            assertTrue(reply.contains("fewer entries"), reply);
++            assertEquals(200, as(member).get(entries + "/" + child).statusCode(), reply);
++        } finally {
++            PassphraseActs.deleteCircle("review-prune", MEMBER_CREDENTIAL, circle);
++            as(admin).delete("/features/pages").then().statusCode(200);
++            PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, id);
 +        }
-+        assertNotNull(rotation.get());
-+        boolean marked = inOwnTransaction(em -> new RotationManager(settings,em,null).markFailed(rotation.get(),id));
-+        boolean stuck = inOwnTransaction(em -> new RotationManager(settings,em,null).isOnlyFailedLeft(rotation.get()));
-+        assertArrayEquals(replacement,read(object));
-+        assertFalse(marked,"stuck="+stuck);
-+    }
- }
---- a/eds-core/src/test/java/net/haugr/eds/core/SanityRunTest.java
-+++ b/eds-core/src/test/java/net/haugr/eds/core/SanityRunTest.java
-@@ -914,4 +914,24 @@
-             throw e.getCause();
-         }
-     }
-+
-+    @Test
-+    void testReviewAlarmAtLimit() {
-+        var ids = add(1,2);
-+        var runner = bean(1);
-+        failing.addAll(ids);
-+        runner.sanitize();
-+        assertAlarm(0,true);
-+        failing.clear();
-+        limitTo(1);
-+        runner.sanitize();
-+        assertEquals(0,SanityReport.current().run().due());
-+        for (int n=3; n<=12; n++) {
-+            add(n,1);
-+            runner.sanitize();
-+            assertEquals(1,SanityReport.current().run().checked());
-+            assertEquals(0,SanityReport.current().run().due());
-+        }
-+        assertAlarm(0,false);
-+    }
- }
---- a/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubPageTest.java
-+++ b/eds-core/src/test/java/net/haugr/eds/core/socket/SocketHubPageTest.java
-@@ -140,7 +140,14 @@
- 
-         @Override
-         public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId, final ContentGate gate) {
--            return load(token, 1, gate);
-+            gate.loading(numberOf(identify(token).memberId()), 25_200_000);
-+            final EntryResponse result = new EntryResponse();
-+            final Entry entry = new Entry();
-+            entry.setEntryId(entryId);
-+            entry.setName("example");
-+            entry.setContent("QUJD".repeat(8 * 1024 * 1024));
-+            result.setEntries(List.of(entry));
-+            return result;
-         }
- 
-         private EntryResponse load(final byte[] token, final int count, final ContentGate gate) {
-@@ -658,4 +665,13 @@
-             events.add("abort");
-         }
-     }
-+
-+    @Test
-+    void testReviewGetLargeEntry() {
-+        final Peer peer = joined(MEMBER_2);
-+        peer.tell(frame("GET", "\"feature\":\"fast\",\"entryId\":\"8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81\""));
-+        awaitTrue(() -> !peer.frames.isEmpty() || !peer.events.isEmpty());
-+        assertTrue(peer.events.isEmpty(), peer.events.toString());
-+        assertEquals(413, peer.next().getInt("returnCode"));
 +    }
  }
 ```
-
-</details>

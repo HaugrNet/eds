@@ -590,7 +590,9 @@ public class DataDao extends CommonDao {
 
     /** The length and the first bytes of content; content without a part, which only a damaged database has, has a length of 0 and no first bytes. */
     private static EncryptedDataStore.StoredHead storedHead(final Object dataId, final Object length, final Object first) {
-        return (dataId == null) ? null : new EncryptedDataStore.StoredHead(((Number) length).longValue(), (first instanceof byte[] bytes) ? bytes : new byte[0]);
+        final byte[] head = (first instanceof byte[] bytes) ? bytes : new byte[0];
+
+        return (dataId == null) ? null : new EncryptedDataStore.StoredHead(((Number) length).longValue(), head);
     }
 
     /**

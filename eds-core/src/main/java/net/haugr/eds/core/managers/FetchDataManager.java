@@ -234,7 +234,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             final List<MetadataEntity> page = dao.findMetadataByMemberAndName(member.getId(), circleId, nameLower, after, nameScanPage);
             for (final MetadataEntity row : page) {
                 after = row.getId();
-                if (!(again ? FeatureFolder.isHiddenNow(dao, row) : FeatureFolder.isHidden(dao, row))) {
+                if (!isHidden(row, again)) {
                     if (first != null) {
                         throw new EDSException(ReturnCode.VERIFICATION_WARNING, (circleId != null) ? AMBIGUOUS_IN_CIRCLE : AMBIGUOUS);
                     }
@@ -245,6 +245,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         } while (read == nameScanPage);
 
         return first;
+    }
+
+    private boolean isHidden(final MetadataEntity row, final boolean again) {
+        return again ? FeatureFolder.isHiddenNow(dao, row) : FeatureFolder.isHidden(dao, row);
     }
 
     /**

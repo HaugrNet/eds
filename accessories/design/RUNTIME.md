@@ -693,7 +693,7 @@ What still waited is thrown away. The client gets 10 seconds (2 before AUTH) to 
 | Frames of signals, each connection | 100 at once, 50 more each second |
 
 - What waits to be sent is counted by its cost in memory: 1 for a character, 2 for each character of a text which has one above U+00FF. A page of entries counts its content and names, and 512 for each entry.
-- An answer which alone passes the limit of the connection is not sent: `ERROR` 413, and the connection stays. Over its limits otherwise, a connection is closed.
+- The entry of a `GET` and the page of a `LIST` which alone pass the limit of the connection are not sent: `ERROR` 413, and the connection stays. Over its limits otherwise, a connection is closed.
 - When the budget is full, transports of connections which are already closed are shut first; what they hold may pass the budget by a quarter. Then the connection which holds most is closed, if it holds more than the one which asks; else the one which asks.
 - The token of a rate is spent before the operation is checked, so a refused change counts.
 

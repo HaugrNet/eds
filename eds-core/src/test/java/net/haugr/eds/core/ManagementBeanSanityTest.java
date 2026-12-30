@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -55,6 +57,25 @@ final class ManagementBeanSanityTest extends DatabaseSetup {
         final SanityResponse response = bean.sanity(request);
         assertTrue(response.isOk());
         assertEquals(6, response.getSanities().size());
+    }
+
+    @Test
+    void testASecondAdministratorReadsSanityResultsAcrossCircles() {
+        final ManagementBean bean = prepareManagementBean();
+        final String administrator = createAdministrator(bean);
+        final String first = failed(MEMBER_1, CIRCLE_1_ID);
+        final String third = failed(MEMBER_4, CIRCLE_3_ID);
+
+        final SanityResponse all = bean.sanity(prepareRequest(SanityRequest.class, administrator));
+        assertTrue(all.isOk(), all.getReturnMessage());
+        assertEquals(2, all.getSanities().size());
+        assertEquals(Set.of(first, third), all.getSanities().stream().map(Sanity::getDataId).collect(Collectors.toSet()));
+
+        final SanityRequest selected = prepareRequest(SanityRequest.class, administrator);
+        selected.setCircleId(CIRCLE_3_ID);
+        final SanityResponse one = bean.sanity(selected);
+        assertTrue(one.isOk(), one.getReturnMessage());
+        assertEquals(List.of(third), one.getSanities().stream().map(Sanity::getDataId).toList());
     }
 
     @Test

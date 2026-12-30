@@ -767,9 +767,10 @@ Administrator's passphrase can't be checked before the MasterKey is known, so:
   it is configured with (`EDS_MASTERKEY_URL`), once in ten seconds at most, and a failure is
   answered at once as "Invalid credentials.", whatever went wrong (the log tells why). A `url` is never
   sent with a `nextSecret` (406): send the `secret`;
-- the key is installed only once the Stone Administrator's passphrase (or account recovery code) is
-  checked with it: until then every other request finds the stone locked, and a request which fails
-  leaves it as it is;
+- the stone installs the key together with the settings it checked, after checking the Stone
+  Administrator's passphrase or account recovery code. If another unlock installed a different key
+  meanwhile and the stone doesn't hold yours, the request returns `ILLEGAL_ACTION` (405). Try again
+  in a minute. If it is refused again, check the log and restart the stone.
 - the work of each request, the read and the stretch of the secret, takes one of the places to check a
   passphrase (`eds.auth.concurrent.passphrases`, shared between the sources of the requests), so a flood
   of requests is answered as busy (503) and doesn't take the processors; send from another address, or
@@ -925,8 +926,10 @@ status counts the failures. A request which finds such a row fails as a whole, a
 rows at the start, before it has the MasterKey, so it cannot check their seal then; as soon as the
 MasterKey is loaded, at the start or by an unlock with the MasterKey request, it reads them again, checks them, and uses
 what it checked, in place of what it read before (a locked stone runs on the rows as it read them until then;
-whether a sanity check follows the start is decided when the start is over, so from the checked rows if the stone is unlocked). If the settings fail the check (a row which was changed, or one which was deleted), the stone
-is not ready and locks the MasterKey again, and the log says so. What it read stays in memory as it was read: it is
+whether a sanity check follows the start is decided when the start is over, so from the checked rows if the stone is unlocked).
+If the stone was unlocked while the start waited for its database, the start leaves the checked settings alone until it
+installs a different MasterKey or seals the rows anew. If the settings check fails on a locked stone, or with a key
+the start just installed, the stone stays locked and unready and the log says why. What it read stays in memory as it was read: it is
 not put back to the defaults. `eds.is.ready` stays false until the stone is started again, also after a first setup with the MasterKey request which was refused because setting rows are there which the new key cannot check: once you have removed or repaired those rows the same request succeeds and installs the MasterKey, but the stone is not ready before you start it again; the other settings stay as read until a later unlock with the MasterKey request, or a start, finds rows which pass the check and sets them. If the settings fail the check when the stone reads them again while it
 runs, it keeps what it has.
 
@@ -1617,7 +1620,7 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it, only for the count of the marked objects, see `/q/health/group/sanity`). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
+| `/q/health/ready` | The database must be reachable, prepared and of this version at startup. The stone counts damaged objects before it starts the background sanity check (see `/q/health/group/sanity`). Readiness is `DOWN` while it loads its key and checks the settings. A failed settings check leaves the locked stone unready and the log names the rows. A stone waiting for an unlock is `UP` so it can receive the MasterKey request. The `awake` field of `GET /status` tells whether it is unlocked |
 | `/q/health/started` | Startup completed |
 | `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made; it is made at the start, by each run and each hour, and the next one which succeeds sets it right), after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), and while there are Data Objects which can't be checked (`uncheckableObjects` above 0, or `moreUncheckable` is `true`, see below), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). If the database holds that count up (`eds_data` is locked, or answers slowly), the start waits for it, and so does readiness, for up to 60 seconds; the start then goes on, and the count is not known. With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it at the next 02:00 UTC (an hour later with the frequency `hourly`); then one runs as often as `eds.sanity.check.frequency` says, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends and by a count each hour. `lastRun`, `checkedLastRun`, `failedLastRun`, `unresolvedLastRun` (not checked, as a read or a transaction failed, or the content was held or changed meanwhile), `dueObjects` (still due when it ended, as after a run which its limit ended, or which was switched off) and `oldestCheck` (the check of a Data Object, not marked as failed, which is the longest ago) are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next count, by a run which ends or the hourly one, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a count can be in the total twice until then. That is about an hour, unless the counts fail. A count never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed, or which another stone made, is missing until the next count. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
@@ -1661,7 +1664,9 @@ helps against that.
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
 its `masterKey` item says `locked` or `unlocked`. Do not unroute or restart a stone for
-being locked.
+being locked. Allow the startup check time to finish, especially with `EDS_RESEAL_ON_START=true`.
+The stone can report `DOWN` throughout that work. If the transaction rolls back, the stone
+removes the key it installed for that start. A reseal publishes its settings only after the commit succeeds.
 
 The container `HEALTHCHECK` uses the readiness endpoint, which is why the
 image is built in the Docker format; the OCI format doesn't support it. For

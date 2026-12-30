@@ -34,6 +34,7 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
+import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
@@ -233,6 +234,34 @@ final class MasterKeyFirstSetupCommitTest extends DatabaseSetup {
 
         assertTrue(MasterKey.getInstance().isUnlocked());
         assertEquals(dao.findCurrentMasterKey().getKcv(), MasterKey.getInstance().getKcv());
+    }
+
+    @Test
+    void testTheKeyOfAStartupResealIsTakenOutIfItsTransactionRollsBack() throws IOException {
+        MasterKey.getInstance().lock();
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, sourceOf(TEST_MASTERKEY_SECRET));
+        System.setProperty(RowResealer.PROPERTY, "true");
+        registry.begin();
+        try {
+            assertTrue(new ManagementBean(entityManager, newSettings(), registry).loadMasterKey());
+        } finally {
+            System.clearProperty(RowResealer.PROPERTY);
+            registry.rollback();
+        }
+
+        assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    @Test
+    void testAnUnreadableSourceLeavesAStoneUnlockedByRequestAlone() {
+        MasterKey.getInstance().lock();
+        final ManagementBean bean = new ManagementBean(entityManager, newSettings());
+        assertTrue(bean.masterKey(requestWith(TEST_MASTERKEY_SECRET)).isOk());
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, directory.resolve("absent").toUri().toString());
+
+        bean.loadMasterKey();
+
+        assertTrue(MasterKey.getInstance().isUnlocked());
     }
 
     @Test

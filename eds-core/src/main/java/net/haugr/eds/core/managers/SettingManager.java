@@ -312,18 +312,18 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      * MasterKey which an older stone stored is no setting of the memory. Whether EDS is ready is the stone's own, and
      * stays. Nothing is set if the rows fail their seal. The MasterKey must be loaded, or tried on this thread.
      *
-     * @return True if the settings are what the stone sealed, and are set
+     * @return The ordered memory update, or null if the rows failed their check. Only the winning unlock runs it.
      */
-    boolean adoptStored() {
+    Runnable adoptStored() {
         final List<SettingEntity> rows = lockedRows();
-        final boolean hold = SettingsSeal.holds(rows);
-        if (hold) {
+        Runnable update = null;
+        if (SettingsSeal.holds(rows)) {
             final Map<String, String> snapshot = snapshotOf(rows);
             snapshot.remove(MasterKeyManager.STORED_SOURCE);
-            settings.orderedUpdate(() -> publish(snapshot, false)).run();
+            update = settings.orderedUpdate(() -> publish(snapshot, false));
         }
 
-        return hold;
+        return update;
     }
 
     /**

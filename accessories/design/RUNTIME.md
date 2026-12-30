@@ -58,8 +58,8 @@ The text of the database or of an exception never reaches a client. An opened Ci
 
 **What happens beside the transaction** happens by its end:
 
-- After a commit, never before and never after a rollback: messages to the socket and to other stones, settings set in memory, a job started, the wait of a rotation.
-- After a rollback: the MasterKey which a first setup installed is taken out of the memory again (by its key check value, so only that one), and key material made for a replacement is wiped.
+- After a commit, never before and never after a rollback: messages to the socket and to other stones, changes made with the settings request, a job started, the wait of a rotation.
+- After a rollback: a first setup or a start which sealed the rows anew takes out only the MasterKey it installed. Material made for a replacement is wiped.
 - Not undone by a rollback: a key installed by an unlock, versions loaded beside it, a kept next key, a lock of the stone, the ready flag set to false. These follow what the database already holds, not what the request writes.
 
 ## 3. The HTTP layer
@@ -240,10 +240,10 @@ Every other error of the HTTP layer (404, 405, 415 and so on) keeps its status a
 4. On PostgreSQL a claim code of the operator (`EDS_CLAIM_CODE`) which is shorter than 16 characters ends the process.
 5. The URL of the database is logged without its credentials and parameters.
 6. **The schema** is made or migrated in one transaction, under its advisory lock (`DATA.md`). An empty `eds_versions`, or another version than the stone needs, fails.
-7. **The settings** are read into memory, not checked yet, as there is no key.
+7. **The settings** are read into memory only if the stone is still locked when it sets them. These rows have yet to be checked. The stone ignores any stored `eds.is.ready`.
 8. The contents marked as damaged are counted (at most 60 s; a failure is logged and does not stop the start).
 9. **The claim** is armed: closed if the database has accounts, open on a test stone, else with the claim code (`BEHAVIOUR.md`). Until then nothing can claim the stone.
-10. **The MasterKey** is loaded (4.2). A failure leaves the stone running and locked.
+10. **The MasterKey** is loaded (4.2). A failed start takes out only the key it installed.
 11. The start is over: the jobs of chapter 9 may run.
 
 The database can't be reached at 6: the stone runs, is not ready, and tries 6 again every `EDS_DB_RETRY_INTERVAL` (10 s). The schema can't be prepared or is not valid: the stone runs, is not ready, and does not try again until it is restarted.
@@ -257,6 +257,8 @@ On PostgreSQL the stone also joins the channel of the stones (chapter 10).
 - `file:` without a host, a regular file; or `https:`, TLS 1.3 at least, no redirect. At most 16 KiB. 5 s to connect, 5 s for each read, 10 s in all. At most two sources are read at once by a stone.
 - A failure is told with its kind only, never with the URL. A file which group or others may read is used with a warning at the start, and refused when a request names it.
 
+A request may already have unlocked a stone which waited for its database. That unlock stands if the configured source is missing or unreadable. If the source gives the same current key, the stone keeps the checked settings and any next key it holds. A different key from a verified startup source takes precedence.
+
 The steps, in one transaction, under the setup lock:
 
 1. No source: the stone stays locked, with a warning, until a MasterKey request.
@@ -266,12 +268,12 @@ The steps, in one transaction, under the setup lock:
 5. The secret is stretched with the salt and iterations of the current version and compared with its key check value. If it doesn't match, the next source is tried on the same row; if that matches and fits an older row too, the table was changed: ERROR, locked. If it matches the current row only, the stone takes it, and the log says whether the replacement took over or the two sources were given the other way round. Neither: ERROR, locked.
 6. Further versions are loaded by the rules of 9.2.
 7. With `EDS_RESEAL_ON_START=true` every sealed row is sealed anew, without its seal being checked: the tables in the order of 9.2, 500 rows at a time, each wrong seal named in the log, the settings last.
-8. The settings are locked, read again, their seals checked, and the memory set anew from them. If a seal fails, the stone is locked again and not ready.
+8. When the start installs a key or seals the rows anew, it locks the settings, reads them again, checks their seals and sets the memory from them. A reseal publishes its settings only after commit and keeps readiness down until the transaction ends. If that check fails, the start takes out its own key and leaves the locked stone unready.
 9. A stored setting `eds.masterkey.url` is deleted: the database keeps no source.
 
 ### 4.3 Ready
 
-`GET /q/health/ready` on port 9000 is UP when the database, the schema and the settings are good. **A locked stone is ready**, or a proxy would cut off the request which unlocks it. The checks:
+`GET /q/health/ready` on port 9000 is UP when the database, the schema and the settings are good. A stone waiting for an unlock stays ready so the request can reach it. Readiness is DOWN while the start loads its key and checks the settings, including any time spent sealing rows anew. It stays DOWN if the settings check fails on a locked stone.
 
 | Check | State | Data |
 |---|---|---|
@@ -289,8 +291,8 @@ A locked stone can open no secret and check no seal. It serves its health, versi
 1. A place for a passphrase (6.7); the secret of the request, or the source the stone may read.
 2. The secret is stretched and compared with the key check value. The iterations in the table count only from 1000 to 10,000,000.
 3. The key which matches is tried **on the thread of this request only**: it loads the version of a row `NEXT` with `nextSecret`, checks the seals of the settings and the passphrase or recovery code of the Stone Administrator, or makes the first account of a new stone.
-4. Only then is it installed for all, in one step. Until then the stone is locked for everyone else, and a request which fails installs nothing and locks nothing.
-5. The settings are read as at the start (4.2, steps 8 and 9), and the other stones are greeted.
+4. The request locks the settings, reads and checks them again and prepares the values to publish (4.2, steps 8 and 9).
+5. If the stone is still locked, the request publishes those settings and installs the key in one step. The other stones are greeted after success. If the stone was unlocked meanwhile, it keeps its settings. The request can still succeed if the key it tried is loaded under that version. Otherwise the stone refuses it (405).
 
 The key of a first setup is installed before the commit, as the first account needs it, and taken out if the commit fails.
 

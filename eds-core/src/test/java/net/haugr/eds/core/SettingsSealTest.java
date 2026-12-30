@@ -46,15 +46,20 @@ import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>Someone with only the database changes the settings (turns off the
@@ -385,6 +390,131 @@ final class SettingsSealTest extends DatabaseSetup {
         assertEquals(alarms, RowSealAlarm.failures());
         assertTrue(MasterKey.getInstance().isUnlocked());
         sealed.forEach((key, value) -> assertEquals(value, mine.get(key), key));
+    }
+
+    /** A retry of the start after the database came back must leave a completed unlock alone. */
+    @Test
+    void testAStartAfterAnUnlockKeepsTheSettingsTheRequestChecked() {
+        final Settings mine = Settings.independent();
+        MasterKey.getInstance().lock();
+        assertTrue(new ManagementBean(entityManager, mine).masterKey(unlockRequest()).isOk());
+        assertFalse(mine.hasShowAllCircles());
+        sql("UPDATE eds_settings SET setting = 'true' WHERE name = ?", SHOW_ALL);
+
+        assertEquals(SchemaManager.Outcome.READY, new StartupBean(entityManager, prepareSanitizerBean(mine), mine).startup());
+
+        assertFalse(mine.hasShowAllCircles());
+    }
+
+    /** A reseal with the key already installed must keep the previous settings if its transaction fails. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testAResealPublishesOnlyWhenItCommits(final boolean commit) throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final FakeTransactionRegistry registry = new FakeTransactionRegistry();
+            final ManagementBean bean = new ManagementBean(entityManager, mine, registry);
+            MasterKey.getInstance().lock();
+            assertTrue(bean.masterKey(unlockRequest()).isOk());
+            assertFalse(mine.hasShowAllCircles());
+            sql("UPDATE eds_settings SET setting = 'true' WHERE name = ?", SHOW_ALL);
+
+            System.setProperty(RowResealer.PROPERTY, "true");
+            registry.begin();
+            try {
+                assertTrue(bean.loadMasterKey());
+                assertFalse(mine.hasShowAllCircles());
+                assertFalse(mine.isReady());
+            } finally {
+                System.clearProperty(RowResealer.PROPERTY);
+                if (commit) {
+                    registry.commit();
+                } else {
+                    registry.rollback();
+                }
+            }
+
+            assertEquals(commit, mine.hasShowAllCircles());
+            assertTrue(mine.isReady());
+            assertTrue(MasterKey.getInstance().isUnlocked());
+        });
+    }
+
+    @Test
+    void testTheSameSourceAtStartupKeepsTheNextKeyOfAnUnlock() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final ManagementBean bean = new ManagementBean(entityManager, mine);
+            final MasterKeyRequest request = unlockRequest();
+            request.setNextSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+            MasterKey.getInstance().lock();
+            assertTrue(bean.masterKey(request).isOk());
+            assertTrue(MasterKey.getInstance().hasNextSecret());
+
+            bean.loadMasterKey();
+
+            assertTrue(MasterKey.getInstance().hasNextSecret());
+        });
+    }
+
+    @Test
+    void testAStartReadsTheVersionsAgainAfterInstallingItsKeyAndLocksOnFailure() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final MasterKey key = MasterKey.getInstance();
+            key.lock();
+            // The first query precedes the install. Fail the read of the other versions which follows it.
+            final EntityManager failing = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(),
+                    new Class<?>[] { EntityManager.class }, (_, method, arguments) -> {
+                        if ("createNamedQuery".equals(method.getName()) && "masterkey.findAllByVersion".equals(arguments[0]) && key.isUnlocked()) {
+                            throw new PessimisticLockException("The read of the other versions failed.");
+                        }
+                        return method.invoke(entityManager, arguments);
+                    });
+            final ManagementBean bean = new ManagementBean(failing, mine);
+
+            assertThrows(PessimisticLockException.class, bean::loadMasterKey);
+
+            assertFalse(key.isUnlocked());
+        });
+    }
+
+    @Test
+    void testTheStoneIsNotReadyWhileTheStartChecksTheSettings() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            MasterKey.getInstance().lock();
+            final boolean[] ready = {true};
+            final EntityManager observed = acting("setting.findByName", false, () ->
+                    ready[0] = CompletableFuture.supplyAsync(mine::isReady).join());
+
+            assertTrue(new ManagementBean(observed, mine).loadMasterKey());
+
+            assertFalse(ready[0]);
+            assertTrue(mine.isReady());
+        });
+    }
+
+    /** An unlock which installed the same key a second time owns it now. */
+    @Test
+    void testAFailedStartLeavesTheKeyInstalledMeanwhile() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final MasterKey key = MasterKey.getInstance();
+            key.lock();
+            final EntityManager failing = acting("setting.findByName", false, () -> {
+                key.lock();
+                installTestMasterKey();
+                key.setNextSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+                throw new PessimisticLockException("The read of the settings failed.");
+            });
+            final ManagementBean bean = new ManagementBean(failing, mine);
+
+            assertThrows(PessimisticLockException.class, bean::loadMasterKey);
+
+            assertTrue(key.isUnlocked());
+            assertTrue(key.hasNextSecret());
+        });
     }
 
     /**

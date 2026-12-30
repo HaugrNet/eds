@@ -257,7 +257,7 @@ On PostgreSQL the stone also joins the channel of the stones (chapter 10).
 - `file:` without a host, a regular file; or `https:`, TLS 1.3 at least, no redirect. At most 16 KiB. 5 s to connect, 5 s for each read, 10 s in all. At most two sources are read at once by a stone.
 - A failure is told with its kind only, never with the URL. A file which group or others may read is used with a warning at the start, and refused when a request names it.
 
-A request may already have unlocked a stone which waited for its database. That unlock stands if the configured source is missing or unreadable. If the source gives the same current key, the stone keeps the checked settings and any next key it holds. A different key from a verified startup source takes precedence.
+A request may already have unlocked a stone which waited for its database. That unlock stands if the configured source is missing, unreadable or doesn't match, or if a step below refuses the table: "locked" there means a stone which no request unlocked. If a request with the same key is answered while the start is at work, the unlock stands too, with the settings which that request checked, even if the start then fails. If the source gives the same current key, the stone keeps the checked settings and any next key it holds. A different key from a verified startup source takes precedence.
 
 The steps, in one transaction, under the setup lock:
 

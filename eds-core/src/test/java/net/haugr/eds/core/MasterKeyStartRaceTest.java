@@ -32,10 +32,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.MasterKeyRequest;
+import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
@@ -154,8 +157,7 @@ final class MasterKeyStartRaceTest extends DatabaseSetup {
     @Test
     void testTheStoneServesNothingBeforeItsSettingsAreChecked() {
         final List<String> seen = new ArrayList<>();
-        final MasterKeyRequest unlock = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        unlock.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKeyRequest unlock = unlock();
 
         assertTrue(bean(before(SETTINGS, () -> {
             if (seen.isEmpty()) {
@@ -216,6 +218,84 @@ final class MasterKeyStartRaceTest extends DatabaseSetup {
         assertFalse(bean(entityManager).loadMasterKey());
 
         assertKept();
+    }
+
+    /** A request with the same key is answered while the start still checks its settings: what it was told holds, whatever comes of the start. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAnUnlockWhichWasAnsweredDuringTheStartStands(final boolean lost) {
+        final CountDownLatch installed = new CountDownLatch(1);
+        final CountDownLatch answered = new CountDownLatch(1);
+        final List<CompletableFuture<Boolean>> starts = new ArrayList<>();
+        final ManagementBean starting = bean(before(SETTINGS, () -> {
+            installed.countDown();
+            await(answered);
+            if (lost) {
+                lose();
+            }
+        }));
+        mine.set(LIMIT, CHECKED);
+
+        final MasterKeyResponse response = bean(before(VERSIONS, () -> {
+            if (starts.isEmpty()) {
+                starts.add(CompletableFuture.supplyAsync(starting::loadMasterKey));
+                await(installed);
+            }
+        })).masterKey(unlock());
+        final String checked = mine.get(LIMIT);
+        final boolean served = mine.isReady();
+        answered.countDown();
+        final boolean loaded = starts.getFirst().exceptionally(_ -> false).join();
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals("0", checked, "the settings which the request checked");
+        assertFalse(served, "the start is at work");
+        assertEquals(!lost, loaded);
+        assertTrue(masterKey.isUnlocked());
+        assertTrue(mine.isReady());
+        assertEquals("0", mine.get(LIMIT));
+    }
+
+    /** The settings failed for a request which came before the start; the start seals them anew, so the stone is ready. */
+    @Test
+    void testAStartWhichChecksTheSettingsMakesTheStoneReadyAgain() {
+        System.setProperty(RowResealer.PROPERTY, "true");
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_settings SET setting = '999' WHERE name = ?1").setParameter(1, LIMIT).executeUpdate());
+        entityManager.clear();
+        final FakeTransactionRegistry registry = new FakeTransactionRegistry();
+        final List<Integer> codes = new ArrayList<>();
+        registry.begin();
+
+        final boolean loaded = new ManagementBean(before(VERSIONS, () -> {
+            if (codes.isEmpty()) {
+                codes.add(0);
+                codes.set(0, bean(entityManager).masterKey(unlock()).getReturnCode());
+            }
+        }), mine, registry).loadMasterKey();
+        assertFalse(mine.isReady(), "not before the commit");
+        registry.commit();
+
+        assertEquals(List.of(ReturnCode.INTEGRITY_ERROR.getCode()), codes);
+        assertTrue(loaded);
+        assertTrue(masterKey.isUnlocked());
+        assertEquals("999", mine.get(LIMIT));
+        assertTrue(mine.isReady());
+    }
+
+    private static MasterKeyRequest unlock() {
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+
+        return request;
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(30, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The table names the start's key: whoever unlocked the stone with another one does not keep it, whatever its version. */

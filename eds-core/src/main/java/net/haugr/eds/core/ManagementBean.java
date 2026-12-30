@@ -363,7 +363,7 @@ public class ManagementBean {
         if (publish == null) {
             // If they fail, not the defaults: the stone is not ready.
             Transactions.markRollbackOnly(transactions);
-            LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
+            LOGGER.error("The settings in the database failed their seal, EDS is locked and not ready unless a request unlocked it. Look into the rows named in the log, "
                     + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
         }
 

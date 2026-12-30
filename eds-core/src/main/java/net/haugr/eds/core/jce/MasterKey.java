@@ -350,6 +350,8 @@ public final class MasterKey {
     // Serializes installation with the publication of settings. No database or source access under this monitor.
     private final Object installation = new Object();
     private final AtomicReference<Installed> installed = new AtomicReference<>();
+    /** The start which installed its key and has not set the settings yet, else null. Guarded by installation. */
+    private Startup starting;
     // The keys a thread tries before they are installed (unlockIf).
     private static final ThreadLocal<AtomicReference<Installed>> TRIAL = new ThreadLocal<>();
     // The versions the database has (eds_masterkey), whether loaded here or not: a value of one which isn't loaded
@@ -476,6 +478,8 @@ public final class MasterKey {
     public final class Startup {
         private final Material key;
         private final boolean owner;
+        // Guarded by installation: a request which checked its settings with this key relies on it, see unlockIf.
+        private boolean taken;
 
         private Startup(final Material key, final boolean owner) {
             this.key = key;
@@ -488,14 +492,18 @@ public final class MasterKey {
 
         /** A failed start must leave any later installation intact, even one made from the same source. */
         public void undo() {
-            if (owner) {
-                lockIfOwned(key);
+            synchronized (installation) {
+                starting = null;
+                if (owner && !taken) {
+                    lockIfOwned(key);
+                }
             }
         }
 
         /** An update prepared under the settings lock can only be published for the installation it belongs to. */
         public void publish(final Runnable update) {
             synchronized (installation) {
+                starting = null;
                 if (has(installed.get(), key)) {
                     update.run();
                 }
@@ -518,6 +526,7 @@ public final class MasterKey {
                 install(material, version);
                 startup = new Startup(material, true);
             }
+            starting = startup.owner ? startup : null;
         }
 
         return startup;
@@ -564,8 +573,9 @@ public final class MasterKey {
      * <p>A locked stone is unlocked so: the key which matches the key check value is tried until the Stone
      * Administrator is authenticated with it, so no other request is served before, and a request which fails does
      * not lock a stone which another request unlocked meanwhile. A concurrent unlock keeps its settings and
-     * keys. The trial succeeds in that case only if its version and key are already loaded. Unused trial
-     * material is wiped.</p>
+     * keys. The trial succeeds in that case only if its version and key are already loaded. If they are the ones of a start
+     * which has not set its settings yet, those which were checked here are set, and the start does not take the key out
+     * any more. Unused trial material is wiped.</p>
      *
      * @param material The material, which matches the key check value of the version
      * @param version  The version
@@ -599,6 +609,10 @@ public final class MasterKey {
                 } else if (!material.equals(current.material(version))) {
                     LOGGER.warn("The unlock of MasterKey version {} lost to a different key, current version {}.", version, current.current());
                     throw new IllegalActionException(UNLOCK_CHANGED);
+                } else if ((starting != null) && has(current, starting.key)) {
+                    // The start may still fail: the stone then keeps the key, with the settings which were checked here.
+                    publish.run();
+                    starting.taken = true;
                 }
             }
         } finally {

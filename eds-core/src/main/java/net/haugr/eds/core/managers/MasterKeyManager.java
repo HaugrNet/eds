@@ -179,7 +179,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
                 if ((stored == null) && !isEmptyDatabase()) {
                     LOGGER.error("The database holds accounts or Circles but no MasterKey (a restore without the table eds_masterkey, or the wrong "
-                            + "database?): EDS stays locked, it sets a first MasterKey up on an empty database only.");
+                            + "database?): the start does not unlock EDS, it sets a first MasterKey up on an empty database only.");
                 } else if (stored == null) {
                     final String kcv = setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
@@ -221,14 +221,20 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /** Return the memory update for this start, or null if the settings failed their check. */
     public Runnable settingsAtStart(final boolean resealed) {
-        final Runnable publication;
+        final MasterKey.Startup installation = startup;
+        // Without a key of its own, a request already published its checked settings.
+        Runnable checked = () -> { };
         if (startup.installedHere() || resealed) {
-            final MasterKey.Startup installation = startup;
-            final Runnable update = new SettingManager(settings, dao).adoptStored();
-            publication = (update == null) ? null : () -> installation.publish(update);
-        } else {
-            // A request already published its checked settings.
-            publication = () -> { };
+            checked = new SettingManager(settings, dao).adoptStored();
+        }
+        final Runnable memory = checked;
+        Runnable publication = null;
+        if (memory != null) {
+            publication = () -> installation.publish(() -> {
+                memory.run();
+                // A request whose settings failed before this start may have said that the stone is not ready.
+                settings.set(StandardSetting.IS_READY, "true");
+            });
         }
 
         return publication;
@@ -256,7 +262,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (newest.getState() == MasterKeyState.RETIRED) {
             // Only a version older than the current one is ever retired: the newest is the current one, or the one which replaces it.
             LOGGER.error("The newest MasterKey of the database, version {}, is marked as retired, which no replacement does: the table eds_masterkey was "
-                    + "changed. EDS is locked.", newest.getVersion());
+                    + "changed. The start does not unlock EDS.", newest.getVersion());
             return false;
         }
         MasterKey.Material material = derive(secret, stored);

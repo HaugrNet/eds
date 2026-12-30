@@ -1,3 +1,255 @@
+# Stone backend · Verification of documented security controls
+
+**30 December 2026, 12:43 CET** · `feature/refactor` · `2e44c2742f69add7ef5cedf49650522ada1e3cf3`
+
+**Two informational findings.** The current administrator documentation resolves two points in the findings register. A new test confirms the documented behavior for a second administrator. The checks support a [small test-only patch](REVIEW_CODEX_CONTROLS.patch). They gave me no reason to change production behavior.
+
+This review checked the backend’s stated controls against the implementation and existing automated tests in `eds-api`, `eds-core` and `eds-quarkus`. It covers a clean export of the commit above. It excludes open-ended vulnerability discovery, cryptanalysis, dependency vulnerability scanning, deployed infrastructure and frontend code. Passing these checks establishes the tested behavior only. This is not a security clearance for release.
+
+## 1. Info · Two administrator documentation items are already resolved
+
+`accessories/design/FINDINGS.md:55` still lists two issues with the administrator descriptions in `R19-INFO-1`. Commit `8265d54ba` updated both descriptions on 28 December. The updated text is present at the reviewed revision.
+
+- **Circle administration.** `SECURITY.md:32,46` enumerates the actions a Stone Administrator can perform without Circle membership. `ProcessCircleManager.java:105,252–254`, `ProcessTrusteeManager.java:156,320` and `StoneAdministratorRuleTest.java:310–323` support the distinction. The test exercises a rename, rotation, trust-level change, Trustee removal and Circle deletion.
+- **Sanity reports.** `SECURITY.md:33` expressly includes the IDs of objects that failed the sanity check among the information an administrator can read. `SanityManager.java:322–350` selects the report and maps each result to an object ID and check time. `AdministratorTextsTest.java:70–75` checks the API wording for the administrator role.
+
+**Disposition.** Retire just these two statements from `R19-INFO-1` when maintaining the register. The rest of that combined entry needs its own disposition. I left the shared register untouched.
+
+## 2. Info · A second administrator's report now has a direct behavior test in the patch
+
+The existing `ManagementBeanSanityTest` covers the Stone Administrator, Circle Administrators and an ordinary Member. The API text test checks the broader administrator wording. To check that wording against actual results, I added `testASecondAdministratorReadsSanityResultsAcrossCircles` using the existing `DatabaseSetup.createAdministrator` fixture.
+
+The test creates one failed-object record in each of two Circles. The second administrator receives exactly the two expected IDs in an unfiltered report. Selecting one Circle returns only that Circle’s failed-object ID. Both assertions passed on the current implementation. The test compares the actual IDs independently of result order and checks the total to catch duplicates.
+
+[REVIEW_CODEX_CONTROLS.patch](REVIEW_CODEX_CONTROLS.patch) adds 21 lines to `eds-core/src/test/java/net/haugr/eds/core/ManagementBeanSanityTest.java`. It makes no production, schema, public API or configuration changes. It applies cleanly before or after the separate [backend correctness patch](REVIEW_CODEX.patch). The patched test run used only the control patch. I verified compatibility with the earlier patch by applying the diffs in a disposable copy.
+
+## Evidence by control
+
+Java locations refer to the named classes under `eds-core` or `eds-quarkus`. Design references are under `accessories/design/`. Counts below cover the 42 explicitly selected test classes on unchanged code. Each class appears in one group.
+
+| Control and design reference | Implementation and observed behavior | Passed |
+|---|---|---:|
+| Roles and reports · `SECURITY.md:27–46` | `ProcessCircleManager`, `ProcessTrusteeManager` and `SanityManager` distinguish the Stone Administrator, administrator role and Circle trust level. The OpenAPI contract and administrator text checks passed. | 38 |
+| Settings and passphrase policy · `SECURITY.md:236–248` | `SettingManager.java:93–102,167–177,220–234` covers bounds, comparison with stored minimums and publication. Tests exercised the documented defaults, raised minimums, rejected decreases and atomic settings updates. | 141 |
+| Transport and certificate configuration · `SECURITY.md:425–444` | `application.properties:108–112`, `SecureTransport.java:81–140,203–222` and `TransportPolicy.java:89` define the server policy. The listener tests exercised TLS 1.3 negotiation, configured groups, HTTPS response policy and plain HTTP decisions. Certificate warning tests also passed. | 63 |
+| API responses, origins and proxies · `SECURITY.md:272–279,425–444` | `ApiHeaders.java:52–74,113`, `OriginFilter.java:94–126` and `TrustedProxies.java:284` cover response header defaults, configured origins and client address selection. The HTTP tests checked success and error responses plus preservation of endpoint-specific headers. | 35 |
+| Error and log handling · `SECURITY.md:425–444` | `UnexpectedError.java:46–60` supplies the client reference. `DatabaseStartup.java:241–250` formats the database URL for logging. The fixtures checked error messages, log levels and removal of user information and query parameters from the example URLs. | 20 |
+| Status and monitoring · `STATUS.md:29–84` | `StatusBean.java:206–281`, `StatusFilter.java:68–114` and `StatusCollector.java:173–212` cover status reads, key administration and request accounting. Tests included the HTTP status interface, status schedules and download completion. The earlier socket activity finding remains separate. | 77 |
+| Resource accounting · `RUNTIME.md:447–503` | `StreamLimit.java:378`, `WriteLimit.java:291` and `UnsentBudget.java:105–118` cover stream reservations, write slots and queued socket data. Tests exercised per-account and per-stone limits, expiry and release. | 70 |
+| Startup and operational health · `SECURITY.md:425–446` | `DatabaseStartup`, `EDSHealthCheck`, `DatabaseHealthCheck`, `SanityHealthCheck` and `SanitizerSchedule` distinguish startup, readiness and checking failures. Fixtures covered delayed startup, recovery of health reporting and scheduled checks. | 70 |
+| **Selected classes** | **42 classes** | **514** |
+
+## Execution and limits
+
+I used private exports, OpenJDK 25, Maven 3.9.12 in offline mode, the stone profile and isolated loopback listeners. I checked the Surefire XML as well as Maven's exit status. Test counts are executions per run. Some cases repeat between runs.
+
+| Run | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Unchanged backend, 42 selected classes plus seven automatic time-zone cases | 521 | 0 | 0 | 0 |
+| Unchanged backend, additional database and concurrency run | 93 | 0 | 0 | 1 |
+| Test-only patch, four selected classes plus seven automatic time-zone cases | 40 | 0 | 0 | 0 |
+
+The database run checked six policy-setting concurrency cases per engine, 20 settings publication and sharing cases, 14 PostgreSQL schema cases, 36 write-limit cases and 12 time-zone cases. The write-limit suite skipped one transaction-scoped lock-timeout assertion on H2 because H2 scopes that setting to a connection. The corresponding PostgreSQL assertion passed. See `AbstractWriteLimitRaceTest.java:519–522`.
+
+The test-only patch run included nine tests in `ManagementBeanSanityTest`, 13 in `StoneAdministratorRuleTest`, nine in `AdministratorTextsTest` and two in `OpenApiContractTest`. The two non-PostgreSQL runs had no PostgreSQL URL. The separate database run used a temporary PostgreSQL 18 instance.
+
+I did not inspect a live deployment, its reverse proxy, certificate files or log collection system. The earlier CodeQL work below concerned functional call paths. This control verification used the repository's existing tests and the added administrator assertion.
+
+<details>
+<summary>Reproduce the checks in a disposable export</summary>
+
+Use an isolated PostgreSQL JDBC URL in `EDS_TEST_URL`. Place `REVIEW_CODEX_CONTROLS.patch` in the parent directory. Run the first two commands on the unchanged revision, then apply the test patch for the last run.
+
+```sh
+export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=4 -Xmx1280m"
+mvn -o -Dstone -pl eds-api,eds-core,eds-quarkus -am test \
+  '-Dtest=TrustLevelTest,SettingRequestTest,SettingResponseTest,SanityRequestTest,SanityResponseTest,AdministratorTextsTest,StoneAdministratorRuleTest,ManagementBeanSanityTest,PassphrasePolicyTest,SettingDescriptionsTest,SettingValuesTest,SettingsTest,SettingCommitTest,OriginFilterTest,TrustedProxiesTest,CommonServiceLogTest,TlsThirteenSocketsTest,StatusFilterTest,StatusCollectorTest,StatusTest,StreamLimitTest,StreamSettingsTest,UnsentBudgetTest,WriteLimitTest,SanityReportTest,SanityFrequencyTest,OpenApiContractTest,DatabaseStartupTest,DatabaseHealthCheckTest,EDSHealthCheckTest,DatabaseUrlLoggingTest,PlainHttpSelectionTest,SecureTransportConfigTest,SecureTransportStartCheckTest,TransportPolicyTest,TlsCertificateCheckTest,TlsListenerTest,EdsApiHeadersTest,EdsStatusTest,SanityHealthCheckTest,SanitizerScheduleTest,StatusScheduleTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dquarkus.http.test-port=48761 -Dquarkus.http.test-ssl-port=48763 \
+  -Dquarkus.management.test-port=48769
+
+mvn -o -Dstone -pl eds-api,eds-core -am test \
+  "-Deds.test.postgresql.url=$EDS_TEST_URL" \
+  '-Dtest=SettingFloorRace*Test#testNoRoundEndsBelowTheRaisedFloor+testTheMemoryKeepsTheHigherFloor+testReversedCallbacksKeepTheLastTimeoutAndTheIndependentChange+testALateCallbackDoesNotRestoreADeletedSetting+testAReloadSupersedesAnEarlierCommitAwaitingItsCallback+testAReloadRaisesAFloorAndNeverLowersIt,SettingsSharingTest,SettingsSharingHooksTest,WriteLimitRace*Test,PostgresSchemaTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+
+git apply --check --whitespace=error-all ../REVIEW_CODEX_CONTROLS.patch
+git apply ../REVIEW_CODEX_CONTROLS.patch
+mvn -o -Dstone -pl eds-api,eds-core -am test \
+  '-Dtest=ManagementBeanSanityTest,StoneAdministratorRuleTest,AdministratorTextsTest,OpenApiContractTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+</details>
+
+---
+
+# Stone backend review · 30 December 2026 · 2e44c2742
+
+**Three low-severity findings. All three also reproduced on the preceding revision.** Two affect the accuracy of folder listings during concurrent changes. The third affects the count of active accounts. The folder cases are the priority for clients that use a listing to reconcile local state. I saw no persisted data loss in these tests.
+
+Reviewed the backend on `feature/refactor` at `2e44c2742f69add7ef5cedf49650522ada1e3cf3` against `bcf35cf47600a07bcb54869cb70cf4f9cc04a0d7`. The review covered the 13 changed production files, their callers and neighboring paths through the data and feature managers, socket, status, REST and Quarkus layers. It also checked the updated contracts in `accessories/design/`. Frontend work and the separate security audit are outside this review.
+
+The proposed correction is in [REVIEW_CODEX.patch](REVIEW_CODEX.patch). It includes regression tests and clarifications in RUNTIME.md and STATUS.md. The working checkout is unchanged. Java locations below refer to the unpatched revision, relative to `eds-core/src/main/java/net/haugr/eds/core/`.
+
+| Finding | Observed result | Relationship to the last fixes |
+|---|---|---|
+| 1. Retention changes during a feature listing | One visible entry that never stood alone | The new statement makes rows and totals agree. It still uses a declaration read earlier. |
+| 2. A folder disappears during a listing by ID | Success with zero records for a folder that was never empty | The new total handles empty pages. The query also returns a count when the folder has ceased to exist. |
+| 3. Socket activity in the status sample | One account for a background check, zero for an explicit `LEAVE` | HTTP account timing was corrected. Socket activity still depends on which actions call a manager. |
+
+## 1. Low · A feature folder can combine a previous retention rule with newer entries
+
+**Reproduced on H2 and PostgreSQL 18.** Create `.board` with a note named `Draft`, retained for one second. Wait until it is hidden. A data listing now has zero records. Begin listing the folder by name. Immediately before the page query, replace the declaration with one that keeps all notes, then commit a new note named `Later`. Both declarations use version 1.
+
+The in-flight request returned only `Later`, with `records = 1`. A fresh request returned both notes. The committed views were empty, then `Draft`, then `Draft` and `Later`. There was no instant when only `Later` should have appeared. The name still referred to the same folder throughout. The temporary name change described in `RUNTIME.md:1054` does not apply.
+
+**Cause.** `managers/FetchDataManager.java:155–166` obtains cutoffs from `managers/FeatureFolder.java:179–182` and `managers/FeatureManager.java:1199–1209`. The query at `model/FeatureDao.java:613–619` uses those earlier cutoffs against the current rows. The last name check at `managers/FetchDataManager.java:372–375` compares IDs. It accepts the same folder even when its listing rules have changed. See `FEATURES.md:64–72` and the single-moment listing rule in `RUNTIME.md:426`.
+
+**Proposed correction.** Match the exact declaration used for the cutoffs against the declaration in the page statement, including when there are no age limits. Reuse the bounded lookup loop on a mismatch. A version number alone cannot distinguish the two declarations in the test. The regression tests are `testAFeatureFolderListsWithTheDeclarationInForceAtThePage` and `testAFeatureFolderByIdStopsAfterSixChangesOfDeclaration` in `AbstractNameRaceTest`.
+
+## 2. Low · A deleted folder can be reported as successfully emptied
+
+**Reproduced on H2 and PostgreSQL 18.** A listing by ID first returned the folder’s one child. During the next request, after lookup and immediately before the page statement, another transaction deleted the entire Circle. The in-flight answer carried success code 200 and `records = 0`. Repeating it returned 404. These are service return codes. The test did not infer an HTTP status from a JSON envelope.
+
+A client can observe the contents as gone while the folder itself still appears to exist. The Circle deletion removed both together. This differs from a genuine empty folder or a page past the end, which should succeed.
+
+**Cause.** In `model/DataDao.java:76–94,567–588`, the parent and membership conditions govern which children are counted. The outer query starts with an aggregate that still yields a row when nothing matches. `managers/FetchDataManager.java:155–166,372–375` accepts this row as a valid page and skips the second name check for an ID request. An individual object disappearing during a fetch already gets the missing-object response at lines 319–326.
+
+**Proposed correction.** Require the parent and membership in the outer statement. Keep the aggregate for an existing empty folder. If the statement no longer matches, look up the request again with fresh state. This preserves the existing rules for a name that now refers to a different object, and the 404 for a vanished ID. See `AbstractNameRaceTest.testADeletedCircleCannotGiveAnEmptyFolderById`.
+
+## 3. Low · The status counter credits an idle connection and misses an explicit leave
+
+**Reproduced with the socket fixture and its manual executor.** Join one Member, drain the work and start a fresh sample. Trigger a Circle access check while the Member sends nothing. That sample reported one active account. Have the Member send `LEAVE` and wait for `LEFT`. The next sample reported zero. The same worker and account were used throughout.
+
+**Cause.** The server-initiated check in `socket/SocketHub.java:1548–1557` reaches `FeatureBean.java:138–139` and `managers/FeatureManager.java:179–180`. Authentication reaches `managers/AbstractManager.java:865–883`, which calls `StatusCollector.active` outside a counted HTTP response. The explicit leave at `socket/SocketHub.java:1220–1231` is handled locally. It never follows that path. The current count can reflect server work instead of Member actions.
+
+**Metric decision.** I interpret “active over the socket” in `STATUS.md:78` to include a deliberate leave and exclude a background check. The observed counts are reproducible. The proposed definition is a product choice to confirm during review.
+
+**Proposed correction.** Suppress activity accounting for the synchronous automatic check using a Java 25 scoped value. Record an explicit leave with the same internal account ID that HTTP uses. The ID stays in the server’s socket identity. The patch leaves the REST filter and direct manager accounting intact. See `SocketHubTest.testTheStatusCountsTheMembersLeaveAndNotTheStonesAccessCheck` and `StatusCollectorTest.testAFailedAccessCheckDoesNotHideTheNextActionOnTheSameThread`.
+
+## Follow-up on the latest seven fixes
+
+| Earlier case | Result on 2e44c2742 |
+|---|---|
+| A hidden second match becomes visible during a name fetch | The checked-in switch and retention tests pass on both databases. Finding 1 concerns the children listed under an unchanged folder ID. |
+| A page contains a row with a total of zero | The concurrent update and delete tests pass. Finding 2 concerns deletion of the parent itself. |
+| Old name with new size, R20-DATA-6 | The row, size, thumbnail and total are selected together. The concurrent size test passes. |
+| Announcements held during a check evade unsent accounting | The tests for charging, sending, discarding and closing pass. |
+| Two simultaneous final closes send two `ABSENT` frames | The regression passes. Local visibility changes are serialized by the presence lock. |
+| A peer asks for presence while it changes, R12-PRESENCE-1 | The snapshot and publication now run under the same lock in `SocketHub.sayAll`. The peer tests pass. The separate late-delivery case R18-SOCKET-3 remains listed in the design. |
+| Download and account fall into different samples | The filter and real HTTP slow-reader assertions pass. Finding 3 concerns activity outside the HTTP filter. |
+
+## Verification
+
+**Unmodified commit.** I exported the commit to private storage, built with OpenJDK 25 and Maven offline, and used H2, a private PostgreSQL 18 instance and isolated Quarkus test ports. The stone build selected `eds-api,eds-core,eds-quarkus` with `-am test`. This run took 19 minutes 38 seconds. I checked the Surefire XML because Maven was allowed to continue through failures.
+
+| Module | Reports | Passed | Failed | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| API | 49 | 628 | 0 | 0 | 1 |
+| Core including the time-zone run | 291 | 4,669 | 0 | 0 | 11 |
+| Quarkus | 93 | 533 | 0 | 0 | 4 |
+| **Total** | **433** | **5,830** | **0** | **0** | **16** |
+
+The skips were one Unicode reference check, eight H2 race cases, three Git checks in the archive and four web app tests. I verified the three Git ignore rules separately in the checkout. The slow-reader tests passed. Quarkus logged the known graceful shutdown timeout described in `FINDINGS.md` under R18-HTTP-6.
+
+**CodeQL.** I built a fresh Java database by tracing the production Maven compile of the three stone modules (335 Java source files) at `2e44c2742` with CodeQL 2.27.7. I adapted the local caller and writer queries and added a reachability query.
+
+- The caller query returned 930 rows across 32 source filenames for the selected data, socket and status operations. It identified the ordinary and feature folder paths and their common query.
+- The field query returned 497 rows, including 188 assignments and 309 method calls on fields. I used these to inspect membership of the visible set, the held frame queue, disposal, and the request and status state. Method calls include reads.
+- The third query checked 11 socket methods and overloads for a source-level call chain to `StatusCollector.active`. It showed a path from the automatic check and none from the explicit `leave`. The same query missed `JOIN` through a callback, so I verified the runtime behavior with a real manager and the manual socket executor. The new socket test also checks that rejoining counts as activity.
+
+These counts describe static query results. They do not measure executed coverage or establish that a path is impossible. The queries were for functional review.
+
+**Reproduction on both revisions.** The five original diagnostic assertions failed in the same way on both unmodified revisions. Each run covered two folder cases on both databases and one socket case. I used separate exports and brought the necessary fixture helpers to the older revision. The initial proposed change passed those five checks, but also suppressed activity for direct backend calls. The existing `StatusTest` suite caught that side effect. I discarded that change and limited the exception to the background call.
+
+**Final patch verification.** The patch passed `git apply --check --whitespace=error-all` in the clean checkout. I applied it to a new export of the reviewed commit and verified the resulting files against the proposed changes. The targeted Maven run passed **782 tests with no failures or errors and four H2 skips**. This subset includes both name-race suites, data and feature tests, the socket hub suites, direct status calls, status filters and real Quarkus HTTP and WebSocket tests. The known graceful shutdown timeout was also logged in this run. The complete 5,846-test suite was run on the original code only.
+
+In another copy I ran three additional checks on each database with the proposed production code. All six passed. Turning a feature off at the page returned 404, shortening retention excluded the old entry, and deleting the Circle while listing its root returned 404. Those extra controls were temporary. They are outside the patch and the targeted run count.
+
+## Reviewing the proposed patch
+
+Apply [REVIEW_CODEX.patch](REVIEW_CODEX.patch) in a disposable copy of `2e44c2742`. It changes seven production Java files in core, four test files and two design documents. There are no schema, public REST or socket frame changes. The internal Java identity record gains an account ID. The folder DAO now uses a missing result to request a fresh lookup. The fetch manager handles it for both kinds of folder.
+
+The main points for a second reviewer are the cost of the new joins on large folders, the choice to retry on any declaration text change, and the meaning of socket activity. Comparing the complete declaration also retries on a change unrelated to age. Six consecutive changes can lead to the existing busy response. The scoped value assumes the current synchronous call to `readableCircles`. Revisit its placement if the check moves to another executor.
+
+Set `EDS_TEST_URL` to an isolated PostgreSQL JDBC URL. From the root of the disposable checkout with both review files in the parent directory, the following runs the targeted verification.
+
+```sh
+git apply --check --whitespace=error-all ../REVIEW_CODEX.patch
+git apply ../REVIEW_CODEX.patch
+JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=4 -Xmx1280m" \
+mvn -o -Dstone -pl eds-api,eds-core,eds-quarkus -am test \
+  "-Deds.test.postgresql.url=$EDS_TEST_URL" \
+  -Dquarkus.http.test-port=48761 -Dquarkus.http.test-ssl-port=48763 \
+  -Dquarkus.management.test-port=48769 \
+  '-Dtest=NameRace*Test,ShareBeanDataTest,ShareBeanLargeDataTest,FeatureFolderTest,FeaturesTest,DataDao*Test,RowSealAttackTest,NoEarlyReturnTest,NoSuppressionsTest,SocketHub*Test,Status*Test,EdsStatusTest,EdsSocketTest,EdsSlowReaderTest,EdsStreamingTest,OpenApiContractTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+
+<details>
+<summary>CodeQL queries used for this review</summary>
+
+**Callers.ql**
+
+```ql
+import java
+from Call c, Callable m, string t, string n
+where
+  m = c.getCallee().getSourceDeclaration() and t = m.getDeclaringType().getName() and n = m.getName() and
+  c.getEnclosingCallable().fromSource() and c.getFile().getRelativePath().matches("%src/main/java/%") and
+  (
+    t = ["DataDao","FeatureDao","FetchDataManager","ContentSizes","FeatureFolder","SocketHub","Client","RequestFacts","StatusCollector","StatusFilter","DownloadDataManager","FeatureManager","UnsentBudget","SerialExecutor","StatusBean"]
+    or t = "AbstractManager" and n = ["activeNow", "checkMemberAccount","verifyPassphrase"]
+  )
+select t + "." + n as what, c.getEnclosingCallable().getDeclaringType().getName() + "." + c.getEnclosingCallable().getName() as caller,
+  c.getFile().getBaseName() as file, c.getLocation().getStartLine() as line order by what, file, line
+```
+
+**Writers.ql**
+
+```ql
+import java
+from Expr e, Callable m, Field f, string how
+where
+ m = e.getEnclosingCallable() and m.fromSource() and e.getFile().getRelativePath().matches("%src/main/java/%") and
+ f.getDeclaringType().getName() = ["Client","SocketHub","RequestFacts","StatusCollector","UnsentBudget","SerialExecutor"] and
+ (exists(MethodCall c | e = c and f = c.getQualifier().(FieldAccess).getField() and how = c.getMethod().getName())
+ or exists(AssignExpr a | e = a and f = a.getDest().(FieldAccess).getField() and how = "assign"))
+select f.getDeclaringType().getName() + "." + f.getName() as state, how, m.getDeclaringType().getName()+"."+m.getName() as place, e.getLocation().getStartLine() as line order by state, line
+```
+
+**Activity.ql**
+
+```ql
+import java
+
+predicate directlyCalls(Callable caller, Callable target) {
+  exists(Call call |
+    caller = call.getEnclosingCallable() and target = call.getCallee().getSourceDeclaration() and
+    caller.getFile().getRelativePath().matches("%src/main/java/%") and
+    target.getFile().getRelativePath().matches("%src/main/java/%") and
+    caller.fromSource() and target.fromSource()
+  )
+}
+
+from Method m, Method active, string reachability
+where m.getDeclaringType().hasName("SocketHub") and m.getName() = ["admit","authenticate","dispatch","leave","join","check","checkAll","sendHeld","signal"] and
+  active.getDeclaringType().hasName("StatusCollector") and active.hasName("active") and
+  (if directlyCalls+(m,active) then reachability = "reachable" else reachability = "no static path")
+select m.getName() as operation, m.getLocation().getStartLine() as line, reachability order by line
+```
+
+</details>
+
+---
+
+<details>
+<summary>Archived review of bcf35cf47 from 29 December 2026</summary>
+
+The reproduction diff in this historical section targets the previous revision. The proposed correction for the current review is in [REVIEW_CODEX.patch](REVIEW_CODEX.patch).
+
 # Stone backend review · 29 December 2026 · bcf35cf47
 
 **One medium and four low findings.** The most important defect is a successful fetch by name after a second matching entry becomes visible and stays visible. On both H2 and PostgreSQL 18, the response carried bytes written only after the name became ambiguous. A separate folder test returned one item and a total of zero. I also reproduced the previously recorded size inconsistency R20-DATA-6.
@@ -282,3 +534,5 @@ diff --git a/eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsStreamingTest.ja
                  .then().statusCode(200).extract().asByteArray());
          PassphraseActs.deleteCircle(member, MEMBER_CREDENTIAL, circleId);
 ```
+
+</details>

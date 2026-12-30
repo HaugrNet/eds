@@ -19,6 +19,7 @@ package net.haugr.eds.core.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -56,6 +57,17 @@ final class StatusCollectorTest {
     @AfterEach
     void forget() {
         collector.reset();
+    }
+
+    @Test
+    void testAFailedAccessCheckDoesNotHideTheNextActionOnTheSameThread() {
+        assertThrows(IllegalStateException.class, () -> StatusCollector.duringAccessCheck(() -> {
+            collector.active(7L);
+            throw new IllegalStateException("Check failed");
+        }));
+        assertEquals(0.0, collector.sampleLoad(SECOND).getValues().get("accounts"));
+        collector.active(7L);
+        assertEquals(1.0, collector.sampleLoad(2 * SECOND).getValues().get("accounts"));
     }
 
     @Test

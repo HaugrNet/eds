@@ -78,6 +78,7 @@ import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.SerializedEntityManager;
+import net.haugr.eds.core.status.StatusCollector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1124,7 +1125,7 @@ final class SocketHubTest extends DatabaseSetup {
         replace(new SocketHub(new FeatureBean(shared, settings) {
             @Override
             public FeatureManager.Identity identify(final byte[] token) {
-                return new FeatureManager.Identity(MEMBER_3_ID, MEMBER_3, null);
+                return new FeatureManager.Identity(MEMBER_3_ID, MEMBER_3, null, null);
             }
         }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
         final Peer peer = open();
@@ -3024,5 +3025,26 @@ final class SocketHubTest extends DatabaseSetup {
                 task.run();
             }
         }
+    }
+
+    @Test
+    void testTheStatusCountsTheMembersLeaveAndNotTheStonesAccessCheck() {
+        final ManualWork work = manualWork();
+        final Peer reader = joinedBy(work, MEMBER_3);
+        final StatusCollector counts = StatusCollector.getInstance();
+        counts.sampleLoad(System.nanoTime());
+        hub.accessChanged(AccessChange.of(CIRCLE_1_ID));
+        work.drain();
+        final double idle = counts.sampleLoad(System.nanoTime()).getValues().get("accounts");
+        reader.tell("{\"type\":\"LEAVE\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        work.drain();
+        reader.expect("LEFT");
+        final double active = counts.sampleLoad(System.nanoTime()).getValues().get("accounts");
+        assertEquals(List.of(0.0, 1.0), List.of(idle, active));
+
+        reader.tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        work.drain();
+        reader.expect("JOINED");
+        assertEquals(1.0, counts.sampleLoad(System.nanoTime()).getValues().get("accounts"));
     }
 }

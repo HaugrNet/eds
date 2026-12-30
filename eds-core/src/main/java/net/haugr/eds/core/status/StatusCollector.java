@@ -70,6 +70,7 @@ public final class StatusCollector {
     /** The samples of the inventory which are kept. */
     public static final int INVENTORY_SAMPLES = 720;
 
+    private static final ScopedValue<Boolean> ACCESS_CHECK = ScopedValue.newInstance();
     private static final StatusCollector INSTANCE = new StatusCollector(Utilities::newDate);
     private static final double NANOS_PER_MILLI = 1_000_000.0;
     // The names of the values of a sample, as the status gives them.
@@ -199,6 +200,18 @@ public final class StatusCollector {
     }
 
     /**
+     * A socket checks its access when the stone tells it of a change. The check authenticates the
+     * session but is no action by the Member. The scope ends even when the check fails.
+     *
+     * @param check A synchronous access check
+     * @param <T> The result type
+     * @return The result of the check
+     */
+    public static <T> T duringAccessCheck(final Supplier<T> check) {
+        return ScopedValue.where(ACCESS_CHECK, true).call(check::get);
+    }
+
+    /**
      * An account did something which is no request that is counted, as over
      * the socket. Only how many did in a step is told; which ones is forgotten
      * with the step.
@@ -206,7 +219,7 @@ public final class StatusCollector {
      * @param account The internal ID of the account
      */
     public void active(final Long account) {
-        if (account != null) {
+        if ((account != null) && !ACCESS_CHECK.isBound()) {
             synchronized (countLock) {
                 counts.accounts.add(account);
             }

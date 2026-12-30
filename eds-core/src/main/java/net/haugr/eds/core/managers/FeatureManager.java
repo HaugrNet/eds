@@ -154,8 +154,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @param memberId      ID of the Member
      * @param accountName   Account name of the Member
      * @param sessionExpire When the Session ends
+     * @param accountId     Internal ID for counting an account once across HTTP and the socket
      */
-    public record Identity(String memberId, String accountName, LocalDateTime sessionExpire) {
+    public record Identity(String memberId, String accountName, LocalDateTime sessionExpire, Long accountId) {
     }
 
     /**
@@ -166,7 +167,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public Identity identify(final byte[] token) {
         perform(request(token));
-        return new Identity(member.getExternalId(), member.getName(), member.getSessionExpire());
+        return new Identity(member.getExternalId(), member.getName(), member.getSessionExpire(), member.getId());
     }
 
     /**

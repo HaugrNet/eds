@@ -80,6 +80,7 @@ import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.peers.Peers;
+import net.haugr.eds.core.status.StatusCollector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1225,6 +1226,8 @@ public class SocketHub {
             client.checked.remove(circleId);
         }
 
+        // An explicit LEAVE is handled locally, so it has no manager call to count the Member.
+        StatusCollector.getInstance().active(client.identity().accountId());
         final SocketFrame left = reply(SocketFrameType.LEFT, frame);
         left.setCircleId(circleId);
         client.send(left);
@@ -1554,7 +1557,7 @@ public class SocketHub {
             for (final String circleId : client.circles) {
                 versions.put(circleId, versions(client, circleId));
             }
-            final Set<String> readable = features.readableCircles(token.clone());
+            final Set<String> readable = StatusCollector.duringAccessCheck(() -> features.readableCircles(token.clone()));
             for (final String circleId : client.circles) {
                 if (readable.contains(circleId)) {
                     final Checked checked = versions.get(circleId);

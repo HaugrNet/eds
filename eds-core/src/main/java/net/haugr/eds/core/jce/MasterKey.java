@@ -609,7 +609,7 @@ public final class MasterKey {
                 } else if (!material.equals(current.material(version))) {
                     LOGGER.warn("The unlock of MasterKey version {} lost to a different key, current version {}.", version, current.current());
                     throw new IllegalActionException(UNLOCK_CHANGED);
-                } else if ((starting != null) && has(current, starting.key)) {
+                } else if ((starting != null) && material.equals(starting.key) && has(current, starting.key)) {
                     // The start may still fail: the stone then keeps the key, with the settings which were checked here.
                     publish.run();
                     starting.taken = true;

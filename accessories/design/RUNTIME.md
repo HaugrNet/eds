@@ -292,7 +292,7 @@ A locked stone can open no secret and check no seal. It serves its health, versi
 2. The secret is stretched and compared with the key check value. The iterations in the table count only from 1000 to 10,000,000.
 3. The key which matches is tried **on the thread of this request only**: it loads the version of a row `NEXT` with `nextSecret`, checks the seals of the settings and the passphrase or recovery code of the Stone Administrator, or makes the first account of a new stone.
 4. The request locks the settings, reads and checks them again and prepares the values to publish (4.2, steps 8 and 9).
-5. If the stone is still locked, the request publishes those settings and installs the key in one step. The other stones are greeted after success. If the stone was unlocked meanwhile, it keeps its settings. The request can still succeed if the key it tried is loaded under that version. Otherwise the stone refuses it (405).
+5. If the stone is still locked, the request publishes those settings and installs the key in one step. The other stones are greeted after success. If the stone was unlocked meanwhile, it keeps its settings, unless a start installed the same key and has not set its own yet: then those of the request are set (4.2). The request can still succeed if the key it tried is loaded under that version. Otherwise the stone refuses it (405).
 
 The key of a first setup is installed before the commit, as the first account needs it, and taken out if the commit fails.
 

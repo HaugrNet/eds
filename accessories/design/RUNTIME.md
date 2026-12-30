@@ -423,7 +423,7 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 3. By name, the name is looked up once more after the look, by the same rules, before anything is answered: if it means another object or folder by now it starts again with that one; none is 404, more than one 406. This last look reads the features anew, so one which was switched on or off meanwhile is seen. A folder is listed the same way: its page is read, then its name is looked up again, also if the page is empty. By id a folder is listed whatever it is called.
 4. After six tries: 503, "The Data Object was changed while it was read; try again."
 
-**One statement answers a listing.** The page, the number in the whole folder, and the size and thumbnail of each on the page are of one moment. The number is also there for a page behind the end.
+**One statement answers a listing.** The page, the number in the whole folder, and the size and thumbnail of each on the page are of one moment. The number is also there for a page behind the end. The statement checks that the folder is still available and the declaration used for expiry is still current. A mismatch restarts the lookup, also by id, within the same six tries.
 
 The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 

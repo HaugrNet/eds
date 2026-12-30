@@ -71,17 +71,21 @@ public class DataDao extends CommonDao {
     static final String NOT_HIDDEN = "and x.name not like '.%'";
     private static final String CONDITION = "{condition}";
     // A page of a folder as it is at one moment: one statement, which sees one snapshot of the database, counts the folder, chooses the page by the
-    // same condition, and reads the row, the length and first part of the content and the thumbnail of each on it. The count gives a row in any case.
-    // The access of the Member is asked for the folder, as what is in it is in the same Circle.
+    // same condition, and reads the row, the length and first part of the content and the thumbnail of each on it. The count gives a row even for an empty page.
+    // Anchor the count to the folder and the Member even for an empty page. The declaration used to calculate expiry must still
+    // be the one in force at this statement. Its version alone need not change when the declaration is replaced.
     private static final String IN_FOLDER = """
             where x.parentId = :parentId and x.id <> x.parentId
-              and exists (select t.id from TrusteeEntity t, MetadataEntity o where o.id = :parentId and t.circle.id = o.circle.id and t.member = :member)
               {condition}""";
     private static final String FOLDER_PAGE = """
             select a.total, m, n, c.id, (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes
             from (select count(x.id) as total from MetadataEntity x
             """ + IN_FOLDER + """
             ) a
+            join MetadataEntity o on o.id = :parentId
+            join TrusteeEntity t on t.circle.id = o.circle.id and t.member = :member
+            left join CircleFeatureEntity cf on cf.folderId = o.id
+            left join cf.feature rule
             left join (select x.id as id from MetadataEntity x
             """ + IN_FOLDER + """
 
@@ -90,6 +94,7 @@ public class DataDao extends CommonDao {
             left join MetadataEntity n on n.parentId = m.id and n.type.name = 'thumbnail'
             left join DataEntity c on c.metadata.id = m.id
             left join c.parts h on h.start = 0
+            where (cf.id is null or cf.state <> 'OFF') and coalesce(rule.declaration, '') = :declaration
             order by m.id desc""";
     private static final String SELECT_FREE = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED";
     private static final String SELECT_FREE_NOT_FAILED = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? AND sanity_status <> ? FOR UPDATE SKIP LOCKED";
@@ -534,7 +539,7 @@ public class DataDao extends CommonDao {
     }
 
     /**
-     * A page of a folder. The folder of a feature which is switched off in
+     * A page of an ordinary folder. The folder of a feature which is switched off in
      * the Circle is as if it weren't there.
      *
      * @param member        The requesting Member
@@ -542,16 +547,16 @@ public class DataDao extends CommonDao {
      * @param includeHidden True to list names starting with a dot too
      * @param pageNumber    Page number, from 1
      * @param pageSize      Page size
-     * @return The page; empty, with a total of 0, if the Member is no Trustee of its Circle (any more)
+     * @return The page, or null if the folder is gone, unavailable or belongs to a feature
      */
     public FolderPage findFolderPage(final MemberEntity member, final Long folderId, final boolean includeHidden, final int pageNumber, final int pageSize) {
-        return findFolderPage(member, folderId, includeHidden ? NOT_SWITCHED_OFF : NOT_HIDDEN, Map.of(), pageNumber, pageSize);
+        return findFolderPage(member, folderId, includeHidden ? NOT_SWITCHED_OFF : NOT_HIDDEN, Map.of("declaration", ""), pageNumber, pageSize);
     }
 
     /**
      * Reads a page of a folder, the number in the whole folder, and of each on the page the size of its content and its thumbnail, in
-     * one statement, so all of it was committed together, whatever is changed meanwhile. It always gives a row, so the number is
-     * also there if nothing is on the page.
+     * one statement, so all of it was committed together, whatever is changed meanwhile. A current folder always gives a row,
+     * including the number when nothing is on the page.
      *
      * <p>The offset of a page is worked out in long: in int, a large page number wrapped to a wrong or a negative offset. A folder
      * has nothing at an offset which an int can't hold, so the highest one is asked for then.</p>
@@ -559,10 +564,10 @@ public class DataDao extends CommonDao {
      * @param member     The requesting Member
      * @param folderId   The folder
      * @param condition  What is listed of the folder: JPQL about the object {@code x}, which begins with "and"
-     * @param parameters The parameters of the condition, by their names
+     * @param parameters The parameters including the declaration used for expiry, or an empty string for an ordinary folder
      * @param pageNumber Page number, from 1
      * @param pageSize   Page size
-     * @return The page
+     * @return The page, or null to repeat the lookup if the folder, membership or declaration no longer matches
      */
     protected final FolderPage findFolderPage(final MemberEntity member, final Long folderId, final String condition, final Map<String, Object> parameters,
                                               final int pageNumber, final int pageSize) {
@@ -585,7 +590,7 @@ public class DataDao extends CommonDao {
             verifyMembership(member.getId(), listed.getFirst().metadata().getCircle().getId());
         }
 
-        return new FolderPage(listed, ((Number) rows.getFirst()[0]).longValue());
+        return rows.isEmpty() ? null : new FolderPage(listed, ((Number) rows.getFirst()[0]).longValue());
     }
 
     /** The length and the first bytes of content; content without a part, which only a damaged database has, has a length of 0 and no first bytes. */

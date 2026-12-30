@@ -2922,4 +2922,77 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertTrue(listed.isOk(), listed.getReturnMessage());
         assertEquals(List.of((long) size, records), List.of((long) listed.getMetadata().size(), listed.getRecords()));
     }
+
+    @Test
+    void testADeletedCircleCannotGiveAnEmptyFolderById() {
+        final String circle = createCircle("Folder removed with its Circle");
+        final String folder = addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME);
+        final String child = addWith(circle, folder, generateData(10));
+        assertListed(fetchOvertaken(folder, Way.CONTENT), child);
+        final FetchDataResponse answer = fetchOvertaken(folder, Way.CONTENT, atThePage(() -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.DELETE);
+            request.setCircleId(circle);
+            final ProcessCircleResponse deleted = inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(request));
+            assertTrue(deleted.isOk(), deleted.getReturnMessage());
+        }));
+        assertNotFound(fetchOvertaken(folder, Way.CONTENT));
+        assertNotFound(answer);
+    }
+
+    private FetchDataResponse listBoardByName(final EntityManager em, final String circle) {
+        final FetchDataRequest request = named(circle);
+        request.setDataName(".board");
+        request.setIncludeHidden(true);
+        return prepareShareBean(em, settings).fetchData(request);
+    }
+
+    @Test
+    void testAFeatureFolderListsWithTheDeclarationInForceAtThePage() {
+        final String circle = createCircle("Board retention at the page");
+        final String briefly = DECLARATION.replace("\"note\": {", "\"note\": {\"keep\": \"age:1\", ");
+        addEntryNamedAsTheFile(circle, briefly, FeatureState.ON);
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1300));
+        final FetchDataResponse before = overtaken(em -> listBoardByName(em, circle));
+        assertTrue(before.isOk(), before.getReturnMessage());
+        assertEquals(0L, before.getRecords());
+        final FetchDataResponse page = overtaken(em -> listBoardByName(em, circle), atThePage(() -> {
+            declare(DECLARATION);
+            final EntryRequest note = new EntryRequest();
+            note.setKind("note");
+            note.setName("Later");
+            note.setContent("Yg==");
+            final byte[] owner = token(MEMBER_1);
+            final EntryResponse made = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(owner, circle, "board", note));
+            assertTrue(made.isOk(), made.getReturnMessage());
+        }));
+        assertTrue(page.isOk(), page.getReturnMessage());
+        final FetchDataResponse after = overtaken(em -> listBoardByName(em, circle));
+        assertEquals(2L, after.getRecords());
+        // Before the declaration changed there was no Later. Once it existed Draft was visible too.
+        assertEquals(namesOf(after), namesOf(page));
+        assertEquals(after.getRecords(), page.getRecords());
+    }
+
+    /** Both declarations keep everything and have version 1. The text changes before each page, also the sixth. */
+    @Test
+    void testAFeatureFolderByIdStopsAfterSixChangesOfDeclaration() {
+        final String circle = createCircle("Board changing at every page");
+        addEntryNamedAsTheFile(circle, DECLARATION, FeatureState.ON);
+        final FetchDataResponse first = overtaken(em -> listBoardByName(em, circle));
+        final String folder = first.getMetadata().getFirst().getFolderId();
+        final String other = DECLARATION.replace("100", "99");
+        assertNotEquals(DECLARATION, other);
+        final List<Moment> changes = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            changes.add(atThePage(() -> declare(other)));
+            changes.add(atThePage(() -> declare(DECLARATION)));
+        }
+
+        final FetchDataResponse answer = fetchOvertaken(folder, Way.CONTENT, changes.toArray(Moment[]::new));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        assertTrue(answer.getMetadata().isEmpty());
+        assertEquals(1L, fetchOvertaken(folder, Way.CONTENT).getRecords());
+    }
 }

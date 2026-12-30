@@ -603,20 +603,25 @@ public final class FeatureDao extends DataDao {
      * A page of a feature's folder, without the entries which are past their age (and, unless asked for, the hidden names).
      *
      * @param member        The requesting Member
-     * @param folderId      The folder of the feature
+     * @param feature       The feature used to calculate the cutoffs, including when there are none
      * @param includeHidden True to list names starting with a dot too
      * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired
      * @param pageNumber    Page number, from 1
      * @param pageSize      Page size
-     * @return The page
+     * @return The page, or null if a fresh lookup is needed
      */
-    public FolderPage findFolderPageWithoutExpired(final MemberEntity member, final Long folderId, final boolean includeHidden,
-                                                   final Map<String, LocalDateTime> cutoffs, final int pageNumber, final int pageSize) {
-        final StringBuilder condition = new StringBuilder(includeHidden ? "" : (NOT_HIDDEN + ' '))
-                .append("and not exists (select e.id from EntryEntity e where e.metadata = x and (");
-        terms(condition, cutoffs);
+    public FolderPage findFeatureFolderPage(final MemberEntity member, final CircleFeatureEntity feature, final boolean includeHidden,
+                                            final Map<String, LocalDateTime> cutoffs, final int pageNumber, final int pageSize) {
+        final StringBuilder condition = new StringBuilder(includeHidden ? "" : NOT_HIDDEN);
+        if (!cutoffs.isEmpty()) {
+            condition.append(" and not exists (select e.id from EntryEntity e where e.metadata = x and (");
+            terms(condition, cutoffs);
+            condition.append("))");
+        }
+        final Map<String, Object> values = parameters(cutoffs);
+        values.put("declaration", feature.getFeature().getDeclaration());
 
-        return findFolderPage(member, folderId, condition.append("))").toString(), parameters(cutoffs), pageNumber, pageSize);
+        return findFolderPage(member, feature.getFolderId(), condition.toString(), values, pageNumber, pageSize);
     }
 
     // The entries which are past their age: of a kind, and added before the time of the kind.

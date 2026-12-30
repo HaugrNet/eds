@@ -16,11 +16,9 @@
  */
 package net.haugr.eds.core.managers;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -44,6 +42,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CaseFolding;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -141,8 +140,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return readWhatIsMeant(request, lookUp(request, false));
     }
 
-    /** The page of the folder which was asked for, or null if what was found is no folder. */
-    private FetchDataResponse listIfFolder(final FetchDataRequest request, final MetadataEntity root) {
+    private boolean isFolder(final MetadataEntity root) {
         // It is not possible to directly compare a sub-object against a defined
         // value if the methods are all final - this is because it prevents the
         // Hibernate proxy, using ByteBuddy, to override the method. Hence, the
@@ -150,23 +148,21 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         // will help override the proxying.
         //   See: https://github.com/HaugrNet/eds/issues/45
         final DataTypeEntity folder = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        FetchDataResponse response = null;
 
-        if (Objects.equals(folder, root.getType())) {
-            final int pageNumber = request.getPageNumber();
-            final int pageSize = request.getPageSize();
-            // Names starting with a dot are hidden, unless asked for, like
-            // the folders of the features (FEATURES.md).
-            final boolean hidden = request.includesHidden();
-            final Map<String, LocalDateTime> expiry = FeatureFolder.expiryOfFolder(dao, root);
-            // The folder of a feature leaves out the entries past their age.
-            final DataDao.FolderPage page = expiry.isEmpty()
-                    ? dao.findFolderPage(member, root.getId(), hidden, pageNumber, pageSize)
-                    : new FeatureDao(dao.entityManager()).findFolderPageWithoutExpired(member, root.getId(), hidden, expiry, pageNumber, pageSize);
-            response = prepareResponse(root.getExternalId(), page);
-        }
+        return Objects.equals(folder, root.getType());
+    }
 
-        return response;
+    /** The page of the folder, or null if the folder or the rules for listing it have changed. */
+    private FetchDataResponse listFolder(final FetchDataRequest request, final MetadataEntity root) {
+        final int pageNumber = request.getPageNumber();
+        final int pageSize = request.getPageSize();
+        final boolean hidden = request.includesHidden();
+        final CircleFeatureEntity feature = FeatureFolder.featureOfFolder(dao, root);
+        final DataDao.FolderPage page = (feature == null)
+                ? dao.findFolderPage(member, root.getId(), hidden, pageNumber, pageSize)
+                : new FeatureDao(dao.entityManager()).findFeatureFolderPage(member, feature, hidden, FeatureManager.expiry(feature), pageNumber, pageSize);
+
+        return (page == null) ? null : prepareResponse(root.getExternalId(), page);
     }
 
     /**
@@ -302,7 +298,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return response;
     }
 
-    /** What was read of a folder, its page, or of a Data Object: the other one is null. */
+    /** A folder page or a whole object. Both are null when a folder needs a fresh lookup. */
     private record Look(MetadataEntity read, FetchDataResponse page, DataDao.WholeObject whole) {
     }
 
@@ -311,9 +307,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     }
 
     private Look lookAt(final FetchDataRequest request, final MetadataEntity metadata, final long maxStored) {
-        final FetchDataResponse page = listIfFolder(request, metadata);
-
-        return new Look(metadata, page, (page == null) ? findWholeObject(metadata, maxStored) : null);
+        return isFolder(metadata)
+                ? new Look(metadata, listFolder(request, metadata), null)
+                : new Look(metadata, null, findWholeObject(metadata, maxStored));
     }
 
     private DataDao.WholeObject findWholeObject(final MetadataEntity metadata, final long maxStored) {
@@ -370,16 +366,16 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * @throws EDSException If nothing has the name any more, or more than one
      */
     private boolean isStillMeant(final FetchDataRequest request, final Look look) {
-        final boolean current = (look.whole() == null) || look.whole().current();
+        final boolean current = (look.whole() == null) ? (look.page() != null) : look.whole().current();
 
         return current && (!isByName(request) || isSame(look.read(), lookUp(request, true)));
     }
 
     /**
-     * Looks up again what the request asks for. By ID that is the same Data Object, whatever it is called now. By name it is what
-     * has the name now, by the same rules as at first: it can be another one, or none. All that was read before is forgotten then,
-     * as anything of it (an object of a page, the folder of an object) may be read again for what has the name now, and must not
-     * be given from memory, as it was.
+     * Looks up again what the request asks for. By ID that is the same Data Object or folder, whatever it is called now. By name it
+     * is what has the name now, by the same rules as at first: it can be another one, or none. For a name and for a folder, all that
+     * was read before is forgotten, as anything of it (an object of a page, the folder of an object, the feature of a folder) may be
+     * read again, and must not be given from memory, as it was.
      *
      * @param request The request
      * @param read    What was read, and is not to be answered
@@ -388,7 +384,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      */
     private MetadataEntity lookUpAgain(final FetchDataRequest request, final MetadataEntity read) {
         MetadataEntity found = read;
-        if (isByName(request)) {
+        // A folder may have gone or its feature may have changed, even on a request by ID.
+        if (isByName(request) || isFolder(read)) {
             dao.startAnew();
             // The rows of the access too: one is read anew if the content has a new Circle Secret by now, which one that is forgotten can't be.
             trustees = dao.findTrusteesByMember(member, TrustLevel.getLevels(Permission.FETCH_DATA.getTrustLevel()));

@@ -305,7 +305,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         use(new SocketHub(new FeatureBean(shared, settings) {
             @Override
             public FeatureManager.Identity identify(final byte[] token) {
-                return new FeatureManager.Identity(null, MEMBER_3, null);
+                return new FeatureManager.Identity(null, MEMBER_3, null, null);
             }
         }, 200, clock, AUTH_MILLIS));
         final Peer peer = new Peer();

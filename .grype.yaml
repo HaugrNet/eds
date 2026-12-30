@@ -21,39 +21,27 @@ ignore:
       name: opentelemetry-api
       version: 1.62.0
 
-  # The five OpenSSL 3.5.9-r1 findings of the Alpine base image (libcrypto3,
-  # libssl3, openssl), for which Alpine has no fixed version. They need an
-  # application which calls OpenSSL: a QUIC server (CVE-2026-124709,
-  # CVE-2026-107494), a DANE-enabled TLS client (CVE-2026-84786), the
-  # verification of CMS or PKCS#7 messages with CRL checking (CVE-2026-121482)
-  # or a direct call of PEM_X509_INFO_read_bio_ex (CVE-2026-107493). EDS runs
-  # on the JRE, which does its TLS, certificates and cryptography in Java and
-  # has no libssl or libcrypto; the app has no OpenSSL provider (the native
-  # library of netty-tcnative is not in the JAR, and nothing selects OpenSSL).
-  # The image starts only `java -jar`; its healthcheck is `wget` over plain
-  # HTTP, which doesn't use ssl_client. What links the library are the package
-  # tools (apk), coreutils, ca-certificates and ssl_client, none of which runs
-  # in the service. Checked by inspecting the image (apk dependencies, the JRE
-  # libraries, the JAR), not by tracing a running stone. The entries name the
-  # version, so they stop applying when the base image moves to another
-  # OpenSSL: look again then, and remove them once Alpine has a fix.
-  - vulnerability: CVE-2026-124709
+  # Two findings of the Alpine base image for which Alpine has no fixed
+  # package (2026-12-30). Both are looked at again before RC1. The entries
+  # name the version, so they stop applying when the base image moves on.
+  #
+  # OpenSSL (libcrypto3, libssl3, openssl): the check of a certificate chain
+  # can take long, in an application whose own callback accepts every error of
+  # the check. EDS runs on the JRE, which does its TLS, certificates and
+  # cryptography in Java; the app has no OpenSSL provider (the native library
+  # of netty-tcnative is not in the JAR, and nothing selects OpenSSL). The
+  # image starts only `java -jar`; its healthcheck is `wget` over plain HTTP,
+  # which doesn't use ssl_client. Checked by inspecting the image, not by
+  # tracing a running stone. Fixed in OpenSSL 3.5.11.
+  - vulnerability: CVE-2026-120664
     package:
       type: apk
-      version: 3.5.9-r1
-  - vulnerability: CVE-2026-107494
+      version: 3.5.10-r0
+
+  # BusyBox (busybox, busybox-binsh, ssl_client): a header of a request to its
+  # web server httpd reaches CGI scripts. That server is not in the image: the
+  # busybox of Alpine is built without it, and busybox-extras isn't installed.
+  - vulnerability: CVE-2026-157324
     package:
       type: apk
-      version: 3.5.9-r1
-  - vulnerability: CVE-2026-84786
-    package:
-      type: apk
-      version: 3.5.9-r1
-  - vulnerability: CVE-2026-121482
-    package:
-      type: apk
-      version: 3.5.9-r1
-  - vulnerability: CVE-2026-107493
-    package:
-      type: apk
-      version: 3.5.9-r1
+      version: 1.37.0-r35

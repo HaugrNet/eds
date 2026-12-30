@@ -17,7 +17,6 @@
 package net.haugr.eds.core.managers;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.Objects;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -71,9 +70,7 @@ public final class FeatureFolder {
      * @return True for the folder of a feature
      */
     public static boolean isFeatureFolder(final DataDao dao, final MetadataEntity metadata) {
-        return (metadata != null)
-                && isNamedAsFeatureFolder(metadata)
-                && (features(dao).findCircleFeatureByFolder(metadata.getId()) != null);
+        return (metadata != null) && (featureOfFolder(dao, metadata) != null);
     }
 
     /**
@@ -167,19 +164,9 @@ public final class FeatureFolder {
         return Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName()) && (metadata.getName() != null) && metadata.getName().startsWith(".");
     }
 
-    /**
-     * What a listing of a folder leaves out: for the folder of a feature, for
-     * each kind kept up to an age, the time before which its entries are
-     * expired; empty for any other folder.
-     *
-     * @param dao    DAO, to look the feature up
-     * @param folder The folder
-     * @return The cutoffs of the kinds, empty if none apply
-     */
-    public static Map<String, LocalDateTime> expiryOfFolder(final DataDao dao, final MetadataEntity folder) {
-        final CircleFeatureEntity feature = isFeatureFolder(dao, folder) ? features(dao).findCircleFeatureByFolder(folder.getId()) : null;
-
-        return (feature != null) ? FeatureManager.expiry(feature) : Map.of();
+    /** The feature whose declaration determines what the folder lists, or null for an ordinary folder. */
+    static CircleFeatureEntity featureOfFolder(final DataDao dao, final MetadataEntity folder) {
+        return isNamedAsFeatureFolder(folder) ? features(dao).findCircleFeatureByFolder(folder.getId()) : null;
     }
 
     /**

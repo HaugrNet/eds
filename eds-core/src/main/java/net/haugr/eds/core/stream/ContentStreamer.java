@@ -190,10 +190,12 @@ public final class ContentStreamer {
     public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
                               final int writeTimeoutSeconds, final RateFloor floor, final StreamLimit.Place place) throws IOException {
         final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds), floor, place);
+        StoredRow row = null;
 
         try {
             snapshot(connection);
-            final ContentDownload.Reading reading = changed(connection, download) ? null : download.reading(storedKey(connection, download.dataId()));
+            row = storedRow(connection, download.dataId());
+            final ContentDownload.Reading reading = ((row == null) || changed(connection, download)) ? null : download.reading(row.keyId());
             if (reading == null) {
                 throw new ContentException("The content changed while the download started.", null, null, true);
             }
@@ -214,9 +216,9 @@ public final class ContentStreamer {
             if (causedByTheDatabase(e)) {
                 throw unreadable(e);
             }
-            throw failedCheck(connection, download, e, out.written());
+            throw failedCheck(connection, download, row, e, out.written());
         } catch (CryptoException e) {
-            throw failedCheck(connection, download, e, out.written());
+            throw failedCheck(connection, download, row, e, out.written());
         } catch (SQLException | EDSException e) {
             // The database failed, or e.g. the content was deleted meanwhile;
             // a CryptoException, which is an EDSException too, is caught above.
@@ -226,23 +228,19 @@ public final class ContentStreamer {
 
     /**
      * A chunk failed its tag, or the stored bytes are not what the header
-     * tells. That is damage, unless the content was replaced while it was
-     * streamed, which the snapshot rules out on PostgreSQL only. If that
-     * can't be told, as the database fails now, it isn't called damage (so
-     * the damage is marked at the next download which finds it). The damage
-     * is told with the checksum the row has, which on PostgreSQL is read in
-     * the snapshot of the stream.
+     * tells. That is damage, unless the content was replaced, or encrypted
+     * anew by a rotation, while it was streamed, which the snapshot rules out
+     * on PostgreSQL only. If that can't be told, as the database fails now, it
+     * isn't called damage (so the damage is marked at the next download which
+     * finds it). The damage is told with the checksum which the row had when
+     * the stream began.
      */
-    private static ContentException failedCheck(final Connection connection, final ContentDownload download, final Exception cause,
-                                                final long written) {
+    private static ContentException failedCheck(final Connection connection, final ContentDownload download, final StoredRow row,
+                                                final Exception cause, final long written) {
         boolean changed;
-        String checksum = null;
         try {
-            changed = changed(connection, download);
-            if (!changed) {
-                checksum = storedChecksum(connection, download.dataId());
-                changed = (checksum == null);
-            }
+            // A rotation keeps the header and the length.
+            changed = changed(connection, download) || (row == null) || !row.equals(storedRow(connection, download.dataId()));
         } catch (SQLException | EDSException e) {
             cause.addSuppressed(e);
             changed = true;
@@ -250,7 +248,7 @@ public final class ContentStreamer {
         if (changed) {
             return new ContentException("The content changed while it was streamed: " + cause.getMessage(), cause, null, written == 0);
         }
-        return new ContentException("The stored content failed its check: " + cause.getMessage(), cause, checksum);
+        return new ContentException("The stored content failed its check: " + cause.getMessage(), cause, row.checksum());
     }
 
     /** Whether the stored content is no longer the one the download was prepared for. */
@@ -307,24 +305,23 @@ public final class ContentStreamer {
                 : DataStreams.decrypt(reading.secret(), reading.context(), download.header(), download.storedLength(), plan, stored);
     }
 
-    /** The Circle Secret the content is on now, by its key row; -1 if the content is gone. */
-    private static long storedKey(final Connection connection, final long dataId) throws SQLException {
-        try (java.sql.PreparedStatement statement = connection.prepareStatement("SELECT key_id FROM eds_data WHERE id = ?")) {
-            statement.setLong(1, dataId);
-            try (java.sql.ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getLong(1) : -1;
-            }
-        }
+    /** What the row of the content says of it: the key row of its Circle Secret, and its checksum. A rotation changes both. */
+    private record StoredRow(long keyId, String checksum) {
     }
 
-    /** The checksum of the content now, by its row; null if the content is gone. */
-    private static String storedChecksum(final Connection connection, final long dataId) throws SQLException {
-        try (java.sql.PreparedStatement statement = connection.prepareStatement("SELECT checksum FROM eds_data WHERE id = ?")) {
+    /** The row of the content now; null if the content is gone. */
+    private static StoredRow storedRow(final Connection connection, final long dataId) throws SQLException {
+        StoredRow row = null;
+        try (java.sql.PreparedStatement statement = connection.prepareStatement("SELECT key_id, checksum FROM eds_data WHERE id = ?")) {
             statement.setLong(1, dataId);
             try (java.sql.ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getString(1) : null;
+                if (result.next()) {
+                    row = new StoredRow(result.getLong(1), result.getString(2));
+                }
             }
         }
+
+        return row;
     }
 
     /**

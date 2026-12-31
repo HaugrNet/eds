@@ -357,8 +357,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/stream/ContentStreamer.java#failed
 1	eds-core/src/main/java/net/haugr/eds/core/stream/ContentStreamer.java#failedCheck
 1	eds-core/src/main/java/net/haugr/eds/core/stream/ContentStreamer.java#plain
-1	eds-core/src/main/java/net/haugr/eds/core/stream/ContentStreamer.java#storedChecksum
-1	eds-core/src/main/java/net/haugr/eds/core/stream/ContentStreamer.java#storedKey
 1	eds-core/src/main/java/net/haugr/eds/core/stream/PacedInput.java#failed
 2	eds-core/src/main/java/net/haugr/eds/core/stream/PoolSize.java#size
 1	eds-core/src/main/java/net/haugr/eds/core/stream/RateFloor.java#nanosLeft

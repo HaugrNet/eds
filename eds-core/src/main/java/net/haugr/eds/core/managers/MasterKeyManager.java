@@ -111,6 +111,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private Consumer<Runnable> unlessCommitted;
     /** The settings as the rows hold them, checked, while a request unlocks a locked stone ({@link #onStoredSettings}); null otherwise. */
     private Settings storedSettings;
+    // The memory update waits until this trial wins the unlock.
+    private Runnable publishSettings;
+    // Identity matters. A request can install the same key again after a lock.
+    private MasterKey.Startup startup;
 
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
         this(settings, new CommonDao(entityManager));
@@ -127,10 +131,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         this.unlessCommitted = registrar;
     }
 
-    /** Takes the key of a first setup out again unless its transaction commits: called after the key is installed. */
-    private void registerUndo(final String kcv) {
+    /** Takes the key of a first setup out again unless its transaction commits. */
+    private void registerUndo(final MasterKey.Material material) {
         if (unlessCommitted != null) {
-            unlessCommitted.accept(() -> masterKey.lockIfInstalled(kcv));
+            unlessCommitted.accept(() -> masterKey.lockIfOwned(material));
         }
     }
 
@@ -150,17 +154,18 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * no source: whoever reads it must not learn where the MasterKey is.</p>
      *
      * <p>Without a source, or if the source can't be read or doesn't match
-     * the stored key check value, EDS stays locked. It can then be unlocked
-     * with the MasterKey request. There is no fallback secret.</p>
+     * the stored key check value, this start installs nothing. A request
+     * which already unlocked the stone keeps its key.</p>
      *
      * @return True if EDS was unlocked
      */
     public boolean loadAtStartup() {
+        startup = null;
         final String url = findMasterKeyUrl();
         boolean unlocked = false;
 
         if (url.isEmpty()) {
-            LOGGER.warn("No MasterKey source is configured ({} or {}), EDS is locked until it is unlocked with the MasterKey request.",
+            LOGGER.warn("No MasterKey source is configured ({} or {}). Use the MasterKey request if the stone is locked.",
                     MASTERKEY_URL_ENV, MASTERKEY_URL_PROPERTY);
         } else {
             byte[] secret = null;
@@ -174,8 +179,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
                 if ((stored == null) && !isEmptyDatabase()) {
                     LOGGER.error("The database holds accounts or Circles but no MasterKey (a restore without the table eds_masterkey, or the wrong "
-                            + "database?): EDS stays locked, it sets a first MasterKey up on an empty database only.");
-                    masterKey.lock();
+                            + "database?): the start does not unlock EDS, it sets a first MasterKey up on an empty database only.");
                 } else if (stored == null) {
                     final String kcv = setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
@@ -186,9 +190,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                     unlocked = loadStored(secret, next, stored);
                 }
             } catch (EDSException e) {
-                LOGGER.error("The MasterKey could not be loaded, EDS is locked: {}", e.getMessage(), e);
-                masterKey.lock();
+                LOGGER.error("The configured MasterKey could not be loaded: {}", e.getMessage(), e);
             } finally {
+                // A database exception can leave this method before its caller learns that a key was installed.
+                if (!unlocked) {
+                    undoStartup();
+                }
                 // Only the derived keys are kept (and a copy of the next source, until it is used).
                 wipe(secret);
                 wipe(next);
@@ -196,6 +203,41 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
 
         return unlocked;
+    }
+
+    private void installAtStart(final MasterKey.Material material, final int version) {
+        startup = masterKey.installAtStart(material, version);
+        if (!startup.installedHere()) {
+            material.wipe();
+        }
+    }
+
+    /** Remove this start's installation on failure. A later unlock keeps its own key and settings. */
+    public void undoStartup() {
+        if (startup != null) {
+            startup.undo();
+        }
+    }
+
+    /** Return the memory update for this start, or null if the settings failed their check. */
+    public Runnable settingsAtStart(final boolean resealed) {
+        final MasterKey.Startup installation = startup;
+        // Without a key of its own, a request already published its checked settings.
+        Runnable checked = () -> { };
+        if (startup.installedHere() || resealed) {
+            checked = new SettingManager(settings, dao).adoptStored();
+        }
+        final Runnable memory = checked;
+        Runnable publication = null;
+        if (memory != null) {
+            publication = () -> installation.publish(() -> {
+                memory.run();
+                // A request whose settings failed before this start may have said that the stone is not ready.
+                settings.set(StandardSetting.IS_READY, "true");
+            });
+        }
+
+        return publication;
     }
 
     /** A database without accounts and Circles, the only one a first MasterKey is set up on at the start. */
@@ -220,7 +262,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (newest.getState() == MasterKeyState.RETIRED) {
             // Only a version older than the current one is ever retired: the newest is the current one, or the one which replaces it.
             LOGGER.error("The newest MasterKey of the database, version {}, is marked as retired, which no replacement does: the table eds_masterkey was "
-                    + "changed. EDS is locked.", newest.getVersion());
+                    + "changed. The start does not unlock EDS.", newest.getVersion());
             return false;
         }
         MasterKey.Material material = derive(secret, stored);
@@ -236,11 +278,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
         if (!matches(material, stored)) {
             material.wipe();
-            LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value, EDS is locked.");
+            LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value.");
             return false;
         }
 
-        masterKey.install(material, stored.getVersion());
+        installAtStart(material, stored.getVersion());
         LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
         // The next source belongs beside the key of this start, not one which a request gives the stone meanwhile.
         if (nextIsCurrent) {
@@ -774,7 +816,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * @return True if the settings are what the stone sealed, and are set in its memory
      */
     public boolean adoptSettings() {
-        return new SettingManager(settings, dao).adoptStored();
+        final Runnable update = new SettingManager(settings, dao).adoptStored();
+        if (update != null) {
+            update.run();
+        }
+        return update != null;
     }
 
     /**
@@ -808,12 +854,13 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return answer;
     }
 
-    /** Sets the memory of the stone from the rows, as the last step of an unlock; a failure leaves the stone locked and not ready. */
+    /** Check the final snapshot under the settings lock. Only the trial which installs its key may publish it. */
     private void adoptSettingsOrFail() {
         // The copy has done its work: whatever the request does after this step reads the memory of the stone.
         storedSettings = null;
-        if (!adoptSettings()) {
-            settings.set(StandardSetting.IS_READY, "false");
+        publishSettings = new SettingManager(settings, dao).adoptStored();
+        if (publishSettings == null) {
+            masterKey.whileLocked(() -> settings.set(StandardSetting.IS_READY, "false"));
             throw new RecordIntegrityException();
         }
     }
@@ -842,7 +889,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             if (entity != null) {
                 dao.delete(entity);
                 SettingsSeal.renew(dao);
-                settings.remove(STORED_SOURCE);
+                // The checked snapshot excludes this setting. A losing trial must not edit the live settings.
                 LOGGER.warn("The setting {} held a source of the MasterKey; it is removed, as the database keeps no source. Give the source to the stone "
                         + "as {} instead.", STORED_SOURCE, MASTERKEY_URL_ENV);
             }
@@ -880,12 +927,19 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      */
     private MasterKeyResponse performWith(final MasterKeyRequest request) {
         verify(request);
+        // Asked once: a stone which was locked here is unlocked by the request, or finds at its end that another one did it.
+        final boolean unlocked = masterKey.isUnlocked();
+        if (unlocked) {
+            // A locked stone is unlocked whether it is ready or not. An unlocked one may write for the account (a recovery),
+            // so its settings must be checked, as for every other request.
+            throwIfSystemIsNotReady();
+        }
         attemptingAs(nameOf(request.getAccountName()));
 
         checkPermitted(request);
 
         final MasterKeyResponse response;
-        if (masterKey.isUnlocked()) {
+        if (unlocked) {
             // The passphrase first: nothing is read from a URL for whoever
             // doesn't know it.
             final byte[] recoveryCode = authenticateAdministrator(request);
@@ -1026,10 +1080,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * tried on this thread only ({@link MasterKey#unlockIf}), and installed for the stone once the Stone Administrator
      * is authenticated with it, or the first account of a new stone is made; nothing is installed before. So no other
      * request is served while the passphrase is checked, and a request which fails leaves the stone locked, also when
-     * it failed late, and does not lock a stone which another request unlocked meanwhile. The memory of the settings is
-     * set from the rows as the last step before the key is installed ({@link #adoptSettings}); if the request fails
-     * after that (the removal of a stored source, the commit), the memory holds the settings as they are sealed, which
-     * is no loss, and the stone is locked as before.</p>
+     * it failed late, and does not lock a stone which another request unlocked meanwhile. Only the winning
+     * request publishes the settings it checked. A matching unlock can finish without publishing them again.</p>
      *
      * <p>The name is checked with the key too, after the stretch of the secret: before it, the stone can't do the work
      * of a passphrase for a name which isn't the Stone Administrator's, so the answer or its time would tell the
@@ -1057,9 +1109,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 adoptSettingsOrFail();
 
                 return code;
-            });
+            }, () -> publishSettings.run());
             // Installed by now, before the transaction has committed the key check value: if it does not, the key goes.
-            registerUndo(material.kcv());
+            registerUndo(material);
         } else {
             recoveryCode = unlockStored(request, rawSecret, stored);
         }
@@ -1085,7 +1137,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MasterKey.Material material = derive(rawSecret, stored);
         if (matches(material, stored)) {
             final byte[] recoveryCode = masterKey.unlockIf(material, stored.getVersion(),
-                    () -> unlockWith(request, stored.getVersion(), material.kcv(), null, given));
+                    () -> unlockWith(request, stored.getVersion(), material.kcv(), null, given), () -> publishSettings.run());
             keepGivenNext(given, stored.getVersion(), material.kcv());
 
             return recoveryCode;
@@ -1099,7 +1151,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
                 // The new key is the current one now: it is not a next key. The secret is the old one, to open what is left.
                 return masterKey.unlockIf(taken, stored.getVersion(),
-                        () -> unlockWith(request, stored.getVersion(), taken.kcv(), rawSecret, null));
+                        () -> unlockWith(request, stored.getVersion(), taken.kcv(), rawSecret, null), () -> publishSettings.run());
             }
             taken.wipe();
         }
@@ -1128,8 +1180,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (given != null) {
             checkGivenNext(given, version, beside);
         }
-        // Last, as it takes the lock of the settings, and only for a request which unlocks: the memory is set from the rows as
-        // they are checked now, under their lock.
+        // Take the settings lock last. The memory update waits for the outcome of the trial.
         adoptSettingsOrFail();
         forgetStoredSource();
 
@@ -1146,7 +1197,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private Settings checkedSettings() {
         final Settings checked = new SettingManager(settings, dao).checkedCopy();
         if (checked == null) {
-            settings.set(StandardSetting.IS_READY, "false");
+            masterKey.whileLocked(() -> settings.set(StandardSetting.IS_READY, "false"));
             throw new RecordIntegrityException();
         }
 
@@ -1352,8 +1403,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /** Sets up the MasterKey of a new database at the start of the stone, and unlocks it; its key check value is answered. */
     private String setupMasterKey(final byte[] secret) {
         final MasterKey.Material material = newMasterKey(secret);
-        masterKey.install(material, 1);
-        registerUndo(material.kcv());
+        installAtStart(material, 1);
+        registerUndo(material);
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
         // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
         // exists (RUNTIME.md, "The one order").

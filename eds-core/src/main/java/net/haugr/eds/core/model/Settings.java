@@ -108,6 +108,8 @@ public final class Settings {
     private static final Object LOCK = new Object();
 
     private final Properties properties = new Properties();
+    // Only the startup transaction changes this flag. Ending it must never undo a failed readiness check.
+    private volatile boolean loadingMasterKey;
     /** Taken by {@link #orderedUpdate} and by the copy of all settings, so a copy holds one update as a whole. */
     private final Object publication = new Object();
     /** The number of the last update which took its place, and of the last which was set. */
@@ -645,7 +647,12 @@ public final class Settings {
         return (origins != null) ? origins.trim() : "";
     }
 
+    /** Pause ordinary requests while startup loads a key and checks the settings. */
+    public void loadingMasterKey(final boolean loading) {
+        loadingMasterKey = loading;
+    }
+
     public boolean isReady() {
-        return Boolean.parseBoolean(get(StandardSetting.IS_READY.getKey()).trim());
+        return !loadingMasterKey && Boolean.parseBoolean(get(StandardSetting.IS_READY.getKey()).trim());
     }
 }

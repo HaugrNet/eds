@@ -54,6 +54,7 @@ import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -684,13 +685,17 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     // A request is done or refused as a whole; the wipe
     // =========================================================================
 
+    private void changeSettingWithoutItsSeal() {
+        entityManager.createNativeQuery("UPDATE eds_settings SET setting = 'true' WHERE name = ?1")
+                .setParameter(1, StandardSetting.SHOW_CIRCLES.getKey()).executeUpdate();
+        entityManager.clear();
+    }
+
     /** The settings do not hold, so the unlock fails: nothing is kept and the stone stays locked. */
     @Test
     void testCriterion11aASettingsFailureLeavesTheStoneLockedWithoutAKey() {
         restart();
-        entityManager.createNativeQuery("UPDATE eds_settings SET setting = 'true' WHERE name = ?1")
-                .setParameter(1, StandardSetting.SHOW_CIRCLES.getKey()).executeUpdate();
-        entityManager.clear();
+        changeSettingWithoutItsSeal();
 
         final MasterKeyResponse tampered = give(CURRENT, NEXT);
 
@@ -1002,6 +1007,53 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
     }
 
+    /** Two requests for version 1. The first to finish publishes its settings. The other has no next key to give. */
+    private void anotherUnlockFinishesFirst(final String winner, final ReturnCode expected) {
+        restart();
+        final Settings mine = newSettings();
+        final FakeTransactionRegistry registry = new FakeTransactionRegistry();
+        final MasterKey.Material installed = deriveTestKey(bytes(winner));
+        final ManagementBean bean = new ManagementBean(acting("masterkey.findAllByVersion", false, () -> onAnotherThread(() -> {
+            mine.set(StandardSetting.SHOW_CIRCLES, "true");
+            MasterKey.getInstance().install(installed, 1);
+        })), mine, registry);
+
+        registry.begin();
+        try {
+            final MasterKeyResponse response = bean.masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, null));
+
+            assertAnswer(expected, response);
+            assertEquals(expected != ReturnCode.SUCCESS, registry.getRollbackOnly());
+            assertTrue(mine.hasShowAllCircles(), "the settings of the first unlock stay");
+            assertEquals(installed.kcv(), MasterKey.getInstance().getKcv());
+        } finally {
+            registry.rollback();
+        }
+    }
+
+    @Test
+    void testAnotherKeyOfTheSameVersionRefusesTheUnlockAndKeepsItsSettings() {
+        anotherUnlockFinishesFirst(OTHER, ReturnCode.ILLEGAL_ACTION);
+    }
+
+    @Test
+    void testTheSameKeyAgainSucceedsWithoutSettingTheMemoryTwice() {
+        anotherUnlockFinishesFirst(CURRENT, ReturnCode.SUCCESS);
+    }
+
+    @Test
+    void testAFailedSettingsCheckDoesNotTakeAnUnlockedStoneOutOfService() {
+        restart();
+        changeSettingWithoutItsSeal();
+        final Settings mine = newSettings();
+        final ManagementBean bean = new ManagementBean(
+                acting("masterkey.findAllByVersion", false, () -> onAnotherThread(DatabaseSetup::installTestMasterKey)), mine);
+
+        assertAnswer(ReturnCode.INTEGRITY_ERROR, bean.masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, null)));
+        assertTrue(MasterKey.getInstance().isUnlocked());
+        assertTrue(mine.isReady());
+    }
+
     /** The stone gets another key while a request unlocks it: the next key of the request is refused, not held beside that one. */
     @Test
     void testANextKeyWhichComesLateIsNotKeptBesideAnotherKey() {
@@ -1012,7 +1064,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
                 .masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, NEXT));
 
         assertAnswer(ReturnCode.ILLEGAL_ACTION, response);
-        assertEquals(MasterKeyManager.KEY_CHANGED, response.getReturnMessage());
+        assertEquals(MasterKey.UNLOCK_CHANGED, response.getReturnMessage());
         assertEquals(5, MasterKey.getInstance().getVersion());
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }

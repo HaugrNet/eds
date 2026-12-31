@@ -28,6 +28,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.SchemaMigrations;
+import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.SettingEntity;
@@ -197,11 +198,14 @@ public class StartupBean {
         final CommonDao dao = new CommonDao(entityManager);
         final List<SettingEntity> found = dao.findAllAscending(SettingEntity.class, "id");
 
-        for (final SettingEntity entity : found) {
-            // Read before the MasterKey is there, so not checked yet: once the key is loaded, the rows are checked and set anew.
-            if (!SettingsSeal.isManifest(entity.getName())) {
-                settings.set(entity.getName(), entity.getSetting());
+        // A request may already have unlocked the stone and published checked settings during a startup retry.
+        MasterKey.getInstance().whileLocked(() -> {
+            for (final SettingEntity entity : found) {
+                final String name = entity.getName();
+                if (!SettingsSeal.isManifest(name) && !StandardSetting.IS_READY.getKey().equals(name)) {
+                    settings.set(name, entity.getSetting());
+                }
             }
-        }
+        });
     }
 }

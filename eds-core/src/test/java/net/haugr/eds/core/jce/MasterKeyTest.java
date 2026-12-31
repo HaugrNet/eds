@@ -162,6 +162,7 @@ final class MasterKeyTest extends DatabaseSetup {
         final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
         masterKey.lock();
         final AtomicBoolean seenByOthers = new AtomicBoolean(true);
+        final AtomicBoolean published = new AtomicBoolean();
 
         final String result = masterKey.unlockIf(current, 1, () -> {
             assertTrue(masterKey.isUnlocked());
@@ -169,8 +170,12 @@ final class MasterKeyTest extends DatabaseSetup {
             final Thread another = Thread.ofVirtual().start(() -> seenByOthers.set(masterKey.isUnlocked()));
             joinQuietly(another);
             return "checked";
+        }, () -> {
+            joinQuietly(Thread.ofVirtual().start(() -> seenByOthers.set(masterKey.isUnlocked())));
+            published.set(true);
         });
 
+        assertTrue(published.get());
         assertEquals("checked", result);
         assertFalse(seenByOthers.get());
         assertTrue(masterKey.isUnlocked());
@@ -202,21 +207,22 @@ final class MasterKeyTest extends DatabaseSetup {
         installTestMasterKey();
     }
 
-    /** A trial of a higher version than the installed one, which loaded the installed version beside it, is installed. */
+    /** A newer trial cannot supersede the unlock which finished first. Only the replacement job switches versions. */
     @Test
-    void testANewerTrialReplacesTheInstalledVersion() {
+    void testANewerTrialCannotReplaceTheInstalledVersion() {
         final MasterKey masterKey = MasterKey.getInstance();
         final MasterKey.Material current = deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
         final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
         masterKey.install(current, 1);
 
-        masterKey.unlockIf(other, 2, () -> {
-            masterKey.addVersion(current, 1, other.kcv());
+        final EDSException refused = assertThrows(EDSException.class, () -> masterKey.unlockIf(other, 2, () -> {
+            masterKey.addVersion(deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1, other.kcv());
             return "checked";
-        });
+        }));
 
-        assertEquals(2, masterKey.getVersion());
-        assertEquals(java.util.List.of(1, 2), masterKey.loadedVersions());
+        assertEquals(ReturnCode.ILLEGAL_ACTION, refused.getReturnCode());
+        assertEquals(java.util.List.of(1), masterKey.loadedVersions());
+        assertArrayEquals(new byte[other.valueKey().length], other.valueKey());
         installTestMasterKey();
     }
 

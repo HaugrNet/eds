@@ -316,43 +316,74 @@ public class ManagementBean {
      * @return True if EDS was unlocked
      */
     public boolean loadMasterKey() {
-        boolean unlocked = false;
-        // Whether the memory was set from the checked rows: a stone whose key is loaded never runs without that.
+        final MasterKeyManager manager = masterKeyManager();
+        final boolean reseal = RowResealer.requested();
+        boolean loaded = false;
+        Runnable publish = null;
         boolean adopted = false;
-
+        settings.loadingMasterKey(true);
         try {
-            final MasterKeyManager manager = masterKeyManager();
-            unlocked = manager.loadAtStartup();
-            if (unlocked && RowResealer.requested()) {
-                // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
-                RowResealer.reseal(entityManager);
+            loaded = manager.loadAtStartup();
+            if (loaded) {
+                publish = checkSettings(manager, reseal);
             }
-            if (unlocked) {
-                // The settings were read before the MasterKey was there: they are read again under their lock, checked, and set
-                // from the rows which were checked. If they fail, not the defaults: the stone is not ready.
-                adopted = manager.adoptSettings();
-                if (adopted) {
-                    manager.forgetStoredSource();
+            if (publish != null) {
+                manager.forgetStoredSource();
+                if (reseal) {
+                    finishReseal(manager, publish);
                 } else {
-                    LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
-                            + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
+                    publish.run();
                 }
+                adopted = true;
             }
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
             LOGGER.error("Loading the MasterKey failed: {}", e.getMessage(), e);
         } finally {
-            if (unlocked && !adopted) {
-                // Also when the start mode or the read of the settings failed with an exception, whichever it was (a lock which
-                // was not given, a row which went): the key is loaded and the memory is what was read before it, so the key is
-                // locked again and the stone is not ready. An exception which is not caught above goes on to the caller.
-                settings.set(StandardSetting.IS_READY, "false");
-                MasterKey.getInstance().lock();
-                unlocked = false;
+            if (loaded && !adopted) {
+                manager.undoStartup();
+                MasterKey.getInstance().whileLocked(() -> settings.set(StandardSetting.IS_READY, "false"));
+            }
+            // A reseal is over with its transaction, see finishReseal.
+            if (!adopted || !reseal) {
+                settings.loadingMasterKey(false);
             }
         }
 
-        return unlocked;
+        return adopted;
+    }
+
+    /** Seals the rows anew, if the operator asked for it, and checks the settings: null if they failed, else what sets the memory. */
+    private Runnable checkSettings(final MasterKeyManager manager, final boolean reseal) {
+        if (reseal) {
+            // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
+            RowResealer.reseal(entityManager);
+        }
+        final Runnable publish = manager.settingsAtStart(reseal);
+        if (publish == null) {
+            // If they fail, not the defaults: the stone is not ready.
+            Transactions.markRollbackOnly(transactions);
+            LOGGER.error("The settings in the database failed their seal, EDS is locked and not ready unless a request unlocked it. Look into the rows named in the log, "
+                    + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
+        }
+
+        return publish;
+    }
+
+    /** A reseal changes the rows whose settings were checked: the memory stays as it was until the commit succeeds. */
+    private void finishReseal(final MasterKeyManager manager, final Runnable publish) {
+        SettingsSharing.afterRollback(transactions, () -> {
+            manager.undoStartup();
+            settings.loadingMasterKey(false);
+            LOGGER.warn("What the start wrote was not committed, so the rows are not sealed anew: start the stone again.");
+        });
+        SettingsSharing.afterCommit(transactions, () -> {
+            try {
+                publish.run();
+            } finally {
+                settings.loadingMasterKey(false);
+            }
+        });
     }
 
     /** A manager of the MasterKey which takes the key of a first setup out again if the transaction does not commit. */

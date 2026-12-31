@@ -71,7 +71,7 @@ Each line stops at the first failure. The order is part of the behaviour: it dec
 | 11 | The storage ceiling, for what adds bytes or objects | 507 "The content cannot be stored, the storage limit of EDS is reached." |
 
 - **A refused or failed request changes nothing.** Everything it did is rolled back. Only the count of wrong passphrases and the mark on damaged content outlive it, as each has a transaction of its own.
-- Accepting an invitation, recovering an account and `POST /masterKey` do step 4 before step 3. `POST /masterKey` leaves step 3 out: it is taken on a stone which is locked or not ready, and does not make it ready (`RUNNING.md`, *Sealed rows and repairs*).
+- Accepting an invitation, recovering an account and `POST /masterKey` do step 4 before step 3. `POST /masterKey` is taken on a locked stone, ready or not, and does not make it ready; an unlocked stone which is not ready refuses it as step 3 does (`RUNNING.md`, *Sealed rows and repairs*).
 - Step 6 is for `updateCircle`, `rotateCircle`, `deleteCircle`, the Trustee operations, `addData`, `fetchData` and `sanitized`, with their resource forms. An unknown Circle gets the same answer, so it doesn't tell which Circles exist. With a passphrase, a wrong one is told first (401). The feature paths answer 403 "The current Account is not allowed to perform the given action." instead; `fetchCircles` has its own 404.
 - Step 7 lets through: `login`, `logout`, `updateMember` with the passphrase and a `newCredential`, and `fetchMembers` for the own `memberId`. A download token and the socket are refused too.
 - **Rights are checked twice.** What allowed the request is read again under the lock which the change holds, as the requester may have been removed or lowered while it waited:
@@ -433,7 +433,8 @@ Texts of `POST /masterKey/rotation`, in the order of the table:
 - A Session is taken as a passphrase, so it is 401.
 - `nextSecret` is kept in memory only. It must be strong and never used before, and if the stone holds one already, or a replacement runs, it must be that one; else 405. If the replacement has finished meanwhile, so that `nextSecret` is the current MasterKey and `secret` the one before, a locked stone unlocks with it.
 - With a `nextSecret`, 405 with a text which says that the table was changed, and the stone stays as it was (`RUNTIME.md` 9.2): if the `secret` fits and the table names a next MasterKey whose start both keys did not seal (a locked stone tells it before it looks at the name and the credential, an unlocked one after them); or, on a locked stone, if the `secret` does not fit, but `nextSecret` fits the current version and an older one too.
-- Success says "MasterKey unlocked.", and has a `recoveryKey` after a claim or a recovery. The settings are read anew, floors included.
+- If the stone was unlocked while the request checked its key, it keeps the settings of that unlock; if its start installed the same key and has not set its settings yet, the ones this request checked are set. If it doesn't hold the same key under the version tried, the request is refused with 405 "This stone got another MasterKey meanwhile. Try again in a minute. If it is refused again, check the log and restart the stone."
+- Success says "MasterKey unlocked.", and has a `recoveryKey` after a claim or a recovery. The request which installs the key sets the checked settings, floors included.
 - A `url` which can't be read or doesn't fit is answered after 10 s in all, so the time tells nothing about it; a failure of the source which a locked stone is configured with is answered at once.
 
 ## What the socket tells
@@ -664,4 +665,4 @@ Refusals, all 492:
 - It names every operation, with its permission (`x-eds-permission`, `x-eds-trust-level`) and every return code (`x-eds-return-codes`): its own first, then those every operation has. A code which an operation can answer and the contract doesn't name is a fault of one of the two.
 - An `operationId` is the last segment of the path for a JSON operation, else the method and the path.
 - Paths, field names, enum values, `operationId`s and codes are what generated clients are made of. A renamed one breaks every client.
-- `/version` tells whether the data persists, so a client can mark a test stone. It serves to see whether the stone is alive; `/q/health/ready` stays up while the stone is locked, and is down only while the database isn't ready.
+- `/version` tells whether the data persists, so a client can mark a test stone. It shows whether the stone is alive. `/q/health/ready` stays up while the stone waits for an unlock. It is down until the database is ready at startup, while the stone loads its key and checks the settings, and if those checks leave the locked stone unready (`RUNTIME.md` 4.3).

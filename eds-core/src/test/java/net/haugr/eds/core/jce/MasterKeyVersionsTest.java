@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -353,7 +354,7 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     void testEverythingWhichTakesTheCurrentKeyAwayTakesTheNextSecretWithIt() {
         for (final Runnable change : List.<Runnable>of(
                 () -> masterKey.install(other(), 5),
-                () -> masterKey.unlockIf(other(), 5, () -> true),
+                () -> masterKey.installAtStart(other(), 5),
                 masterKey::lock,
                 () -> assertTrue(masterKey.lockIfInstalled(test().kcv())))) {
             installTestMasterKey();
@@ -369,6 +370,48 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
             masterKey.setNextSecret(NEXT);
             assertFalse(masterKey.hasNextSecret(), "a locked stone holds none");
         }
+    }
+
+    /** Only who tried the key of the start takes it over, not who tried another version which the start loaded beside it. */
+    @Test
+    void testOnlyTheKeyOfAStartIsTakenOver() {
+        final List<String> published = new ArrayList<>();
+        for (final boolean same : List.of(false, true)) {
+            masterKey.lock();
+            final MasterKey.Material own = other();
+            final MasterKey.Startup startup = masterKey.installAtStart(own, 2);
+            assertTrue(masterKey.addVersion(test(), 1, own.kcv()));
+
+            assertTrue(masterKey.unlockIf(same ? other() : test(), same ? 2 : 1, () -> true, () -> published.add("the settings")));
+            startup.undo();
+
+            assertEquals(same ? List.of("the settings") : List.of(), published);
+            assertEquals(same, masterKey.isUnlocked());
+        }
+    }
+
+    /** The version which replaces the key of a start may take over before the start is done: the stone is still the one it unlocked. */
+    @Test
+    void testAStartKnowsItsKeyOnceTheNextVersionTookOver() {
+        final List<String> published = new ArrayList<>();
+        masterKey.lock();
+        final MasterKey.Material own = test();
+        final MasterKey.Startup startup = masterKey.installAtStart(own, 1);
+        assertTrue(masterKey.addVersion(other(), 2, own.kcv()));
+        masterKey.switchTo(2);
+
+        startup.publish(() -> published.add("the settings"));
+        assertEquals(List.of("the settings"), published);
+        assertTrue(masterKey.isUnlocked());
+        startup.undo();
+        assertFalse(masterKey.isUnlocked());
+
+        // The same key from a request is not the one of the start.
+        installTestMasterKey();
+        startup.publish(() -> published.add("the settings of the start"));
+        startup.undo();
+        assertEquals(List.of("the settings"), published);
+        assertTrue(masterKey.isUnlocked());
     }
 
     @Test

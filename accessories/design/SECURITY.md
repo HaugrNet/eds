@@ -191,7 +191,7 @@ If the source leaks, the holder of it and of a copy of the database has the oute
 | Every failure of such a read gets one answer, and not before the longest read would have ended. A failed read of the configured source is answered at once, as nothing of the request decided it. | A closed port, a silent address, a missing file and a weak secret could be told apart by the time or the text. |
 | The text for the log names only the kind of a failure, never the URL. The library's exception is neither logged nor chained. | Its message repeats the URL, with its token. |
 | Sources are only `file:` and `https:` without a redirect, small, with a deadline for the whole, two at a time. | A device, a pipe or a slow server would hold threads and connections of the stone. |
-| A key which a request gives is tried by that request alone. It is installed in one step after the Stone Administrator is authenticated with it, and the settings' seals are checked. | If it were installed first, other requests would meet a half-open stone, and a failing request could lock what another opened. |
+| A key which a request gives is tried by that request alone. After authenticating the Stone Administrator, only the request which installs the key publishes the settings it checked, in one step. A request with the same key as a start which has not set its settings yet publishes them too. | If it were installed first, other requests would meet a half-open stone, and a failing request could lock what another opened. |
 | The name of the account is checked after the stretch, and a wrong name costs what a wrong passphrase costs. | The answer or the time would tell the Stone Administrator's account name. |
 | The work of an unlock takes a place of the passphrase limit. | Anonymous requests could otherwise take every processor. |
 | A database with accounts or Circles but no MasterKey row keeps the stone locked. | Setting up a new key there would seal new rows with a key unrelated to the old data, after a bad restore for example. |
@@ -465,8 +465,8 @@ Operators, backups and database users read and write the database besides the st
 | Checked at every load of a row, made at every write, in one place. No statement writes a sealed column past it. | Checks by hand are forgotten in one of a hundred places. |
 | A failing row fails the whole request, lists too, with a text which names nothing. Before the login the answer is that of a wrong passphrase. | A list which leaves the row out hides the attack; an exact answer before the login tells which account was changed. |
 | The names of all settings are sealed together. | A deleted setting would fall back to its default, silently. |
-| A stone whose settings fail doesn't fall back to defaults: at the start or an unlock it locks and isn't ready; a running one keeps what it has. | The defaults may be weaker than what the owner chose. |
-| Settings read before the MasterKey is there are replaced by the checked rows, floors included, before an unlock writes anything. | Changed iterations or floors would go into new accounts. |
+| If the settings fail their check, a locked stone stays locked and unready. A running stone keeps its checked settings, even if another unlock fails. Neither falls back to defaults. | The defaults may be weaker than what the owner chose. |
+| An unlock uses checked settings, including the floors, for all account changes. A delayed start cannot overwrite those settings with unchecked rows. | Changed iterations or floors would go into new accounts. |
 | Costs in a row are bounded besides their seal. | Even a sealed value must not make a check take hours. |
 | The Stone Administrator's mark is unique and sealed; a stone with accounts but no valid mark answers nothing about Members and can't be unlocked by a request. | The lowest ID or the first row could be forged. |
 | Key rows of a Circle are sealed. | A row put in could make a due rotation look done. |

@@ -396,12 +396,18 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * {@link StartupBean}.</p>
      */
     protected final void throwIfSystemIsNotReady() {
-        if (!settings.isReady()) {
-            throw new EDSException(ReturnCode.DATABASE_ERROR, "The Database is invalid, EDS neither can nor will work correctly until resolved.");
-        }
+        // A start pauses readiness before installing a key. Sample the key first so a request cannot pair
+        // the earlier readiness of a locked stone with the start's as yet unchecked installation.
         if (!MasterKey.getInstance().isUnlocked()) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, MasterKey.LOCKED);
+            throw settings.isReady() ? new EDSException(ReturnCode.CRYPTO_ERROR, MasterKey.LOCKED) : notReady();
         }
+        if (!settings.isReady()) {
+            throw notReady();
+        }
+    }
+
+    private static EDSException notReady() {
+        return new EDSException(ReturnCode.DATABASE_ERROR, "The Database is invalid, EDS neither can nor will work correctly until resolved.");
     }
 
     /**

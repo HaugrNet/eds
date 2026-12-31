@@ -60,6 +60,7 @@ import javax.net.ssl.HttpsURLConnection;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.IllegalActionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -160,6 +161,9 @@ public final class MasterKey {
     private static final Semaphore FETCHES = new Semaphore(MAX_FETCHES);
     /** The answer to whatever needs the MasterKey while the stone has none. */
     public static final String LOCKED = "EDS is locked, the MasterKey is not loaded.";
+    /** A concurrent unlock installed a different key before the request finished checking its own. */
+    public static final String UNLOCK_CHANGED = "This stone got another MasterKey meanwhile. Try again in a minute. "
+            + "If it is refused again, check the log and restart the stone.";
     private static final String UNREADABLE = "The MasterKey source could not be read";
     /** The answer when {@value #MAX_FETCHES} sources are being read already; it depends on no URL. */
     public static final String SOURCES_BUSY = UNREADABLE + " (other sources are being read).";
@@ -343,7 +347,11 @@ public final class MasterKey {
         KEY_CHANGED
     }
 
+    // Serializes installation with the publication of settings. No database or source access under this monitor.
+    private final Object installation = new Object();
     private final AtomicReference<Installed> installed = new AtomicReference<>();
+    /** The start which installed its key and has not set the settings yet, else null. Guarded by installation. */
+    private Startup starting;
     // The keys a thread tries before they are installed (unlockIf).
     private static final ThreadLocal<AtomicReference<Installed>> TRIAL = new ThreadLocal<>();
     // The versions the database has (eds_masterkey), whether loaded here or not: a value of one which isn't loaded
@@ -459,9 +467,101 @@ public final class MasterKey {
      * @param version  The MasterKey version, as stored in the database
      */
     public void install(final Material material, final int version) {
-        forgetNext(keys().getAndSet(new Installed(Map.of(version, material), version)));
-        // Only this one is known until the stone says what the database has (setKnownVersions).
-        known.set(Set.of(version));
+        synchronized (installation) {
+            forgetNext(keys().getAndSet(new Installed(Map.of(version, material), version)));
+            // Only this one is known until the stone says what the database has (setKnownVersions).
+            known.set(Set.of(version));
+        }
+    }
+
+    /** The installation seen by this start. An earlier unlock with the same key keeps its next secret and settings. */
+    public final class Startup {
+        private final Material key;
+        private final boolean owner;
+        // Guarded by installation: a request which checked its settings with this key relies on it, see unlockIf.
+        private boolean taken;
+
+        private Startup(final Material key, final boolean owner) {
+            this.key = key;
+            this.owner = owner;
+        }
+
+        public boolean installedHere() {
+            return owner;
+        }
+
+        /** A failed start must leave any later installation intact, even one made from the same source. */
+        public void undo() {
+            synchronized (installation) {
+                starting = null;
+                if (owner && !taken) {
+                    lockIfOwned(key);
+                }
+            }
+        }
+
+        /** An update prepared under the settings lock can only be published for the installation it belongs to. */
+        public void publish(final Runnable update) {
+            synchronized (installation) {
+                starting = null;
+                if (has(installed.get(), key)) {
+                    update.run();
+                }
+            }
+        }
+    }
+
+    /** The configured source takes precedence over a different key installed while startup waited for the database. */
+    public Startup installAtStart(final Material material, final int version) {
+        final Startup startup;
+        synchronized (installation) {
+            final Installed previous = installed.get();
+            if ((previous != null) && (previous.current() == version) && material.equals(previous.material())) {
+                startup = new Startup(previous.material(), false);
+            } else {
+                if (previous != null) {
+                    LOGGER.warn("The MasterKey version {}, which a request gave the stone during its start, is replaced by the version {} of its source.",
+                            previous.current(), version);
+                }
+                install(material, version);
+                startup = new Startup(material, true);
+            }
+            starting = startup.owner ? startup : null;
+        }
+
+        return startup;
+    }
+
+    /** Run a memory update only while the stone itself is locked, even from inside a thread's private trial. */
+    public void whileLocked(final Runnable update) {
+        synchronized (installation) {
+            if (installed.get() == null) {
+                update.run();
+            }
+        }
+    }
+
+    /** A later installation of the same key belongs to a different request. Compare the object itself. */
+    public void lockIfOwned(final Material material) {
+        synchronized (installation) {
+            final Installed before = installed.getAndUpdate(keys -> has(keys, material) ? null : keys);
+            if (has(before, material)) {
+                forgetNext(before);
+            }
+        }
+    }
+
+    /**
+     * Whether the installed keys, null for a locked stone, are the ones which this very object was installed with. It is one of
+     * them, and not the current one, once the version which replaces it took over.
+     */
+    private static boolean has(final Installed keys, final Material material) {
+        return (keys != null) && keys.versions().values().stream().anyMatch(held -> held == material);
+    }
+
+    /** A trial without settings to publish. */
+    public <T> T unlockIf(final Material material, final int version, final Supplier<T> check) {
+        return unlockIf(material, version, check, () -> { });
     }
 
     /**
@@ -472,23 +572,21 @@ public final class MasterKey {
      *
      * <p>A locked stone is unlocked so: the key which matches the key check value is tried until the Stone
      * Administrator is authenticated with it, so no other request is served before, and a request which fails does
-     * not lock a stone which another request unlocked meanwhile. A stone which is unlocked meanwhile keeps what it has,
-     * unless the trial is newer. On an equal version the installed set wins, even if the trial loaded one more
-     * version: {@code MasterKeyManager.refreshVersions} loads it later.</p>
-     *
-     * <p>A trial holds no secret of a next MasterKey. If it replaces what is installed, the secret which was held beside
-     * that goes with it; if it does not, the stone keeps the one it holds, and the keys of the trial are wiped, the given
-     * material included.</p>
+     * not lock a stone which another request unlocked meanwhile. A concurrent unlock keeps its settings and
+     * keys. The trial succeeds in that case only if its version and key are already loaded. If they are the ones of a start
+     * which has not set its settings yet, those which were checked here are set, and the start does not take the key out
+     * any more. Unused trial material is wiped.</p>
      *
      * @param material The material, which matches the key check value of the version
      * @param version  The version
      * @param check    What must succeed with the key before it is installed
+     * @param publish  Publishes the checked settings in memory only, just before installing the key
      * @param <T>      What the check returns
      * @return What the check returned
      * @throws EDSException as the check throws it, or if the check locked the trial
      * @throws IllegalStateException if this thread tries a MasterKey already
      */
-    public <T> T unlockIf(final Material material, final int version, final Supplier<T> check) {
+    public <T> T unlockIf(final Material material, final int version, final Supplier<T> check, final Runnable publish) {
         if (TRIAL.get() != null) {
             throw new IllegalStateException("A MasterKey is tried on this thread already.");
         }
@@ -502,10 +600,20 @@ public final class MasterKey {
             if (tried == null) {
                 throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
             }
-            final Installed before = installed.getAndUpdate(current -> isNewer(tried, current) ? tried : current);
-            kept = isNewer(tried, before);
-            if (kept) {
-                forgetNext(before);
+            synchronized (installation) {
+                final Installed current = installed.get();
+                if (current == null) {
+                    publish.run();
+                    installed.set(tried);
+                    kept = true;
+                } else if (!material.equals(current.material(version))) {
+                    LOGGER.warn("The unlock of MasterKey version {} lost to a different key, current version {}.", version, current.current());
+                    throw new IllegalActionException(UNLOCK_CHANGED);
+                } else if ((starting != null) && material.equals(starting.key) && has(current, starting.key)) {
+                    // The start may still fail: the stone then keeps the key, with the settings which were checked here.
+                    publish.run();
+                    starting.taken = true;
+                }
             }
         } finally {
             TRIAL.remove();
@@ -523,10 +631,6 @@ public final class MasterKey {
         if (tried != null) {
             tried.versions().values().forEach(Material::wipe);
         }
-    }
-
-    private static boolean isNewer(final Installed tried, final Installed current) {
-        return (current == null) || (tried.current() > current.current());
     }
 
     /** Whether the installed keys, null for a locked stone, have the current key with this key check value. */

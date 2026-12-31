@@ -571,6 +571,7 @@ One WebSocket, `/api/v1/socket`, for live work with the features of Circles. Ope
 - One JSON object in one text message. Fields which don't apply are left out. What follows the object is ignored.
 - `ref` (at most 256 characters by the contract; the stone does not check it) is chosen by the client and returned in the answer to that frame.
 - A frame of the WebSocket has at most 256 KiB. A message, of one frame or several, has at most 256 Ki characters, before AUTH 64 Ki; beyond that the connection is closed with 1009.
+- A cut inside a UTF-8 character does not change the text or its count. The stone carries up to three unfinished bytes to the next text fragment before decoding. It passes even an empty first fragment on. Invalid UTF-8 is accepted with replacement characters, as in a single frame.
 - Received frames of a connection are handled one after the other, on the worker threads of the requests. What is sent goes out on another thread, in order, so a client which does not read holds up nobody else.
 - The `Origin` is not checked: without the token a page of another site can do nothing with a connection.
 

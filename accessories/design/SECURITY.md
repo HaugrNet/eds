@@ -415,7 +415,7 @@ The numbers and frames are in `RUNTIME.md` 7. The socket authenticates with its 
 |---|---|
 | Few places before AUTH, few for a source, five seconds, one frame. When all are taken, a newcomer displaces the oldest of the source which holds most. | Refusing newcomers would let silent connections keep everybody out; a real client sends its AUTH at once. |
 | The close code tells whose fault it was: 1008 the client's, 1013 the stone's. | Clients end their Session on 1008. A busy stone would log people out. |
-| Messages in fragments are counted as they come. | The library has no limit for them. |
+| The stone counts characters as fragments arrive and carries at most three bytes of an unfinished UTF-8 character to the next fragment. | The library decodes each frame separately and has no limit for a whole message. |
 | Sixteen connections for a Member; the new one is refused, not an old one closed. | A stolen Session could push the owner's tabs off. |
 | What waits to be sent has a budget for the stone, with a share for a Member, and what a closed connection still holds counts too. Beyond it, the connection which holds most is closed. | A few clients which don't read would fill the heap; without the second part, a client could cycle connections. |
 | Signals and changes have a rate for each connection. | One client would flood all others in a room. |

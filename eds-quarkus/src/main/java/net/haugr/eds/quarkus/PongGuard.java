@@ -16,13 +16,18 @@
  */
 package net.haugr.eds.quarkus;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
+import io.netty.handler.codec.http.websocketx.ContinuationWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PongWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
 import io.netty.util.ReferenceCountUtil;
@@ -54,6 +59,7 @@ public final class PongGuard implements SocketTransportGuard {
     private static final AtomicBoolean NOT_FOUND_WARNED = new AtomicBoolean(false);
     private static final String NAME = "eds-pong-guard";
     private static final String STAMP_NAME = "eds-heard-stamp";
+    private static final String TEXT_NAME = "eds-text-fragments";
     private static final AttributeKey<Heard> HEARD = AttributeKey.valueOf("eds.heard");
 
     @Override
@@ -61,11 +67,11 @@ public final class PongGuard implements SocketTransportGuard {
         try {
             install(((UndertowSession) session).getChannel());
         } catch (RuntimeException e) {
-            LOGGER.warn("The ping guard could not be set: pings are answered without a bound: {}", e.getMessage());
+            LOGGER.warn("The frame handlers could not be set. Check the ping limit and fragmented text: {}", e.getMessage());
         }
     }
 
-    /** Puts the stamp and the drop in front of the library's frame handler of the channel. */
+    /** Stamps frames, limits pings and joins split characters before the library handles the frames. */
     static void install(final Channel channel) {
         install(channel, FRAME_HANDLER);
     }
@@ -80,11 +86,12 @@ public final class PongGuard implements SocketTransportGuard {
                 channel.attr(HEARD).set(heard);
                 pipeline.addBefore(entry.getKey(), STAMP_NAME, new HeardStamp(heard));
                 pipeline.addBefore(entry.getKey(), NAME, new PingDrop());
+                pipeline.addBefore(entry.getKey(), TEXT_NAME, new TextFragments());
                 return;
             }
         }
         if (NOT_FOUND_WARNED.compareAndSet(false, true)) {
-            LOGGER.warn("The frame handler of the WebSocket library was not found: pings are answered without a bound.");
+            LOGGER.warn("The frame handler of the WebSocket library was not found. Pings are unbounded and split characters can be lost.");
         }
     }
 
@@ -180,6 +187,67 @@ public final class PongGuard implements SocketTransportGuard {
             } else {
                 context.fireChannelRead(message);
             }
+        }
+    }
+
+    /**
+     * The library decodes each frame separately. A UTF-8 character may span up to four frames, with control
+     * frames in between. Keep only the bytes of that character on this channel, on its event loop.
+     */
+    static final class TextFragments extends ChannelInboundHandlerAdapter {
+
+        private boolean inText;
+        private byte[] pending;
+
+        @Override
+        public void channelRead(final ChannelHandlerContext context, final Object message) {
+            if (message instanceof TextWebSocketFrame first) {
+                forward(context, first);
+            } else if (inText && (message instanceof ContinuationWebSocketFrame part)) {
+                // The composite takes ownership of the original content. The library releases both buffers together.
+                forward(context, pending == null ? part : part.replace(Unpooled.wrappedBuffer(Unpooled.wrappedBuffer(pending), part.content())));
+            } else {
+                context.fireChannelRead(message);
+            }
+        }
+
+        private void forward(final ChannelHandlerContext context, final WebSocketFrame frame) {
+            inText = !frame.isFinalFragment();
+            pending = inText ? holdUnfinished(frame.content()) : null;
+            // Even an empty first frame tells the library that the continuations carry text.
+            context.fireChannelRead(frame);
+        }
+
+        /** Copy at most three bytes. A connection which ends mid-character holds no reference to a frame. */
+        private static byte[] holdUnfinished(final ByteBuf bytes) {
+            final int end = bytes.writerIndex();
+            final int limit = Math.max(bytes.readerIndex(), end - 3);
+            int start = end - 1;
+            while ((start >= limit) && ((bytes.getUnsignedByte(start) & 0xC0) == 0x80)) {
+                start--;
+            }
+            byte[] held = null;
+            if ((start >= limit) && (end - start < width(bytes.getUnsignedByte(start)))) {
+                held = new byte[end - start];
+                bytes.getBytes(start, held);
+                bytes.writerIndex(start);
+            }
+
+            return held;
+        }
+
+        /** The expected length from the first byte. Leave malformed input to the usual decoder. */
+        private static int width(final int lead) {
+            int length = 1;
+            if ((lead >= 0xC2) && (lead <= 0xDF)) {
+                length = 2;
+            } else if ((lead >= 0xE0) && (lead <= 0xEF)) {
+                length = 3;
+            } else if ((lead >= 0xF0) && (lead <= 0xF4)) {
+                length = 4;
+            }
+
+            return length;
         }
     }
 

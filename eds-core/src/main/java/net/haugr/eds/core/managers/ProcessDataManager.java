@@ -444,7 +444,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                     // Large content may have taken minutes, as an upload may.
                     return large ? LockTimeout.waitLongerAtTheEnd(connection, checksum) : checksum;
                 } catch (EDSException e) {
-                    if (ContentCopier.isDamage(e)) {
+                    if (ContentCopier.isDamagedSource(e)) {
                         damagedSource = new DamagedSource(lockedId, oldMetadataEntity.getExternalId(), sourceChecksum);
                     }
                     throw e;

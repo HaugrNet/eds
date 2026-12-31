@@ -68,6 +68,21 @@ final class EdsResourceApiTest {
     }
 
     @Test
+    void testSettingsReadsWithOmittedEmptyAndNullMaps() {
+        final String body = """
+                {"accountName": "admin", "credential": "%s"%s}
+                """;
+        final Object omitted = given().contentType(ContentType.JSON).body(body.formatted(ADMIN_CREDENTIAL, ""))
+                .when().post("/settings").then().statusCode(200).body("returnCode", equalTo(200))
+                .body("settings", notNullValue()).extract().path("settings");
+        for (final String value : new String[] { "{}", "null" }) {
+            given().contentType(ContentType.JSON).body(body.formatted(ADMIN_CREDENTIAL, ", \"settings\": " + value))
+                    .when().post("/settings").then().statusCode(200).body("returnCode", equalTo(200))
+                    .body("settings", equalTo(omitted));
+        }
+    }
+
+    @Test
     void testResources() {
         final String admin = login("admin", ADMIN_CREDENTIAL);
 

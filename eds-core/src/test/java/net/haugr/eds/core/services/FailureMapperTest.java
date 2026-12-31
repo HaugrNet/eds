@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.SQLException;
+import jakarta.transaction.SystemException;
+import jakarta.transaction.RollbackException;
 import jakarta.persistence.PessimisticLockException;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.NotAllowedException;
@@ -73,6 +76,23 @@ final class FailureMapperTest {
             final EDSResponse answer = (EDSResponse) response.getEntity();
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), answer.getReturnCode());
             assertEquals("The Data Object could not be found.", answer.getReturnMessage());
+        }
+    }
+
+    /** As it comes out of a download whose transaction could not be committed. */
+    @Test
+    void testAFailedTransactionIsBusyOrAnErrorWithAReference() {
+        final RollbackException rolledBack = new RollbackException("rolled back");
+        rolledBack.initCause(new SQLException("could not serialize access", "40001"));
+        try (Response response = mapper.toResponse(new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.", rolledBack))) {
+            assertEquals(503, response.getStatus());
+            assertEquals(ConflictFailures.MESSAGE, ((EDSResponse) response.getEntity()).getReturnMessage());
+        }
+        try (Response response = mapper.toResponse(new EDSException(ReturnCode.DATABASE_ERROR, "Cannot start the transaction.", new SystemException("broken")))) {
+            assertEquals(500, response.getStatus());
+            final EDSResponse answer = (EDSResponse) response.getEntity();
+            assertEquals(ReturnCode.ERROR.getCode(), answer.getReturnCode());
+            assertTrue(answer.getReturnMessage().contains("reference"), answer.getReturnMessage());
         }
     }
 

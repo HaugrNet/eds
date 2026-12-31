@@ -29,7 +29,7 @@ import net.haugr.eds.core.exceptions.EDSException;
  * with the EDS answer, never with the error page of the HTTP layer. A
  * conflict with another request (the database rolled it back) is answered as
  * busy ({@code SERVICE_BUSY}, 503, try again shortly), a failure of EDS with
- * its own Return Code and message, and anything else as an error
+ * its own Return Code and message, and a failure of the database or anything else as an error
  * ({@code ERROR}, 500) with a reference, which the log has with the details;
  * the client is told nothing of the cause. The HTTP status is that of the
  * Return Code, as the resource and streaming endpoints answer.</p>
@@ -90,7 +90,8 @@ public final class FailureMapper implements ExceptionMapper<Throwable> {
         if (failure instanceof WebApplicationException web) {
             return answerOf(web.getResponse());
         }
-        final EDSResponse answer = (failure instanceof EDSException known)
+        // A failed transaction is an EDSException too, but no answer: the cause tells if the client may try again, and the log needs it.
+        final EDSResponse answer = ((failure instanceof EDSException known) && (known.getReturnCode() != ReturnCode.DATABASE_ERROR))
                 ? new EDSResponse(known.getReturnCode(), known.getMessage())
                 : CommonService.failed(failure, "A request which no endpoint answered failed");
         final ReturnCode returnCode = ReturnCode.findReturnCode(answer.getReturnCode());

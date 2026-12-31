@@ -76,7 +76,7 @@ public final class EncryptedDataStore {
     private static final String READ_LENGTH = "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data d LEFT JOIN eds_data_parts p ON p.data_id = d.id WHERE d.id = ? GROUP BY d.id";
     // A Data Object with what is stored of its content, for a Member who is a Trustee of its Circle: one statement, so all of it is of one
     // moment. A row also for one without content; none if the Data Object is gone or the Member is no Trustee.
-    private static final String LOCATE = "SELECT m.name, m.media_type, d.id, d.key_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part " +
+    private static final String LOCATE = "SELECT m.name, m.media_type, d.id, d.key_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part, d.checksum " +
             "FROM eds_metadata m JOIN eds_trustees t ON t.circle_id = m.circle_id AND t.member_id = ? " +
             "LEFT JOIN eds_data d ON d.metadata_id = m.id LEFT JOIN eds_data_parts h ON h.data_id = d.id AND h.part_offset = 0 WHERE m.id = ?";
     // The part which holds the byte at an offset
@@ -238,8 +238,9 @@ public final class EncryptedDataStore {
      * @param dataId    Internal Id of the eds_data row, 0 without content
      * @param keyId     The key row of the Circle Secret the content is encrypted with, 0 without content
      * @param stored    The length and the first bytes of the content, or null if it has none
+     * @param checksum  The checksum of the same content, or null without content
      */
-    public record Location(String name, String mediaType, long dataId, long keyId, StoredHead stored) {
+    public record Location(String name, String mediaType, long dataId, long keyId, StoredHead stored, String checksum) {
     }
 
     /**
@@ -263,7 +264,7 @@ public final class EncryptedDataStore {
                 if (result.next()) {
                     final long dataId = result.getLong(3);
                     final StoredHead stored = result.wasNull() ? null : new StoredHead(result.getLong(5), head(result.getBytes(6), headLength));
-                    location = new Location(result.getString(1), result.getString(2), dataId, result.getLong(4), stored);
+                    location = new Location(result.getString(1), result.getString(2), dataId, result.getLong(4), stored, result.getString(7));
                 }
             }
         }

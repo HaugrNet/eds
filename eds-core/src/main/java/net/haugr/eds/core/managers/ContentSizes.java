@@ -17,6 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.DamagedContentException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import org.slf4j.Logger;
@@ -37,6 +38,26 @@ final class ContentSizes {
 
     private ContentSizes() {
         // Utility class.
+    }
+
+    record Checked(DataFormat.Header header, long size) {
+    }
+
+    /** Reads for a download, token or fetch must distinguish damaged content from a version this stone cannot read. */
+    static Checked check(final EncryptedDataStore.StoredHead stored, final long dataId, final String objectId, final String checksum) {
+        final DataFormat.Header header;
+        final long size;
+        try {
+            header = DataFormat.Header.read(stored.head());
+            size = DataFormat.plaintextLength(stored.storedLength(), header.chunkSize());
+        } catch (CryptoException e) {
+            if (e.isUnknownFormat()) {
+                throw e;
+            }
+            throw new DamagedContentException(dataId, objectId, checksum, e);
+        }
+
+        return new Checked(header, size);
     }
 
     /**

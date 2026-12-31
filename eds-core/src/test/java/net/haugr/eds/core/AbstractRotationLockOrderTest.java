@@ -278,6 +278,45 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     @Test
+    void testAReplacementIsLockedWhenTheOldContentDisappearsWhileWaiting() throws Exception {
+        final long circle = circleIdOf(createCircleWithContent("replacement during lock"));
+        final long dataId = dataRowOf(circle);
+        final long metadata = single(LockSql.METADATA_OF_DATA, dataId);
+        final long thumbnail = addThumbnail(dataId, false);
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_DATA_KEY, dataId);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<?> locked = executor.submit(() -> inOwnTransaction(em -> {
+                    new DataDao(em).lockContentWithThumbnails(em.find(MetadataEntity.class, metadata));
+                    assertDoesNotThrow(() -> assertReplacementHeld(metadata, dataId, thumbnail));
+                    return null;
+                }));
+                BlockedSessions.await(database, 1, 0, locked);
+                replaceContentRow(holder, dataId);
+                holder.commit();
+                locked.get(30, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static void assertReplacementHeld(final long metadata, final long old, final long thumbnail) throws SQLException {
+        final long replacement = single(LockSql.DATA_ID_OF_METADATA, metadata);
+        assertNotEquals(old, replacement);
+
+        try (Connection probe = holder();
+             PreparedStatement statement = probe.prepareStatement(LockSql.PROBE_DATA.text(database.dialect()))) {
+            for (final long id : new long[] { replacement, thumbnail }) {
+                statement.setLong(1, id);
+                try (ResultSet rows = statement.executeQuery()) {
+                    final boolean free = rows.next();
+                    assertFalse(free, "The content row " + id + " must be locked before taking the object lock.");
+                }
+            }
+        }
+    }
+
+    @Test
     void testDeletingTheContentWaitsForTheRowTheRotationHolds() throws Exception {
         final String circleId = createCircleWithContent("one object");
         final long circle = circleIdOf(circleId);

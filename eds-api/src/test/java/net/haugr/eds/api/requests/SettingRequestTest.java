@@ -50,6 +50,14 @@ final class SettingRequestTest {
     }
 
     @Test
+    void testNullClearsTheSettingsToWrite() {
+        final SettingRequest request = new SettingRequest();
+        request.setSettings(Map.of("Setting1", "Value1"));
+        request.setSettings(null);
+        assertTrue(request.getSettings().isEmpty());
+    }
+
+    @Test
     void testEmptyClass() {
         final SettingRequest request = new SettingRequest();
 

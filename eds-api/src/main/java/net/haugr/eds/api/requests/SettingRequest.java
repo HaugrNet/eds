@@ -29,7 +29,7 @@ import java.util.Map;
  * settings, or add/delete custom settings. Standard settings cannot be deleted.
  * With an empty map, every administrator reads the settings.</p>
  *
- * <p>The Settings field is mandatory but can be left empty.</p>
+ * <p>An omitted, null or empty Settings map requests a read.</p>
  *
  * <p>Please see {@link Authentication} for information about the account and
  * credentials information.</p>
@@ -42,7 +42,7 @@ import java.util.Map;
 public final class SettingRequest extends Authentication {
 
     /** The Map of Settings. */
-    @Schema(description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "
+    @Schema(nullable = true, description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "
             + "not as the stone remembers them. A value equal to the stored one changes nothing; an empty value deletes a custom setting, and one which is not there changes nothing; "
             + "standard settings can't be deleted. Without the map the settings are only read.")
     @JsonbProperty(value = Constants.FIELD_SETTINGS)
@@ -68,7 +68,7 @@ public final class SettingRequest extends Authentication {
      * @param settings Map of Settings
      */
     public void setSettings(final Map<String, String> settings) {
-        this.settings = new HashMap<>(settings);
+        this.settings = (settings == null) ? new HashMap<>() : new HashMap<>(settings);
     }
 
     /**

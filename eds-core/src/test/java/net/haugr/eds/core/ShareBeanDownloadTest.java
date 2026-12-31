@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,6 +47,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import jakarta.transaction.RollbackException;
+import org.junit.jupiter.api.function.Executable;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -236,6 +240,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         final ContentDownload ofDamaged = bean.prepareContent(token, dataId, null, null);
         assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), ofDamaged.error().getReturnCode());
         assertEquals("The stored content is damaged.", ofDamaged.error().getReturnMessage());
+        assertEquals(SanityStatus.FAILED, statusOf(id));
 
         final DownloadDataManager manager = new DownloadDataManager(settings, entityManager);
         final FetchDataRequest fetch = new FetchDataRequest();
@@ -267,6 +272,78 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         final ContentDownload answer = bean.prepareContentWithToken(token, dataId, null, null);
         assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), answer.error().getReturnCode());
         assertEquals("The stored data is truncated.", answer.error().getReturnMessage());
+        assertEquals(SanityStatus.FAILED, statusOf(id));
+    }
+
+    @Test
+    void testATokenIsRefusedForTruncatedContentAndTheDamageIsCountedOnce() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session.clone(), "short body", null, generateData(100));
+        final long id = bean.prepareContent(session.clone(), dataId, null, null).dataId();
+        final byte[] header = new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
+        rewrite(id, header);
+
+        final long before = SanityReport.current().failedTotal();
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), bean.downloadToken(session.clone(), dataId).getReturnCode());
+        assertEquals(SanityStatus.FAILED, statusOf(id));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), bean.prepareContent(session, dataId, null, null).error().getReturnCode());
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+    }
+
+    /** What the read refuses is an answer; a transaction which can't be committed is not, and is told as busy (RUNTIME.md, "Transactions"). */
+    @Test
+    void testAReadWhoseCommitFailsIsThrownAndToldAsBusy() {
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(prepareShareBean(), session.clone(), "commit fails", null, generateData(100));
+        final RollbackException rolledBack = new RollbackException("The transaction was rolled back.");
+        rolledBack.initCause(new SQLException("could not serialize access", "40001"));
+        final ShareBean bean = new ShareBean(entityManager, settings, null, new FakeUserTransaction().failingCommit(rolledBack));
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(dataId);
+
+        final List<Executable> reads = List.of(
+                () -> bean.fetchData(fetch),
+                () -> bean.prepareContent(session.clone(), dataId, null, null),
+                () -> bean.downloadToken(session.clone(), dataId));
+        for (final Executable read : reads) {
+            final EDSException thrown = assertThrows(EDSException.class, read);
+            assertNotNull(ConflictFailures.busyMessage(thrown), "the client is told to try again");
+        }
+    }
+
+    /** The answer is good, but something else, as the timeout, ended its transaction: it is not given. */
+    @Test
+    void testAReadWhoseTransactionWasMarkedMeanwhileIsNotAnswered() {
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(prepareShareBean(), session, "marked meanwhile", null, generateData(300_000));
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final ShareBean bean = new ShareBean(entityManager, settings, null, transaction);
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(dataId);
+
+        assertThrows(EDSException.class, () -> bean.fetchData(fetch, (member, length) -> transaction.setRollbackOnly()));
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+    }
+
+    @Test
+    void testAnUnknownVersionAloneIsNotDamage() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session.clone(), "another version", null, generateData(100));
+        final ContentDownload download = bean.prepareContent(session.clone(), dataId, null, null);
+        final long id = download.dataId();
+        final byte[] stored = new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.read(connection, id, 0, (int) download.storedLength()));
+        stored[0] = DataFormat.VERSION + 1;
+        rewrite(id, stored);
+
+        final long before = SanityReport.current().failedTotal();
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), bean.prepareContent(session, dataId, null, null).error().getReturnCode());
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), fetchInline(bean, dataId).getReturnCode());
+        assertNotEquals(SanityStatus.FAILED, statusOf(id));
+        assertEquals(before, SanityReport.current().failedTotal());
     }
 
     /**

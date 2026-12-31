@@ -49,7 +49,7 @@ permission: PROCESS_DATA
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail, or the target folder is not in the target Circle or is the folder of a feature, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its reader stopped by a fault of the stone, which marks nothing. Nothing was copied.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or it is of a version of the format which this stone does not know, or its reader stopped by a fault of the stone, which both mark nothing. Nothing was copied.
 - DATABASE_ERROR: EDS is not ready (e.g. the database is invalid), or a database operation failed, also while the content was read; that marks nothing, and nothing was copied.
 
 **Fields:**
@@ -71,7 +71,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile."; in another folder than the root folder, a deleted Circle is answered as the folder).
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail, or the target folder is not in the target Circle or is the folder of a feature, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its reader stopped by a fault of the stone, which marks nothing. Nothing was moved.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or it is of a version of the format which this stone does not know, or its reader stopped by a fault of the stone, which both mark nothing. Nothing was moved.
 - DATABASE_ERROR: EDS is not ready (e.g. the database is invalid), or a database operation failed, also while the content was read; that marks nothing, and nothing was moved.
 
 **Fields:**
@@ -111,7 +111,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: Nothing was found for the given ID or name, or the requesting Member, who hasn't the role `ADMIN`, isn't a Trustee of the given Circle.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or a `dataName` without a `dataId` matches more than one Data Object or folder which the requester may read (in other Circles, or in other folders); nothing is chosen and nothing is returned. Give the `dataId` of the one wanted, or the `circleId` if the matches are in different Circles.
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
-- CRYPTO_ERROR: The stored content could not be decrypted, as it is damaged; the Data Object is marked as failed. Or a key could not be unlocked, or another cryptographic operation failed, which marks nothing.
+- CRYPTO_ERROR: The stored content could not be decrypted, as it is damaged; the Data Object is marked as failed. Or it is of a version of the format which this stone does not know, or a key could not be unlocked, or another cryptographic operation failed, which marks nothing.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
 - SERVICE_BUSY: The Data Object was changed (renamed, moved to another folder, or given another media type or Name Key) while it was read, at each look (up to six). Or, for content of more than 256 KiB, the stone or the Member has as many answers with such content under way as are allowed (it follows from the heap of the stone), and nothing was loaded. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second.
 
@@ -171,7 +171,8 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, isn't visible to the Member, or has no content.
 - ILLEGAL_ACTION: The Data Object is a folder.
 - RANGE_NOT_SATISFIABLE: The `Range` is outside the content; `Content-Range: bytes */<size>` gives the size.
-- INTEGRITY_ERROR: The stored content is damaged.
+- INTEGRITY_ERROR: The stored content is damaged, as it is shorter than its header; the Data Object is marked as failed.
+- CRYPTO_ERROR: The stored content is damaged, as its header or its length is impossible; the Data Object is marked as failed. Or it is of a version of the format which this stone does not know, or a key could not be unlocked, which marks nothing.
 - SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the response starts, try again shortly. Also if the place of the download goes to another request before the first byte of the content is sent. A client which takes the content slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start) has its connection ended.
 
 **Headers:**
@@ -212,7 +213,8 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, isn't visible to the Member, or has no content.
 - ILLEGAL_ACTION: The Data Object is a folder.
 - RANGE_NOT_SATISFIABLE: The `Range` is outside the content.
-- INTEGRITY_ERROR: The stored content is damaged.
+- INTEGRITY_ERROR: The stored content is damaged, as it is shorter than its header; the Data Object is marked as failed.
+- CRYPTO_ERROR: The stored content is damaged, as its header or its length is impossible; the Data Object is marked as failed. Or it is of a version of the format which this stone does not know, or a key could not be unlocked, which marks nothing.
 
 **Headers:** as for `GET /data/{dataId}/content`.
 
@@ -224,6 +226,8 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member, or it has no content.
 - ILLEGAL_ACTION: The Data Object is a folder.
+- INTEGRITY_ERROR: The stored content is damaged, as it is shorter than its header; the Data Object is marked as failed.
+- CRYPTO_ERROR: The stored content is damaged, as its header or its length is impossible; the Data Object is marked as failed. Or it is of a version of the format which this stone does not know, or a key could not be unlocked, which marks nothing.
 
 **Headers:**
 

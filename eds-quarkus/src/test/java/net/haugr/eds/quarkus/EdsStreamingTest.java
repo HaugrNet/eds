@@ -59,6 +59,10 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
+import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -496,6 +500,33 @@ final class EdsStreamingTest {
                 .when().post("/circles/createCircle")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("circleId");
+    }
+
+    @Test
+    void testARefusedDownloadCommitsTheMarkOfTheShortHeader() {
+        final Target target = newTarget("short-header-member");
+        final String authorization = "Bearer " + target.token();
+        final byte[] content = bytes(100);
+        given().header("Authorization", authorization).contentType("application/octet-stream").body(content)
+                .when().put(CONTENT, target.dataId()).then().statusCode(200);
+        final long id = QuarkusTransaction.requiringNew().call(() -> {
+            final long row = entityManager.createQuery("select d.id from DataEntity d where d.metadata.externalId = :object", Long.class)
+                    .setParameter("object", target.dataId()).getSingleResult();
+            final byte[] shortHeader = new byte[5];
+            new DataDao(entityManager).withConnection(connection ->
+                    EncryptedDataStore.write(connection, row, new ByteArrayInputStream(shortHeader), shortHeader.length, HashAlgorithm.SHA_512));
+            return row;
+        });
+        try {
+            given().header("Authorization", authorization).when().get(CONTENT, target.dataId())
+                    .then().statusCode(ReturnCode.INTEGRITY_ERROR.getHttpCode()).body("returnCode", equalTo(ReturnCode.INTEGRITY_ERROR.getCode()));
+            final Object status = QuarkusTransaction.requiringNew().call(() -> entityManager
+                    .createNativeQuery("select sanity_status from eds_data where id = :id").setParameter("id", id).getSingleResult());
+            assertEquals("FAILED", status);
+        } finally {
+            given().header("Authorization", authorization).contentType("application/octet-stream").body(content)
+                    .when().put(CONTENT, target.dataId()).then().statusCode(200);
+        }
     }
 
     @Test

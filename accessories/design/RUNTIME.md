@@ -385,7 +385,7 @@ The Session comes in `Authorization`, or a download token in the query as `token
 | 3 | A folder | 405, "Folders have no content." |
 | 4 | The Trustee row, with `READ` | 403, or 404 if it is gone |
 | 5 | No content | 404, "The Data Object has no content." |
-| 6 | Fewer stored bytes than a header, or a length the format can't have | `INTEGRITY_ERROR`, "The stored content is damaged." for the first |
+| 6 | Fewer stored bytes than a header, an unreadable header or an impossible length | `INTEGRITY_ERROR` for the first, `CRYPTO_ERROR` for the others |
 | 7 | The token's content was replaced or encrypted anew | 401, "The download token is for content which has changed." |
 | 8 | The range | 416, "The range is outside the N bytes of the content.", with `Content-Range: bytes */N` |
 | 9 | No place for a stream, `GET` only | 503 |
@@ -410,6 +410,8 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 3. Each chunk is decrypted, its tag is checked, and only then is it written. Content is copied out in pieces of 64 KiB. Empty content has one chunk, which is checked too.
 4. A failure after the first byte aborts the connection. There is no other sign. One before the first byte, as a first chunk which fails its check, is 500 with a reference.
 
+**Before streaming.** Downloads, the creation of a download token and fetches which check the size before loading content reject a broken header or an impossible length. After the read rolls back, the stone tries to mark the same content as described below. A version of the format which the stone does not know is no damage, as a newer stone may know it: a download, a fetch, a copy and a move refuse the content and mark nothing. Only the rotation of a Circle Secret marks it, as it could not end otherwise. Listings and requests for metadata alone still omit the size when they cannot read it.
+
 **Damage.** A chunk whose tag fails, or stored bytes which end early, make the stone look again whether the content changed. If not, the content is marked `FAILED` (`eds_data.sanity_status`) in a transaction of its own, only if its row still has the checksum which was read and nobody holds the row. A client which leaves, a timeout, a lost place or a failure of the database marks nothing.
 
 ### 5.4 Content in JSON
@@ -427,7 +429,7 @@ The ETag comes from the salt in the header of the content (`DATA.md`). Each writ
 
 **One statement answers a listing.** The page, the number in the whole folder, and the size and thumbnail of each on the page are of one moment. The number is also there for a page behind the end. The statement checks that the folder is still available and the declaration used for expiry is still current. A mismatch restarts the lookup, also by id, within the same six tries.
 
-The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED`; sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
+The checksum is compared, with the algorithm its text names. A wrong one answers `INTEGRITY_ERROR` (592), a tag which fails `CRYPTO_ERROR` (591); both mark the content `FAILED` (an unknown version of the format does not, 5.3); sound content is marked `OK` with a new date. The mark is written only if the row is free and has the same checksum, so a fetch never waits for an upload.
 
 **`copyData` and `moveData`**, also into the same Circle, encrypt anew chunk by chunk, with a new header. Up to the inline limit this is done in memory. Above it, a second connection reads the source, read-only at `REPEATABLE READ`, and hands over pieces of 64 KiB, at most four waiting. Both run with the transaction timeout of the streams. A source which fails its check refuses the request (`INTEGRITY_ERROR`), and is marked `FAILED` after the rollback, for the checksum it had. A failure to read it is 503 or 594, never damage: "The copy was interrupted; try again." or "The content could not be copied, as the database failed while it was read; the stone's log has the cause." Only if the reader stops by a fault of the stone itself it is 592 without a mark. `updateData` with a `folderId` changes the folder only.
 

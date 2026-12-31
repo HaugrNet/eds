@@ -75,6 +75,7 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -719,6 +720,31 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), share().fetchData(fetch).getReturnCode());
         final ProcessDataRequest add = prepareAddDataRequest(MEMBER_2, room, "written", 10);
         assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), share().processData(add).getReturnCode());
+    }
+
+    /** Other requests refuse such content without a mark, but a rotation could never end without one. */
+    @Test
+    void testARotationMarksContentOfAnUnknownVersion() {
+        final String room = room("testARotationMarksContentOfAnUnknownVersion");
+        final Stored newer = add(MEMBER_1, room, "newer", 100);
+        final Stored known = add(MEMBER_1, room, "known", 100);
+        entityManager.flush();
+        final long row = dataEntity(newer.dataId()).getId();
+        final byte[] part = (byte[]) entityManager.createNativeQuery("SELECT part FROM eds_data_parts WHERE data_id = ? AND part_offset = 0")
+                .setParameter(1, row).setMaxResults(1).getSingleResult();
+        part[0] = DataFormat.VERSION + 1;
+        entityManager.createNativeQuery("UPDATE eds_data_parts SET part = ? WHERE data_id = ? AND part_offset = 0")
+                .setParameter(1, part).setParameter(2, row).executeUpdate();
+        entityManager.clear();
+        final long failedBefore = SanityReport.current().failedTotal();
+
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        rotate(room);
+
+        assertEquals(2, keyIds(room).size(), "The retiring secret stays for the content which can't be read.");
+        assertEquals(SanityStatus.FAILED, dataEntity(newer.dataId()).getSanityStatus());
+        assertEquals(failedBefore + 1, SanityReport.current().failedTotal());
+        assertEquals(activeKey(room).getId(), dataEntity(known.dataId()).getKey().getId());
     }
 
     @Test

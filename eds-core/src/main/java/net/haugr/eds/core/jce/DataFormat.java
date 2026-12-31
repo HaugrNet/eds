@@ -129,7 +129,7 @@ public final class DataFormat {
             final ByteBuffer buffer = ByteBuffer.wrap(stored, 0, HEADER_BYTES);
             final byte version = buffer.get();
             if (version != VERSION) {
-                throw new CryptoException("Unsupported data format version " + version + '.');
+                throw CryptoException.unknownFormat(version);
             }
             final int chunkSize = buffer.getInt();
             if ((chunkSize < MIN_CHUNK_SIZE) || (chunkSize > MAX_CHUNK_SIZE)) {

@@ -32,6 +32,7 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.FetchDataTypeResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessDataTypeResponse;
+import net.haugr.eds.core.exceptions.DamagedContentException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.UploadDataManager;
 import net.haugr.eds.core.managers.FetchDataManager;
@@ -42,6 +43,7 @@ import net.haugr.eds.core.model.Settings;
 import jakarta.enterprise.event.Event;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import net.haugr.eds.core.socket.DataChange;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -67,10 +69,11 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>CDI Bean for the Share functionality and final Error handling layer.
- * This is also the layer where transactions are controlled: every business
- * method runs in a transaction (REQUIRED). Even reading requests may write,
- * as the first who comes to a stone without accounts becomes its Stone
- * Administrator.</p>
+ * This is also the layer where transactions are controlled: a business method
+ * runs in the transaction of the container (REQUIRED), or, as those which read
+ * or write content, in one of its own ({@link StreamTransaction}). Even reading
+ * requests may write, as the first who comes to a stone without accounts
+ * becomes its Stone Administrator.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -179,7 +182,7 @@ public class ShareBean {
      * @param <R>     Response type
      * @return The error response
      */
-    private <R extends EDSResponse> R failed(final EDSException e, final BiFunction<ReturnCode, String, R> onError) {
+    private <R> R failed(final EDSException e, final BiFunction<ReturnCode, String, R> onError) {
         // The Exception doesn't reach the transaction interceptor, so
         // anything written before the failure must be rolled back here.
         Transactions.markRollbackOnly(transactions);
@@ -188,6 +191,36 @@ public class ShareBean {
         LOGGER.debug("The request failed.", e);
 
         return onError.apply(e.getReturnCode(), e.getMessage());
+    }
+
+    /**
+     * Run a read with the ordinary transaction timeout. A malformed header or length can be found before
+     * the body is read. Let the failed transaction end before trying to mark the version which was read.
+     * Only what the read itself refused is an answer: a transaction which can't begin or commit is thrown, as everywhere.
+     */
+    private <R> R readContent(final Supplier<R> read, final BiFunction<ReturnCode, String, R> onError) {
+        final AtomicReference<EDSException> refusal = new AtomicReference<>();
+        final R result = StreamTransaction.run(userTransaction, 0, () -> {
+            R answer;
+            try {
+                answer = read.get();
+            } catch (EDSException e) {
+                refusal.set(e);
+                answer = failed(e, onError);
+            }
+
+            return answer;
+        }, answer -> refusal.get() != null);
+        if (refusal.get() instanceof DamagedContentException damage) {
+            LOGGER.error("The content of the Data Object {} failed its check before it was read: {}", damage.objectId(), damage.getMessage());
+            markDamaged(new DataDao(entityManager), damage.dataId(), damage.objectId(), damage.checksum());
+        }
+
+        return result;
+    }
+
+    private static ContentDownload refusedDownload(final ReturnCode code, final String message) {
+        return ContentDownload.failed(new EDSResponse(code, message));
     }
 
     /**
@@ -200,14 +233,9 @@ public class ShareBean {
      * @param ifRange      If-Range header, or null
      * @return The prepared download, or the error
      */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public ContentDownload prepareContent(final byte[] sessionToken, final String dataId, final String range, final String ifRange) {
-        try {
-            return new DownloadDataManager(settings, entityManager).prepare(sessionToken, dataId, range, ifRange);
-        } catch (EDSException e) {
-            Transactions.markRollbackOnly(transactions);
-            LOGGER.debug("The request failed.", e);
-            return ContentDownload.failed(new EDSResponse(e.getReturnCode(), e.getMessage()));
-        }
+        return readContent(() -> new DownloadDataManager(settings, entityManager).prepare(sessionToken, dataId, range, ifRange), ShareBean::refusedDownload);
     }
 
     /**
@@ -221,15 +249,12 @@ public class ShareBean {
      * @param ifRange       If-Range header, or null
      * @return The prepared download, or the error
      */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public ContentDownload prepareContentWithToken(final String downloadToken, final String dataId, final String range, final String ifRange) {
-        try {
+        return readContent(() -> {
             final DownloadGrant grant = new MediaManager(settings, entityManager).openDownloadToken(downloadToken, dataId);
             return new DownloadDataManager(settings, entityManager).prepare(grant, dataId, range, ifRange);
-        } catch (EDSException e) {
-            Transactions.markRollbackOnly(transactions);
-            LOGGER.debug("The request failed.", e);
-            return ContentDownload.failed(new EDSResponse(e.getReturnCode(), e.getMessage()));
-        }
+        }, ShareBean::refusedDownload);
     }
 
     /**
@@ -240,14 +265,9 @@ public class ShareBean {
      * @param dataId       The Data Object
      * @return The token, or the error
      */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public DownloadTokenResponse downloadToken(final byte[] sessionToken, final String dataId) {
-        try {
-            return new MediaManager(settings, entityManager).downloadToken(sessionToken, dataId);
-        } catch (EDSException e) {
-            Transactions.markRollbackOnly(transactions);
-            LOGGER.debug("The request failed.", e);
-            return new DownloadTokenResponse(e.getReturnCode(), e.getMessage());
-        }
+        return readContent(() -> new MediaManager(settings, entityManager).downloadToken(sessionToken, dataId), DownloadTokenResponse::new);
     }
 
     /**
@@ -487,6 +507,7 @@ public class ShareBean {
         return result;
     }
 
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public FetchDataResponse fetchData(final FetchDataRequest request) {
         return fetchData(request, false);
     }
@@ -498,6 +519,7 @@ public class ShareBean {
      * @param gate    Asked before large content is loaded
      * @return The response
      */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public FetchDataResponse fetchData(final FetchDataRequest request, final ContentGate gate) {
         return fetchData(request, false, gate);
     }
@@ -511,28 +533,24 @@ public class ShareBean {
      * @param metadataOnly True for the metadata only
      * @return The response
      */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public FetchDataResponse fetchData(final FetchDataRequest request, final boolean metadataOnly) {
         return fetchData(request, metadataOnly, ContentGate.OPEN);
     }
 
     private FetchDataResponse fetchData(final FetchDataRequest request, final boolean metadataOnly, final ContentGate gate) {
-        FetchDataResponse response;
-
-        try {
+        return readContent(() -> {
             final FetchDataManager manager = new FetchDataManager(settings, entityManager, metadataOnly);
             manager.askBeforeLoading(gate);
             manager.limitAttempts(authLimit);
             manager.limitWrites(writes);
-            response = manager.perform(request);
+            final FetchDataResponse response = manager.perform(request);
             if (manager.markedFailed()) {
                 // Counted when the mark has committed, so a rollback leaves no count, and at once where there is no transaction.
                 SettingsSharing.afterCommit(transactions, SanityReport::contentFailed);
             }
-        } catch (EDSException e) {
-            response = failed(e, FetchDataResponse::new);
-        }
-
-        return response;
+            return response;
+        }, FetchDataResponse::new);
     }
 
     // =========================================================================

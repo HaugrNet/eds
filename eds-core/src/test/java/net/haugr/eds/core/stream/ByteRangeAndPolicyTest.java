@@ -70,6 +70,8 @@ final class ByteRangeAndPolicyTest {
         assertRange("bytes=" + huge + "-" + huge + "0", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         assertRange("bytes=" + huge + "0-" + huge, 100, ByteRange.Kind.FULL, 0, 0);
         assertRange("bytes=0-" + huge, 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        // To a length: a header full of digits isn't worth to be parsed, and is ignored.
+        assertRange("bytes=10-" + "9".repeat(200), 100, ByteRange.Kind.FULL, 0, 0);
     }
 
     @Test

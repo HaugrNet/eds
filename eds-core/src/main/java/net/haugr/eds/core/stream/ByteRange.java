@@ -44,6 +44,8 @@ public final class ByteRange {
     }
 
     private static final String PREFIX = "bytes=";
+    /** The longest range which is read, in characters; one which is longer is ignored. */
+    private static final int MAX_SPEC = 100;
 
     private final Kind kind;
     private final long first;
@@ -73,14 +75,14 @@ public final class ByteRange {
 
         final String spec = value.substring(PREFIX.length()).trim();
         final int dash = spec.indexOf('-');
-        if (dash < 0) {
+        if ((dash < 0) || (spec.length() > MAX_SPEC)) {
             return full(size);
         }
 
         try {
             final String start = spec.substring(0, dash).trim();
             final String end = spec.substring(dash + 1).trim();
-            // Digits only: a sign is invalid syntax, which Long.parseLong would take.
+            // Digits only: a sign is invalid syntax, which the parser would take.
             if (!(start.isEmpty() || isDigits(start)) || !(end.isEmpty() || isDigits(end))) {
                 return full(size);
             }

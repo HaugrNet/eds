@@ -926,10 +926,24 @@ public class CommonDao {
     public void lockRowsOfCircle(final CircleEntity circle) {
         guarded("lockRowsOfCircle");
         entityManager.flush();
-        entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
+        // An update with data which was waited for may have put a new content row in place of the one it deleted:
+        // the rows are looked for again until there is none which isn't locked yet. That may be none at all, if there was
+        // only the one which was deleted.
+        List<?> locked;
+        List<?> found = lockedContentOf(circle);
+        do {
+            locked = found;
+            found = lockedContentOf(circle);
+        } while (!found.equals(locked));
+        entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = ? ORDER BY id FOR UPDATE")
                 .setParameter(1, circle.getId())
                 .getResultList();
-        entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = ? ORDER BY id FOR UPDATE")
+    }
+
+    /** Locks the content rows of a Circle which are there now; their IDs, in order. */
+    private List<?> lockedContentOf(final CircleEntity circle) {
+        guarded("lockedContentOf");
+        return entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
                 .setParameter(1, circle.getId())
                 .getResultList();
     }

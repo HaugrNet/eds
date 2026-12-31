@@ -761,7 +761,7 @@ A transaction takes the classes it needs from the first to the last.
 | 6 | `eds_circle_storage`, by Circle id | by its `UPDATE` |
 | 7 | `eds_versions`, only for a request which raised the total | `FOR NO KEY UPDATE` |
 
-If a content row disappears while class 3 is being locked, the request finds and locks the rows again before it takes class 4. An inline replacement may have put a new content row there while the request waited.
+If a content row disappears while class 3 is being locked, the request, also the deletion of a Circle, finds and locks the rows again before it takes class 4. An inline replacement may have put a new content row there while the request waited.
 
 The root of the chain and an account which is held are taken in the order of their ids; where they are one row, the stronger lock comes first. The own row comes before another owner's, as both are shared.
 
@@ -831,7 +831,7 @@ PostgreSQL gives a further shared lock of a row while somebody waits to have it 
 - **Content is deleted by its row in `eds_data`**, and the database takes the parts with it; parts are never deleted first.
 - **Overtaken readers.** Between two statements a rotation may end and delete the retiring key row. A reader which then finds a secret or a content it can't open reads its Trustee row once more. If the row changed it goes on with it, or is busy; only what no secret opens is an alarm. Read a Trustee with its Circle, a Session with its Member, an invitation with its Circle and key, each in one statement; read the Trustees before the entries.
 
-**Deadlocks which are left.** Two cases can't be ordered: the first content of an object against its deletion or move, and an add against the deletion of its Circle. PostgreSQL ends one of the two after `deadlock_timeout`; it is busy, nothing is lost, a retry works.
+**Deadlocks which are left.** Two cases can't be ordered: the first content of an object against its deletion, its move or other writes of its content, as there is no content row to lock yet, and an add against the deletion of its Circle. PostgreSQL ends one of the two after `deadlock_timeout`; it is busy, nothing is lost, a retry works.
 
 **H2** has no `FOR SHARE` (a hold is exclusive there), no advisory locks and no queue; it does skip locked rows. That is enough for one stone.
 

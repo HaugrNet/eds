@@ -82,6 +82,7 @@ import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -430,10 +431,12 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
 
     /**
      * An update with data makes a new row for the content. A write which waited for the old row takes the new one before
-     * it goes on to the Data Object, else two writes could hold one of the two each and wait for the other.
+     * it goes on to the Data Object, else two writes could hold one of the two each and wait for the other. The deletion of
+     * the Circle, which takes the content of all its Data Objects, does the same.
      */
-    @Test
-    void testAWriteWhichWaitedForContentWhichWasReplacedHoldsTheNewRow() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAWriteWhichWaitedForContentWhichWasReplacedHoldsTheNewRow(final boolean wholeCircle) throws Exception {
         final WriteLimit limit = limit();
         final String circleId = circleOf(MEMBER_1, unique("replaced"));
         final String dataId = objectIn(circleId, "replaced " + UUID.randomUUID(), 20);
@@ -449,7 +452,13 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
             final ProcessDataResponse updated = shares(first, limit).processData(update);
             assertTrue(updated.isOk(), updated.getReturnMessage());
             final Future<Boolean> second = executor.submit(() -> inOwnTransaction(em -> {
-                new DataDao(em).lockContentWithThumbnails(em.find(MetadataEntity.class, metadata));
+                final DataDao dao = new DataDao(em);
+                final MetadataEntity object = em.find(MetadataEntity.class, metadata);
+                if (wholeCircle) {
+                    dao.lockRowsOfCircle(object.getCircle());
+                } else {
+                    dao.lockContentWithThumbnails(object);
+                }
                 held.countDown();
                 return awaited(release);
             }));

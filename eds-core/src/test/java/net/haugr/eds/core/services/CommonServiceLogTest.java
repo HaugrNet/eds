@@ -208,11 +208,22 @@ final class CommonServiceLogTest {
     void testADownloadAnsweredWithAnErrorIsLoggedAsWarn() {
         final DataService service = new DataService(failingDownloads(ReturnCode.INTEGRITY_ERROR, "The content is damaged."));
         try (LogCapture log = LogCapture.of(DataService.class);
-             Response response = service.downloadContent("an-id", "Bearer AAAA", null, null, null)) {
+             Response response = service.downloadContent("5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a", "Bearer AAAA", null, null, null)) {
             assertEquals(500, response.getStatus());
             assertThat(log.warnings()).singleElement().asString()
                     .startsWith("GET ")
-                    .endsWith(" of the Data Object an-id answered with INTEGRITY_ERROR: The content is damaged.");
+                    .endsWith(" of the Data Object 5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a answered with INTEGRITY_ERROR: The content is damaged.");
+        }
+    }
+
+    /** A locked stone answers before it looks at the ID, which is then any text a client without an account writes in the path. */
+    @Test
+    void testTextInThePlaceOfAnIdIsNotLogged() {
+        final DataService service = new DataService(failingDownloads(ReturnCode.CRYPTO_ERROR, "The stone is locked."));
+        try (LogCapture log = LogCapture.of(DataService.class);
+             Response response = service.downloadContent("x\n2026-12-31 INFO forged", "Bearer AAAA", null, null, null)) {
+            assertEquals(ReturnCode.CRYPTO_ERROR.getHttpCode(), response.getStatus());
+            assertThat(log.warnings()).singleElement().asString().doesNotContain("forged").doesNotContain("\n").contains("(no valid ID)");
         }
     }
 

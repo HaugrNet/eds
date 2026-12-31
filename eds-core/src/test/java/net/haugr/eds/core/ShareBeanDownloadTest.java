@@ -313,6 +313,21 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         }
     }
 
+    /** The answer is good, but something else, as the timeout, ended its transaction: it is not given. */
+    @Test
+    void testAReadWhoseTransactionWasMarkedMeanwhileIsNotAnswered() {
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(prepareShareBean(), session, "marked meanwhile", null, generateData(300_000));
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final ShareBean bean = new ShareBean(entityManager, settings, null, transaction);
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(dataId);
+
+        assertThrows(EDSException.class, () -> bean.fetchData(fetch, (member, length) -> transaction.setRollbackOnly()));
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+    }
+
     @Test
     void testAnUnknownVersionAloneIsNotDamage() {
         final ShareBean bean = prepareShareBean();

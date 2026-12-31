@@ -363,7 +363,7 @@ final class SchemaManagerTest {
             try (LogCapture log = LogCapture.of(SchemaManager.class)) {
                 assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare(), part.getKey().name());
                 assertEquals(1, log.errors().size(), log.errors().toString());
-                assertTrue(log.errors().getFirst().contains("of the EDS schema: " + part.getValue() + ". If it was restored"), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains("of the EDS schema: " + part.getValue() + ". If it is new"), log.errors().toString());
             }
             assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
         }

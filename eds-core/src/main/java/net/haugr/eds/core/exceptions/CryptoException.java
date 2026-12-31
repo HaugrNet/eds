@@ -28,11 +28,14 @@ import java.io.Serial;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-public sealed class CryptoException extends EDSException permits UnsupportedFormatException {
+public final class CryptoException extends EDSException {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+
+    /** Whether the stored content names a version of the format which this stone does not know. */
+    private final boolean unknownFormat;
 
     /**
      * Business Case Constructor, for simple examples where the logic is not
@@ -41,7 +44,30 @@ public sealed class CryptoException extends EDSException permits UnsupportedForm
      * @param message Error description
      */
     public CryptoException(final String message) {
+        this(message, false);
+    }
+
+    private CryptoException(final String message, final boolean unknownFormat) {
         super(ReturnCode.CRYPTO_ERROR, message);
+        this.unknownFormat = unknownFormat;
+    }
+
+    /**
+     * Stored content names a version of the format which this stone does not know. It can't be read, but that alone does
+     * not make it damaged: a newer stone may have written it.
+     *
+     * @param version The version which the header names
+     * @return The failure
+     */
+    public static CryptoException unknownFormat(final byte version) {
+        return new CryptoException("Unsupported data format version " + version + '.', true);
+    }
+
+    /**
+     * @return True if the content is of a version of the format which this stone does not know
+     */
+    public boolean isUnknownFormat() {
+        return unknownFormat;
     }
 
     /**
@@ -55,6 +81,7 @@ public sealed class CryptoException extends EDSException permits UnsupportedForm
      */
     public CryptoException(final String message, final Throwable cause) {
         super(ReturnCode.CRYPTO_ERROR, message, cause);
+        this.unknownFormat = false;
     }
 
     /**
@@ -66,6 +93,7 @@ public sealed class CryptoException extends EDSException permits UnsupportedForm
      */
     public CryptoException(final Throwable cause) {
         super(ReturnCode.CRYPTO_ERROR, FAILED, cause);
+        this.unknownFormat = false;
     }
 
     /** The answer to a cryptographic operation which failed in the JCE. */

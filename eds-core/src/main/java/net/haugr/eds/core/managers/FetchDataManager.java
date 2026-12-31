@@ -33,7 +33,6 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
-import net.haugr.eds.core.exceptions.UnsupportedFormatException;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
@@ -526,10 +525,11 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             response.setRecords(1L);
             // The Object may have the Status Failed, but was corrected.
             status = SanityStatus.OK;
-        } catch (UnsupportedFormatException e) {
-            // The checksum fits, and a newer stone may know this format.
-            throw e;
         } catch (CryptoException e) {
+            if (e.isUnknownFormat()) {
+                // The checksum fits, and a newer stone may know this format.
+                throw e;
+            }
             LOGGER.error("The content of the Data Object {} failed its check while it was fetched: {}", entity.getMetadata().getExternalId(), e.getMessage());
             LOGGER.debug("The failed check of the content of the Data Object {}.", entity.getMetadata().getExternalId(), e);
             response.setReturnCode(e.getReturnCode());

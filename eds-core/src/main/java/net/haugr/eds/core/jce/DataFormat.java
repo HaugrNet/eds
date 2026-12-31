@@ -25,7 +25,6 @@ import java.util.HexFormat;
 import java.util.Objects;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.exceptions.CryptoException;
-import net.haugr.eds.core.exceptions.UnsupportedFormatException;
 
 /**
  * <p>The storage format of Data Objects (DATA.md, "Stored content"), format
@@ -130,7 +129,7 @@ public final class DataFormat {
             final ByteBuffer buffer = ByteBuffer.wrap(stored, 0, HEADER_BYTES);
             final byte version = buffer.get();
             if (version != VERSION) {
-                throw new UnsupportedFormatException(version);
+                throw CryptoException.unknownFormat(version);
             }
             final int chunkSize = buffer.getInt();
             if ((chunkSize < MIN_CHUNK_SIZE) || (chunkSize > MAX_CHUNK_SIZE)) {

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,6 +47,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import jakarta.transaction.RollbackException;
+import org.junit.jupiter.api.function.Executable;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -286,6 +290,27 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         assertEquals(before + 1, SanityReport.current().failedTotal());
         assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), bean.prepareContent(session, dataId, null, null).error().getReturnCode());
         assertEquals(before + 1, SanityReport.current().failedTotal());
+    }
+
+    /** What the read refuses is an answer; a transaction which can't be committed is not, and is told as busy (RUNTIME.md, "Transactions"). */
+    @Test
+    void testAReadWhoseCommitFailsIsThrownAndToldAsBusy() {
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(prepareShareBean(), session.clone(), "commit fails", null, generateData(100));
+        final RollbackException rolledBack = new RollbackException("The transaction was rolled back.");
+        rolledBack.initCause(new SQLException("could not serialize access", "40001"));
+        final ShareBean bean = new ShareBean(entityManager, settings, null, new FakeUserTransaction().failingCommit(rolledBack));
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(dataId);
+
+        final List<Executable> reads = List.of(
+                () -> bean.fetchData(fetch),
+                () -> bean.prepareContent(session.clone(), dataId, null, null),
+                () -> bean.downloadToken(session.clone(), dataId));
+        for (final Executable read : reads) {
+            final EDSException thrown = assertThrows(EDSException.class, read);
+            assertNotNull(ConflictFailures.busyMessage(thrown), "the client is told to try again");
+        }
     }
 
     @Test

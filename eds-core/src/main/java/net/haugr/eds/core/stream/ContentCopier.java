@@ -223,6 +223,18 @@ public final class ContentCopier {
         return checked && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR);
     }
 
+    /**
+     * Whether a copy or a move marks its source as damaged. It does as {@link #isDamage} says, but not for a version of
+     * the format which this stone does not know, as a newer stone may know it. A rotation marks that too.
+     *
+     * @param failure What {@link #copy} threw
+     * @return True if the source is to be marked
+     */
+    public static boolean isDamagedSource(final EDSException failure) {
+        final boolean unknownFormat = (failure.getCause() instanceof CryptoException crypto) && crypto.isUnknownFormat();
+        return isDamage(failure) && !unknownFormat;
+    }
+
     /** The reader of the source ended without the content and without a failure of the database or of the content. */
     private static final class NotRead extends IOException {
 

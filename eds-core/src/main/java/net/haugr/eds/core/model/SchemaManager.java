@@ -390,7 +390,8 @@ public class SchemaManager {
     private static boolean complete(final Connection connection) throws SQLException, IOException {
         final Set<String> missing = missingObjects(connection);
         if (!missing.isEmpty()) {
-            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it was restored, the restore was cut or had errors: "
+            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it is new, and nothing was ever stored in it, its first "
+                    + "creation was cut: delete it and create it anew. If it was restored, the restore was cut or had errors: "
                     + "restore the whole backup into an empty database. If it was in use, somebody removed them: don't restore, which would lose the newer data, "
                     + "but make them again as eds-schema.sql does. See \"Restore\" in RUNNING.md.", missing.size(), missing);
         }

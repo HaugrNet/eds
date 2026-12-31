@@ -18,7 +18,6 @@ package net.haugr.eds.core.managers;
 
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.DamagedContentException;
-import net.haugr.eds.core.exceptions.UnsupportedFormatException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import org.slf4j.Logger;
@@ -51,9 +50,10 @@ final class ContentSizes {
         try {
             header = DataFormat.Header.read(stored.head());
             size = DataFormat.plaintextLength(stored.storedLength(), header.chunkSize());
-        } catch (UnsupportedFormatException e) {
-            throw e;
         } catch (CryptoException e) {
+            if (e.isUnknownFormat()) {
+                throw e;
+            }
             throw new DamagedContentException(dataId, objectId, checksum, e);
         }
 

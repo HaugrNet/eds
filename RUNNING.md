@@ -2743,6 +2743,8 @@ the same name, or what deletes the content with its Circle.
 
 **The stone refuses a database which lacks a table, a constraint or an index**, and names them in its log:
 "The database lacks 2 of the tables, constraints and indexes of the EDS schema: [...]".
+- *On a new database,* in which nothing was ever stored, its first creation was cut (H2 keeps what was made until
+  then). Delete it and create it anew.
 - *After a restore:* repeat it, with the whole backup into an empty database, as above. The database of the failed
   restore is renamed first, as `createdb` refuses a name which is taken (and so does the rename: take another
   one then); delete `eds_old` yourself once the stone runs and its content is there.

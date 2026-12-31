@@ -143,6 +143,22 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         return new Located(found.dataId(), found.keyId(), stored.storedLength(), checked.size(), header, DataFormat.etag(header), described);
     }
 
+    /**
+     * The access of the Member and the stored content of a Data Object.
+     *
+     * @param trustee The Trustee of the Member in the Circle
+     * @param located The stored content, with its header and size
+     */
+    private record Access(TrusteeEntity trustee, Located located) {
+    }
+
+    private Access access(final MetadataEntity metadata) {
+        // Finding the Trustee checks the access, so it comes before anything
+        // about the content is looked at or told.
+        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        return new Access(trustee, locate(dao, member, metadata));
+    }
+
     private ContentDownload prepareContent(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
         final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
         // An entry of a feature which is switched off, or past its age, isn't read (FEATURES.md).
@@ -152,9 +168,9 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
         }
-        // Check the access before the content, and the content before a stale token.
-        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-        final Located located = locate(dao, member, metadata);
+        // Damaged content is refused before the token is checked.
+        final Access access = access(metadata);
+        final Located located = access.located();
         final String etag = located.etag();
         // A token holds the key of the content it was made for, so it isn't
         // used for other content, and it ends when the content is replaced or
@@ -182,6 +198,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (grant != null) {
             return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey()).byMember(member.getId());
         }
+        final TrusteeEntity trustee = access.trustee();
         final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId)).byMember(member.getId());
         // Content on the retiring secret may be re-encrypted before it is
         // streamed (RUNTIME.md, "Rotating a Circle Secret"), so the new secret

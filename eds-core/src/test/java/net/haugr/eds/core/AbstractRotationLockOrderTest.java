@@ -309,7 +309,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             for (final long id : new long[] { replacement, thumbnail }) {
                 statement.setLong(1, id);
                 try (ResultSet rows = statement.executeQuery()) {
-                    assertFalse(rows.next(), "The content row " + id + " must be locked before taking the object lock.");
+                    final boolean free = rows.next();
+                    assertFalse(free, "The content row " + id + " must be locked before taking the object lock.");
                 }
             }
         }

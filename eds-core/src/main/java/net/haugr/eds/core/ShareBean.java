@@ -69,10 +69,11 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>CDI Bean for the Share functionality and final Error handling layer.
- * This is also the layer where transactions are controlled: every business
- * method runs in a transaction (REQUIRED). Even reading requests may write,
- * as the first who comes to a stone without accounts becomes its Stone
- * Administrator.</p>
+ * This is also the layer where transactions are controlled: a business method
+ * runs in the transaction of the container (REQUIRED), or, as those which read
+ * or write content, in one of its own ({@link StreamTransaction}). Even reading
+ * requests may write, as the first who comes to a stone without accounts
+ * becomes its Stone Administrator.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -195,17 +196,24 @@ public class ShareBean {
     /**
      * Run a read with the ordinary transaction timeout. A malformed header or length can be found before
      * the body is read. Let the failed transaction end before trying to mark the version which was read.
+     * Only what the read itself refused is an answer: a transaction which can't begin or commit is thrown, as everywhere.
      */
     private <R> R readContent(final Supplier<R> read, final BiFunction<ReturnCode, String, R> onError) {
-        R result;
-        try {
-            result = StreamTransaction.run(userTransaction, 0, read);
-        } catch (EDSException e) {
-            if (e instanceof DamagedContentException damage) {
-                LOGGER.error("The content of the Data Object {} failed its check before it was read: {}", damage.objectId(), e.getMessage());
-                markDamaged(new DataDao(entityManager), damage.dataId(), damage.objectId(), damage.checksum());
+        final AtomicReference<EDSException> refusal = new AtomicReference<>();
+        final R result = StreamTransaction.run(userTransaction, 0, () -> {
+            R answer;
+            try {
+                answer = read.get();
+            } catch (EDSException e) {
+                refusal.set(e);
+                answer = failed(e, onError);
             }
-            result = failed(e, onError);
+
+            return answer;
+        }, answer -> refusal.get() != null);
+        if (refusal.get() instanceof DamagedContentException damage) {
+            LOGGER.error("The content of the Data Object {} failed its check before it was read: {}", damage.objectId(), damage.getMessage());
+            markDamaged(new DataDao(entityManager), damage.dataId(), damage.objectId(), damage.checksum());
         }
 
         return result;

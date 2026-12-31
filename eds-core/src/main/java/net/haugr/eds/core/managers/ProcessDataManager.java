@@ -33,7 +33,6 @@ import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
-import net.haugr.eds.core.exceptions.UnsupportedFormatException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
@@ -445,8 +444,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                     // Large content may have taken minutes, as an upload may.
                     return large ? LockTimeout.waitLongerAtTheEnd(connection, checksum) : checksum;
                 } catch (EDSException e) {
-                    // Content of a format which only a newer stone knows is no damage.
-                    if (ContentCopier.isDamage(e) && !(e.getCause() instanceof UnsupportedFormatException)) {
+                    if (ContentCopier.isDamagedSource(e)) {
                         damagedSource = new DamagedSource(lockedId, oldMetadataEntity.getExternalId(), sourceChecksum);
                     }
                     throw e;

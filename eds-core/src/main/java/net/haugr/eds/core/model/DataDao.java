@@ -303,7 +303,9 @@ public class DataDao extends CommonDao {
                 final boolean gone = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? FOR UPDATE")
                         .setParameter(1, id)
                         .getResultList().isEmpty();
-                complete = complete && !gone;
+                if (gone) {
+                    complete = false;
+                }
             }
         } while (!complete);
     }

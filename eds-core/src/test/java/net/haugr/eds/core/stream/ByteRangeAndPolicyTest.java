@@ -51,6 +51,7 @@ final class ByteRangeAndPolicyTest {
         assertRange("bytes=100-", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         assertRange("bytes=-0", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         assertRange("bytes=0-", 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=-5", 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         // Ignored: multiple ranges, other units, invalid syntax.
         assertRange("bytes=0-1,5-6", 100, ByteRange.Kind.FULL, 0, 0);
         assertRange("items=0-1", 100, ByteRange.Kind.FULL, 0, 0);

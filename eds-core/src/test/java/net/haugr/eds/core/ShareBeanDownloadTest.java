@@ -923,6 +923,33 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
     }
 
+    /** Content which is deleted after its download was prepared: nothing goes out, and the download may be prepared again. */
+    @Test
+    void testContentDeletedBeforeTheStreamBeginsIsNotDamage() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "deleted before the stream", null, generateData(1000));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+        final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setDataId(dataId);
+        assertTrue(bean.processData(delete).isOk());
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> new DataDao(entityManager).withConnection(connection -> {
+            try {
+                ContentStreamer.stream(connection, download, output, 1024);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return null;
+        }));
+        final ContentStreamer.ContentException cause = assertInstanceOf(ContentStreamer.ContentException.class, thrown.getCause());
+        assertFalse(cause.isDamaged());
+        assertEquals("The content changed while the download started.", cause.getMessage());
+        assertEquals(0, output.size());
+    }
+
     /**
      * Without a snapshot (H2) content which is replaced while it is streamed
      * ends early or fails a tag. That is a change, not damage.

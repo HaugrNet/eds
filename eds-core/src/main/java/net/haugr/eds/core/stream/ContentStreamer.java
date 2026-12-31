@@ -24,6 +24,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -240,7 +241,7 @@ public final class ContentStreamer {
         boolean changed;
         try {
             // A rotation keeps the header and the length.
-            changed = changed(connection, download) || (row == null) || !row.equals(storedRow(connection, download.dataId()));
+            changed = changed(connection, download) || !Objects.equals(row, storedRow(connection, download.dataId()));
         } catch (SQLException | EDSException e) {
             cause.addSuppressed(e);
             changed = true;

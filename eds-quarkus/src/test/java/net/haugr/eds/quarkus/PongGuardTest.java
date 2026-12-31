@@ -108,7 +108,8 @@ final class PongGuardTest {
 
     @Test
     void testTextCutInsideMalformedAndUnfinishedCharacters() {
-        checkCuts(new byte[] { (byte) 0xC2, 65, (byte) 0xED, (byte) 0xA0, (byte) 0x80,
+        // Among them bytes which begin no character at all.
+        checkCuts(new byte[] { (byte) 0xC2, 65, (byte) 0xFF, (byte) 0xF5, (byte) 0x80, (byte) 0xED, (byte) 0xA0, (byte) 0x80,
                 (byte) 0x80, (byte) 0xE2, (byte) 0x82, (byte) 0xF0, (byte) 0x9F, (byte) 0x98 });
     }
 
@@ -137,6 +138,23 @@ final class PongGuardTest {
             } finally {
                 channel.finishAndReleaseAll();
             }
+        }
+    }
+
+    /** The connection goes on without the handlers, if they can't be set: the session is none of the library, or its pipeline is another. */
+    @Test
+    void testAConnectionWhichCannotBeGuardedGoesOn() {
+        assertDoesNotThrow(() -> new PongGuard().protect(null));
+
+        final FrameHandler handler = new FrameHandler();
+        final EmbeddedChannel channel = channel(handler);
+        try {
+            PongGuard.install(channel, "a handler which is not there");
+            assertEquals(List.of("frames"), channel.pipeline().names().stream().filter(name -> name.startsWith("eds-") || name.equals("frames")).toList());
+            channel.writeInbound(new TextWebSocketFrame("still read"));
+            assertEquals("still read", handler.decoded.toString());
+        } finally {
+            channel.finishAndReleaseAll();
         }
     }
 

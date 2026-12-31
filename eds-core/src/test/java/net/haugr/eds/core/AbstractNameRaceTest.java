@@ -478,10 +478,10 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /**
      * An update with data makes a new row for the content. If it takes the row away which an upload has found, just before the
-     * upload locks it, the upload looks again, holds the new row, and is stored in it.
+     * upload locks it, the upload is not refused.
      */
     @Test
-    void testAnUploadWhoseContentRowIsReplacedMeanwhileIsStoredInTheNewRow() {
+    void testAnUploadWhoseContentRowIsReplacedBeforeTheLockIsNotRefused() {
         final String circle = createCircle("upload after a replacement");
         final String file = addCommitted(circle, "Replaced before the lock");
         final byte[] token = token(MEMBER_1);

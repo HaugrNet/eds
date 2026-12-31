@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -914,8 +915,9 @@ public class CommonDao {
      * Object (or a key share of it, or of its folder, for a row it adds), and
      * then its Trustee row and the stored bytes (RUNTIME.md, "The one order"), so the deletion
      * waits for the writes which hold some of them, and the writes which come
-     * later wait for the deletion, holding none. Except for one: an add of a
-     * Data Object or folder has a key share of the Circle's row, by the foreign
+     * later wait for the deletion, holding none. Except for two: the first
+     * content of a Data Object has no row which could be locked before it is
+     * there, and an add of a Data Object or folder has a key share of the Circle's row, by the foreign
      * key, when it waits for its folder, and the deletion waits for that key
      * share when it deletes the Circle. PostgreSQL ends one of the two after
      * about a second, and it is answered as busy; nothing is lost. The locks are exclusive ({@code FOR UPDATE}), so they wait for
@@ -926,24 +928,19 @@ public class CommonDao {
     public void lockRowsOfCircle(final CircleEntity circle) {
         guarded("lockRowsOfCircle");
         entityManager.flush();
-        // An update with data which was waited for may have put a new content row in place of the one it deleted:
-        // the rows are looked for again until there is none which isn't locked yet. That may be none at all, if there was
-        // only the one which was deleted.
-        List<?> locked;
-        List<?> found = lockedContentOf(circle);
+        // An update with data which was waited for may have put a new content row in place of the one it deleted. A row which
+        // was there and is not among the locked ones is gone, so they are looked for again until all which were there are locked.
+        boolean complete;
         do {
-            locked = found;
-            found = lockedContentOf(circle);
-        } while (!found.equals(locked));
+            final List<?> there = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE metadata_id IN (SELECT id FROM eds_metadata WHERE circle_id = ?)")
+                    .setParameter(1, circle.getId())
+                    .getResultList();
+            final List<?> locked = entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
+                    .setParameter(1, circle.getId())
+                    .getResultList();
+            complete = new HashSet<>(locked).containsAll(there);
+        } while (!complete);
         entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = ? ORDER BY id FOR UPDATE")
-                .setParameter(1, circle.getId())
-                .getResultList();
-    }
-
-    /** Locks the content rows of a Circle which are there now; their IDs, in order. */
-    private List<?> lockedContentOf(final CircleEntity circle) {
-        guarded("lockedContentOf");
-        return entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
                 .setParameter(1, circle.getId())
                 .getResultList();
     }

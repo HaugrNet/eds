@@ -1540,7 +1540,8 @@
               "type" : "object",
               "additionalProperties" : {
                 "type" : "string"
-              }
+              },
+              "nullable" : true
             }
           }
         } ]

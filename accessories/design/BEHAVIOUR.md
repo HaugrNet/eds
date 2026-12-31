@@ -580,7 +580,7 @@ A name whose fold is over 75 (a label: 512) or whose skeleton is over 256 charac
 
 ## Settings
 
-Read and changed with `POST /settings`; stored in the database, sealed as a whole, and the same for all stones of a database. The environment of a stone is in `RUNNING.md`. A request without `settings`, or with an empty map, only reads.
+Read and changed with `POST /settings`; stored in the database, sealed as a whole, and the same for all stones of a database. The environment of a stone is in `RUNNING.md`. A request only reads when `settings` is omitted, null or an empty map.
 
 - **A request with entries is stored whole or refused whole.** Keys and values are trimmed, and have at most 256 characters. The values are compared with the rows in the database, under the lock of the settings, not with the stone's memory, which may be behind; a value equal to the stored one changes nothing.
 - An unknown key is stored as a custom setting; an empty value deletes it. An empty value for a setting of the table is refused, but for `eds.stone.name` and `eds.cors.value`.

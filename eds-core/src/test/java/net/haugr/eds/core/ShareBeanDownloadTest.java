@@ -935,8 +935,9 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         delete.setDataId(dataId);
         assertTrue(bean.processData(delete).isOk());
 
+        final DataDao dao = new DataDao(entityManager);
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
-        final UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> new DataDao(entityManager).withConnection(connection -> {
+        final UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> dao.withConnection(connection -> {
             try {
                 ContentStreamer.stream(connection, download, output, 1024);
             } catch (IOException e) {

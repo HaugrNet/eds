@@ -60,6 +60,18 @@ final class ByteRangeAndPolicyTest {
         assertEquals(1, ByteRange.parse("bytes=3-3", 10).length());
     }
 
+    /** RFC 9110 names no largest number: one beyond the content, or beyond a long, is taken for what it is. */
+    @Test
+    void testANumberMayBeLargerThanALong() {
+        final String huge = "18446744073709551615";
+        assertRange("bytes=10-" + huge, 100, ByteRange.Kind.PARTIAL, 10, 99);
+        assertRange("bytes=-" + huge, 100, ByteRange.Kind.PARTIAL, 0, 99);
+        assertRange("bytes=" + huge + "-", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=" + huge + "-" + huge + "0", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=" + huge + "0-" + huge, 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=0-" + huge, 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+    }
+
     @Test
     void testASignIsInvalidSyntaxNotANumber() {
         assertRange("bytes=+5-+9", 100, ByteRange.Kind.FULL, 0, 0);

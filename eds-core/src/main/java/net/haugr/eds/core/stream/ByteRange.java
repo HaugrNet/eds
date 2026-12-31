@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.stream;
 
+import java.math.BigInteger;
 import java.util.Locale;
 
 /**
@@ -84,7 +85,7 @@ public final class ByteRange {
                 return full(size);
             }
 
-            return start.isEmpty() ? suffix(Long.parseLong(end), size) : fromTo(start, end, size);
+            return start.isEmpty() ? suffix(new BigInteger(end), size) : fromTo(start, end, size);
         } catch (NumberFormatException _) {
             return full(size);
         }
@@ -94,26 +95,27 @@ public final class ByteRange {
         return text.chars().allMatch(c -> (c >= '0') && (c <= '9'));
     }
 
-    /** A suffix range: the last n bytes. */
-    private static ByteRange suffix(final long suffix, final long size) {
-        return ((suffix <= 0) || (size == 0))
+    /** A suffix range: the last n bytes, which may be any number. */
+    private static ByteRange suffix(final BigInteger suffix, final long size) {
+        return ((suffix.signum() <= 0) || (size == 0))
                 ? unsatisfiable()
-                : new ByteRange(Kind.PARTIAL, Math.max(0, size - suffix), size - 1);
+                : new ByteRange(Kind.PARTIAL, size - suffix.min(BigInteger.valueOf(size)).longValue(), size - 1);
     }
 
-    /** A range from a first byte, to a last one or to the end. */
+    /** A range from a first byte, to a last one or to the end. A number of the range may be larger than any content. */
     private static ByteRange fromTo(final String start, final String end, final long size) {
-        final long from = Long.parseLong(start);
-        final long to = end.isEmpty() ? Long.MAX_VALUE : Long.parseLong(end);
-        if ((from < 0) || (to < from)) {
+        final BigInteger from = new BigInteger(start);
+        final BigInteger last = BigInteger.valueOf(size - 1);
+        final BigInteger to = end.isEmpty() ? from.max(last) : new BigInteger(end);
+        if (to.compareTo(from) < 0) {
             // Invalid, ignored (RFC 9110, 14.1.1).
             return full(size);
         }
-        if (from >= size) {
+        if (from.compareTo(last) > 0) {
             return unsatisfiable();
         }
 
-        return new ByteRange(Kind.PARTIAL, from, Math.min(to, size - 1));
+        return new ByteRange(Kind.PARTIAL, from.longValue(), to.min(last).longValue());
     }
 
     private static ByteRange full(final long size) {

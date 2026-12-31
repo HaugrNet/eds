@@ -281,28 +281,31 @@ public class DataDao extends CommonDao {
      */
     public void lockContentWithThumbnails(final MetadataEntity metadata) {
         guarded("lockContentWithThumbnails");
-        // The rows are found first, and then locked one by one in the order
-        // of their IDs. In one statement, with "OR metadata_id IN (subquery)",
-        // the index of metadata_id couldn't be used, and PostgreSQL read all
-        // content rows each time; and with
-        // "metadata_id IN (...) ORDER BY id FOR UPDATE", H2 locks the rows in
-        // the order of that index, not of their IDs. A row added between the
-        // two steps is a new thumbnail, which no other request holds yet.
-        final List<Long> ids = new ArrayList<>();
-        for (final Object id : entityManager.createNativeQuery("SELECT d.id FROM eds_data d WHERE d.metadata_id = ? "
-                        + "UNION ALL SELECT d.id FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id "
-                        + "JOIN eds_datatypes t ON t.id = m.datatype_id WHERE m.parent_id = ? AND t.datatype_name = 'thumbnail'")
-                .setParameter(1, metadata.getId())
-                .setParameter(2, metadata.getId())
-                .getResultList()) {
-            ids.add(((Number) id).longValue());
-        }
-        ids.sort(null);
-        for (final Long id : ids) {
-            entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? FOR UPDATE")
-                    .setParameter(1, id)
-                    .getResultList();
-        }
+        // Find rows first, then lock them in ID order. In one statement, with "OR metadata_id IN (subquery)", the index of
+        // metadata_id couldn't be used, and PostgreSQL read all content rows each time; and with "metadata_id IN (...) ORDER BY
+        // id FOR UPDATE", H2 locks the rows in the order of that index, not of their IDs. A row which is gone when it is to be
+        // locked may have been replaced by a new one, as an update with data does, while this request waited: that one is
+        // looked for and locked too, as the content is locked before the Data Object.
+        boolean complete;
+        do {
+            final List<Long> ids = new ArrayList<>();
+            for (final Object id : entityManager.createNativeQuery("SELECT d.id FROM eds_data d WHERE d.metadata_id = ? "
+                            + "UNION ALL SELECT d.id FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id "
+                            + "JOIN eds_datatypes t ON t.id = m.datatype_id WHERE m.parent_id = ? AND t.datatype_name = 'thumbnail'")
+                    .setParameter(1, metadata.getId())
+                    .setParameter(2, metadata.getId())
+                    .getResultList()) {
+                ids.add(((Number) id).longValue());
+            }
+            ids.sort(null);
+            complete = true;
+            for (final Long id : ids) {
+                final boolean gone = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? FOR UPDATE")
+                        .setParameter(1, id)
+                        .getResultList().isEmpty();
+                complete = complete && !gone;
+            }
+        } while (!complete);
     }
 
     /**

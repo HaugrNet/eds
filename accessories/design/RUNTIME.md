@@ -761,6 +761,8 @@ A transaction takes the classes it needs from the first to the last.
 | 6 | `eds_circle_storage`, by Circle id | by its `UPDATE` |
 | 7 | `eds_versions`, only for a request which raised the total | `FOR NO KEY UPDATE` |
 
+If a content row disappears while class 3 is being locked, the request finds and locks the rows again before it takes class 4. An inline replacement may have put a new content row there while the request waited.
+
 The root of the chain and an account which is held are taken in the order of their ids; where they are one row, the stronger lock comes first. The own row comes before another owner's, as both are shared.
 
 **Two classes of writers.** Writers of content take 3, 4, 5, 6. Writers of entries take 2, 5, 3, 4, 6. This is safe only as the rows of 3 and 4 are never the same: no write of content touches an entry, no write of an entry touches a file. The common rule is **the Trustee row before the stored bytes**. Nothing is held on 5 to 7 while a body streams.

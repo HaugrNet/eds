@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,9 +71,11 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.WriteLimit;
@@ -422,6 +425,62 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
             em.getTransaction().commit();
 
             return response;
+        }
+    }
+
+    /**
+     * An update with data makes a new row for the content. A write which waited for the old row takes the new one before
+     * it goes on to the Data Object, else two writes could hold one of the two each and wait for the other.
+     */
+    @Test
+    void testAWriteWhichWaitedForContentWhichWasReplacedHoldsTheNewRow() throws Exception {
+        final WriteLimit limit = limit();
+        final String circleId = circleOf(MEMBER_1, unique("replaced"));
+        final String dataId = objectIn(circleId, "replaced " + UUID.randomUUID(), 20);
+        final long metadata = metadataIdOf(dataId);
+        final long before = dataIdOf(metadata);
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            first.getTransaction().begin();
+            final ProcessDataRequest update = dataRequest(Action.UPDATE, dataId, circleId, null);
+            update.setData(generateData(30));
+            final ProcessDataResponse updated = shares(first, limit).processData(update);
+            assertTrue(updated.isOk(), updated.getReturnMessage());
+            final Future<Boolean> second = executor.submit(() -> inOwnTransaction(em -> {
+                new DataDao(em).lockContentWithThumbnails(em.find(MetadataEntity.class, metadata));
+                held.countDown();
+                return awaited(release);
+            }));
+            BlockedSessions.awaitStrict(database, 1, second);
+            first.getTransaction().commit();
+
+            assertTrue(held.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            final long after = dataIdOf(metadata);
+            assertNotEquals(before, after);
+            final Future<Boolean> third = executor.submit(() -> {
+                try (Connection holder = holder()) {
+                    lock(holder, LockSql.LOCK_DATA, after);
+                    holder.rollback();
+                }
+                return true;
+            });
+            BlockedSessions.awaitStrict(database, 1, third);
+            release.countDown();
+            assertTrue(second.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(third.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    private static boolean awaited(final CountDownLatch latch) {
+        try {
+            return latch.await(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

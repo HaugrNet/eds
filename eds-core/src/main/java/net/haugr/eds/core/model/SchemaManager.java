@@ -319,8 +319,10 @@ public class SchemaManager {
     private static boolean existsDespite(final SQLException failure, final Connection connection) {
         boolean exists = false;
         try {
-            exists = tableExists(connection.getMetaData(), VERSION_TABLE);
-        } catch (SQLException e) {
+            // H2 commits each CREATE separately. The version table alone
+            // can be the first part of our own failed attempt.
+            exists = tableExists(connection.getMetaData(), VERSION_TABLE) && missingObjects(connection).isEmpty();
+        } catch (SQLException | IOException e) {
             failure.addSuppressed(e);
         }
 
@@ -386,6 +388,16 @@ public class SchemaManager {
      * @return False if the database lacks some, which the log names
      */
     private static boolean complete(final Connection connection) throws SQLException, IOException {
+        final Set<String> missing = missingObjects(connection);
+        if (!missing.isEmpty()) {
+            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it was restored, the restore was cut or had errors: "
+                    + "restore the whole backup into an empty database. If it was in use, somebody removed them: don't restore, which would lose the newer data, "
+                    + "but make them again as eds-schema.sql does. See \"Restore\" in RUNNING.md.", missing.size(), missing);
+        }
+        return missing.isEmpty();
+    }
+
+    private static Set<String> missingObjects(final Connection connection) throws SQLException, IOException {
         final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
         final Set<String> missing = scriptNames();
         try (Statement statement = connection.createStatement();
@@ -394,13 +406,7 @@ public class SchemaManager {
                 missing.remove(found.getString(1).toLowerCase(Locale.ROOT));
             }
         }
-
-        if (!missing.isEmpty()) {
-            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it was restored, the restore was cut or had errors: "
-                    + "restore the whole backup into an empty database. If it was in use, somebody removed them: don't restore, which would lose the newer data, "
-                    + "but make them again as eds-schema.sql does. See \"Restore\" in RUNNING.md.", missing.size(), missing);
-        }
-        return missing.isEmpty();
+        return missing;
     }
 
     /**

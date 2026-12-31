@@ -224,6 +224,19 @@ final class SchemaManagerTest {
         assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
     }
 
+    @Test
+    void testPartialH2CreationReportsTheStatementFailure() throws SQLException {
+        final DataSource database = newDatabase();
+        final SQLException failure = new SQLException("schema creation interrupted");
+        final WatchedDatabase watched = new WatchedDatabase(database).failingAfter(5, failure);
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(watched.dataSource()).prepare());
+            assertEquals(1, count(database, Sql.COUNT_VERSIONS));
+            assertTrue(log.errorsWithStack().stream().anyMatch(line -> line.contains(failure.getMessage())), log.errorsWithStack().toString());
+        }
+    }
+
     /** Whatever ends the creation, its transaction is undone before auto-commit is switched on, which would commit it. */
     @Test
     void testAFailedCreationIsUndoneBeforeAutoCommitIsSwitchedOn() {

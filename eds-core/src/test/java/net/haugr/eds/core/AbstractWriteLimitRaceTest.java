@@ -17,6 +17,8 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,9 +72,11 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.WriteLimit;
@@ -81,6 +85,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>What a long write does to the writes which wait for the rows it holds,
@@ -102,6 +107,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
 
     private static final int WAIT_SECONDS = 30;
+    /** For a step which waits longer than the requests of these tests do; H2 keeps the short wait of a request on its connection. */
+    private static final long LONG_WAIT_MILLIS = 10_000;
     private static final int PER_MEMBER = 4;
     private static final int PER_STONE = 8;
     private static LockDatabase database;
@@ -422,6 +429,121 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
             em.getTransaction().commit();
 
             return response;
+        }
+    }
+
+    /**
+     * An update with data makes a new row for the content. A write which waited for the old row takes the new one before
+     * it goes on to the Data Object, else two writes could hold one of the two each and wait for the other. The deletion of
+     * the Circle, which takes the content of all its Data Objects, does the same.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAWriteWhichWaitedForContentWhichWasReplacedHoldsTheNewRow(final boolean wholeCircle) throws Exception {
+        final WriteLimit limit = limit();
+        final String circleId = circleOf(MEMBER_1, unique("replaced"));
+        final String dataId = objectIn(circleId, "replaced " + UUID.randomUUID(), 20);
+        final long metadata = metadataIdOf(dataId);
+        final long before = dataIdOf(metadata);
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            replaceUncommitted(first, limit, circleId, dataId);
+            final Future<Boolean> second = executor.submit(() -> inOwnTransaction(em -> {
+                final DataDao dao = new DataDao(em);
+                dao.limitLockWait(LONG_WAIT_MILLIS);
+                final MetadataEntity object = em.find(MetadataEntity.class, metadata);
+                if (wholeCircle) {
+                    dao.lockRowsOfCircle(object.getCircle());
+                } else {
+                    dao.lockContentWithThumbnails(object);
+                }
+                held.countDown();
+                return awaited(release);
+            }));
+            BlockedSessions.awaitStrict(database, 1, second);
+            first.getTransaction().commit();
+
+            assertTrue(held.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            final long after = dataIdOf(metadata);
+            assertNotEquals(before, after);
+            assertHeld(executor, after, second, release);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /**
+     * The content is replaced once more while the deletion of the Circle looks for it again: two looks which find the same rows
+     * don't tell that all are held, as a row which is waited for and then gone is in none of them.
+     */
+    @Test
+    void testTheDeletionOfACircleHoldsContentWhichWasReplacedTwice() throws Exception {
+        final WriteLimit limit = limit();
+        final String circleId = circleOf(MEMBER_1, unique("replaced twice"));
+        final String dataId = objectIn(circleId, "twice " + UUID.randomUUID(), 20);
+        final String other = objectIn(circleId, "other " + UUID.randomUUID(), 20);
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        try (EntityManager first = own.createEntityManager(); EntityManager next = own.createEntityManager(); Connection holder = holder();
+             ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            // The first look can't end before the second replacement is under way.
+            lock(holder, LockSql.LOCK_DATA, dataIdOf(metadataIdOf(other)));
+            replaceUncommitted(first, limit, circleId, dataId);
+            final Future<Boolean> deletion = executor.submit(() -> inOwnTransaction(em -> {
+                final CommonDao dao = new CommonDao(em);
+                dao.limitLockWait(LONG_WAIT_MILLIS);
+                dao.lockRowsOfCircle(dao.find(CircleEntity.class, circleId));
+                held.countDown();
+                return awaited(release);
+            }));
+            BlockedSessions.awaitStrict(database, 1, deletion);
+            first.getTransaction().commit();
+            replaceUncommitted(next, limit, circleId, dataId);
+            holder.rollback();
+            assertFalse(held.await(500, TimeUnit.MILLISECONDS));
+            BlockedSessions.awaitStrict(database, 1, deletion);
+            next.getTransaction().commit();
+
+            assertTrue(held.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertHeld(executor, dataIdOf(metadataIdOf(dataId)), deletion, release);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** Replaces the content of a Data Object in a transaction which stays open. */
+    private void replaceUncommitted(final EntityManager em, final WriteLimit limit, final String circleId, final String dataId) {
+        em.getTransaction().begin();
+        final ProcessDataRequest update = dataRequest(Action.UPDATE, dataId, circleId, null);
+        update.setData(generateData(30));
+        final ProcessDataResponse updated = shares(em, limit).processData(update);
+        assertTrue(updated.isOk(), updated.getReturnMessage());
+    }
+
+    /** Another request waits for the content row until the one which is to hold it is released. */
+    private static void assertHeld(final ExecutorService executor, final long content, final Future<Boolean> holds, final CountDownLatch release) throws Exception {
+        final Future<Boolean> waiting = executor.submit(() -> {
+            try (Connection holder = holder()) {
+                lock(holder, LockSql.LOCK_DATA, content);
+                holder.rollback();
+            }
+            return true;
+        });
+        BlockedSessions.awaitStrict(database, 1, waiting);
+        release.countDown();
+        assertTrue(holds.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(waiting.get(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private static boolean awaited(final CountDownLatch latch) {
+        try {
+            return latch.await(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

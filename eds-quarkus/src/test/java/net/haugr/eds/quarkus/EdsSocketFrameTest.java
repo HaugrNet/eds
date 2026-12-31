@@ -26,6 +26,7 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.WebSocket;
@@ -51,14 +52,13 @@ import org.junit.jupiter.api.Test;
  * <p>A text frame is cut by the WebSocket layer of Quarkus before the endpoint
  * sees it, and its limit is a build time property, so only the application as
  * built tells it. The JDK client splits a message into several frames and
- * would pass with any limit; a browser sends one frame per message. So this
- * test writes ONE frame with the Vert.x WebSocket client.</p>
+ * would pass with any limit. A browser may send one or several frames.
+ * The Vert.x client lets this test choose the frame boundaries.</p>
  *
  * <p>A message of several frames is bounded by the endpoint, not by the
  * library (which does not bound it at all): its characters are counted over
- * the fragments, 64 KiB before AUTH and 256 KiB after, and over it the
- * connection is closed with 1009. The tests write the fragments one by one
- * (text frame without FIN, then continuation frames), with ASCII only.</p>
+ * the fragments, 64 Ki before AUTH and 256 Ki after, and over it the
+ * connection is closed with 1009. A cut can fall inside a character.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -210,6 +210,32 @@ final class EdsSocketFrameTest {
         }
     }
 
+    @Test
+    void testTextOfAReferenceCutInsideCharacters() throws Exception {
+        final String reference = "ø€😃";
+        try (Link link = open()) {
+            link.fragment("{\"type\":\"AUTH\",\"token\":\"" + login() + "\",\"ref\":\"", true, false);
+            link.continuations(reference + "\"}", 1);
+            final JsonPath reply = JsonPath.from(link.next().text());
+            assertEquals("READY", reply.getString("type"));
+            assertEquals(reference, reply.getString("ref"));
+        }
+    }
+
+    @Test
+    void testTextCutInsideCharactersCountsEachCharacterOnce() throws Exception {
+        try (Link link = authenticated()) {
+            // The same unrecognised message at the limit and one beyond it, in two bytes per character.
+            final String text = "ø".repeat(256 * KIB - 1);
+            link.fragment("ø", true, false);
+            link.continuations(text, 128 * KIB - 1);
+            link.expectAnswer();
+            link.fragment("ø", true, false);
+            link.continuations(text + "ø", 128 * KIB - 1);
+            link.expectClose(TOO_BIG);
+        }
+    }
+
     private String login() {
         return given().contentType(ContentType.JSON)
                 .body("""
@@ -314,6 +340,16 @@ final class EdsSocketFrameTest {
                 return true;
             } catch (ExecutionException _) {
                 return false;
+            }
+        }
+
+        /** The rest of a message in parts of a given number of bytes, even through a character. */
+        private void continuations(final String rest, final int size) throws Exception {
+            final Buffer bytes = Buffer.buffer(rest);
+            for (int at = 0; at < bytes.length(); at += size) {
+                final int end = Math.min(bytes.length(), at + size);
+                final WebSocketFrame frame = WebSocketFrame.continuationFrame(bytes.slice(at, end), end == bytes.length());
+                socket.writeFrame(frame).toCompletionStage().toCompletableFuture().get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
             }
         }
 

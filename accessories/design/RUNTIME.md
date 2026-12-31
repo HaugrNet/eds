@@ -571,6 +571,7 @@ One WebSocket, `/api/v1/socket`, for live work with the features of Circles. Ope
 - One JSON object in one text message. Fields which don't apply are left out. What follows the object is ignored.
 - `ref` (at most 256 characters by the contract; the stone does not check it) is chosen by the client and returned in the answer to that frame.
 - A frame of the WebSocket has at most 256 KiB. A message, of one frame or several, has at most 256 Ki characters, before AUTH 64 Ki; beyond that the connection is closed with 1009.
+- A cut inside a UTF-8 character does not change the text or its count. The stone carries up to three unfinished bytes to the next text fragment before decoding. It passes even an empty first fragment on. Invalid UTF-8 is accepted with replacement characters, as in a single frame.
 - Received frames of a connection are handled one after the other, on the worker threads of the requests. What is sent goes out on another thread, in order, so a client which does not read holds up nobody else.
 - The `Origin` is not checked: without the token a page of another site can do nothing with a connection.
 
@@ -760,6 +761,8 @@ A transaction takes the classes it needs from the first to the last.
 | 6 | `eds_circle_storage`, by Circle id | by its `UPDATE` |
 | 7 | `eds_versions`, only for a request which raised the total | `FOR NO KEY UPDATE` |
 
+If a content row disappears while class 3 is being locked, the request, also the deletion of a Circle, finds and locks the rows again before it takes class 4. An inline replacement may have put a new content row there while the request waited.
+
 The root of the chain and an account which is held are taken in the order of their ids; where they are one row, the stronger lock comes first. The own row comes before another owner's, as both are shared.
 
 **Two classes of writers.** Writers of content take 3, 4, 5, 6. Writers of entries take 2, 5, 3, 4, 6. This is safe only as the rows of 3 and 4 are never the same: no write of content touches an entry, no write of an entry touches a file. The common rule is **the Trustee row before the stored bytes**. Nothing is held on 5 to 7 while a body streams.
@@ -828,7 +831,7 @@ PostgreSQL gives a further shared lock of a row while somebody waits to have it 
 - **Content is deleted by its row in `eds_data`**, and the database takes the parts with it; parts are never deleted first.
 - **Overtaken readers.** Between two statements a rotation may end and delete the retiring key row. A reader which then finds a secret or a content it can't open reads its Trustee row once more. If the row changed it goes on with it, or is busy; only what no secret opens is an alarm. Read a Trustee with its Circle, a Session with its Member, an invitation with its Circle and key, each in one statement; read the Trustees before the entries.
 
-**Deadlocks which are left.** Two cases can't be ordered: the first content of an object against its deletion or move, and an add against the deletion of its Circle. PostgreSQL ends one of the two after `deadlock_timeout`; it is busy, nothing is lost, a retry works.
+**Deadlocks which are left.** Two cases can't be ordered: the first content of an object against its deletion, the deletion of its Circle, its move or other writes of its content, as there is no content row to lock yet, and an add against the deletion of its Circle. PostgreSQL ends one of the two after `deadlock_timeout`; it is busy, nothing is lost, a retry works.
 
 **H2** has no `FOR SHARE` (a hold is exclusive there), no advisory locks and no queue; it does skip locked rows. That is enough for one stone.
 

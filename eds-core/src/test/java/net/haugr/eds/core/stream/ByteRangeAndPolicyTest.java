@@ -51,6 +51,7 @@ final class ByteRangeAndPolicyTest {
         assertRange("bytes=100-", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         assertRange("bytes=-0", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         assertRange("bytes=0-", 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=-5", 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
         // Ignored: multiple ranges, other units, invalid syntax.
         assertRange("bytes=0-1,5-6", 100, ByteRange.Kind.FULL, 0, 0);
         assertRange("items=0-1", 100, ByteRange.Kind.FULL, 0, 0);
@@ -58,6 +59,20 @@ final class ByteRangeAndPolicyTest {
         assertRange("bytes=5-1", 100, ByteRange.Kind.FULL, 0, 0);
         assertRange("bytes=5", 100, ByteRange.Kind.FULL, 0, 0);
         assertEquals(1, ByteRange.parse("bytes=3-3", 10).length());
+    }
+
+    /** RFC 9110 names no largest number: one beyond the content, or beyond a long, is taken for what it is. */
+    @Test
+    void testANumberMayBeLargerThanALong() {
+        final String huge = "18446744073709551615";
+        assertRange("bytes=10-" + huge, 100, ByteRange.Kind.PARTIAL, 10, 99);
+        assertRange("bytes=-" + huge, 100, ByteRange.Kind.PARTIAL, 0, 99);
+        assertRange("bytes=" + huge + "-", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=" + huge + "-" + huge + "0", 100, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        assertRange("bytes=" + huge + "0-" + huge, 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=0-" + huge, 0, ByteRange.Kind.UNSATISFIABLE, 0, 0);
+        // To a length: a header full of digits isn't worth to be parsed, and is ignored.
+        assertRange("bytes=10-" + "9".repeat(200), 100, ByteRange.Kind.FULL, 0, 0);
     }
 
     @Test

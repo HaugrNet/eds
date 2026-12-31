@@ -18,11 +18,15 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.sql.Connection;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -49,11 +53,13 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.ContentStreamer;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -189,6 +195,53 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
             }
             return reader;
         });
+    }
+
+    /**
+     * The content is encrypted anew with the next secret while it is streamed. PostgreSQL streams what it began with; H2 has no
+     * snapshot, so the stream ends, but the content is whole and not called damaged: the length and the header stay the same.
+     */
+    @ParameterizedTest
+    @EnumSource(Turn.class)
+    void testContentWhichARotationMovesWhileItIsStreamedIsNotCalledDamaged(final Turn turn) throws Exception {
+        final String circleId = newCircle("streamed " + turn, MEMBER_2_ID, TrustLevel.READ);
+        final byte[] content = generateData(5 << 20);
+        final String dataId = ok(send(data(Action.ADD, null, request -> {
+            request.setCircleId(circleId);
+            request.setDataName("streamed");
+            request.setData(content.clone());
+        }))).getDataId();
+        final byte[] session = session(MEMBER_2);
+        final ContentDownload download = inTransaction(em -> prepareShareBean(em, settings).prepareContent(session, dataId, null, null));
+        assertTrue(download.isOk());
+
+        final ByteArrayOutputStream received = new ByteArrayOutputStream();
+        try (Connection connection = database().dataSource().getConnection();
+             OutputStream output = new OutputStream() {
+                 @Override
+                 public void write(final int single) {
+                     write(new byte[] { (byte) single }, 0, 1);
+                 }
+
+                 @Override
+                 public void write(final byte[] bytes, final int offset, final int length) {
+                     if (received.size() == 0) {
+                         rotate(circleId, turn);
+                     }
+                     received.write(bytes, offset, length);
+                 }
+             }) {
+            connection.setAutoCommit(false);
+            if (database().dialect() == LockSql.Dialect.POSTGRESQL) {
+                ContentStreamer.stream(connection, download, output, 1024);
+                assertArrayEquals(content, received.toByteArray());
+            } else {
+                final ContentStreamer.ContentException ended = assertThrows(ContentStreamer.ContentException.class,
+                        () -> ContentStreamer.stream(connection, download, output, 1024));
+                assertFalse(ended.isDamaged(), ended.getMessage());
+            }
+            connection.rollback();
+        }
     }
 
     /** The Data Object gets another case of its name and the Circle a new secret, once the name was looked up: the fetch begins again, and reads the content. */

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
@@ -35,15 +36,19 @@ import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.ContinuationWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PongWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.util.ReferenceCountUtil;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.ArrayList;
@@ -72,11 +77,21 @@ final class PongGuardTest {
     private static final class FrameHandler extends ChannelDuplexHandler {
 
         private final List<Object> read = new ArrayList<>();
+        private final StringBuilder decoded = new StringBuilder();
 
         @Override
         public void channelRead(final ChannelHandlerContext context, final Object message) {
             read.add(message);
-            ReferenceCountUtil.release(message);
+            try {
+                // Undertow decodes each fragment as soon as it arrives.
+                if (message instanceof TextWebSocketFrame first) {
+                    decoded.append(first.text());
+                } else if (message instanceof ContinuationWebSocketFrame part) {
+                    decoded.append(part.text());
+                }
+            } finally {
+                ReferenceCountUtil.release(message);
+            }
         }
     }
 
@@ -84,6 +99,87 @@ final class PongGuardTest {
         final EmbeddedChannel channel = new EmbeddedChannel();
         channel.pipeline().addLast("frames", handler);
         return channel;
+    }
+
+    @Test
+    void testTextCutAtEveryByte() {
+        checkCuts("😃aø€界😃ø\uFFFD".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void testTextCutInsideMalformedAndUnfinishedCharacters() {
+        // Among them bytes which begin no character at all.
+        checkCuts(new byte[] { (byte) 0xC2, 65, (byte) 0xFF, (byte) 0xF5, (byte) 0x80, (byte) 0xED, (byte) 0xA0, (byte) 0x80,
+                (byte) 0x80, (byte) 0xE2, (byte) 0x82, (byte) 0xF0, (byte) 0x9F, (byte) 0x98 });
+    }
+
+    private static void checkCuts(final byte[] bytes) {
+        final String expected = new String(bytes, StandardCharsets.UTF_8);
+        for (int size = 1; size < bytes.length; size++) {
+            final FrameHandler handler = new FrameHandler();
+            final EmbeddedChannel channel = channel(handler);
+            PongGuard.install(channel, FrameHandler.class.getName());
+            try {
+                for (int start = 0; start < bytes.length; start += size) {
+                    final int length = Math.min(size, bytes.length - start);
+                    final boolean last = start + length == bytes.length;
+                    // A non-zero reader index and a direct buffer, as on a real channel.
+                    final ByteBuf data = Unpooled.directBuffer(length + 1).writeByte(0).writeBytes(bytes, start, length).readerIndex(1);
+                    final WebSocketFrame frame = start == 0 ? new TextWebSocketFrame(false, 0, data) : new ContinuationWebSocketFrame(last, 0, data);
+                    channel.writeInbound(frame);
+                    assertEquals(0, frame.refCnt());
+                    assertEquals(frame.getClass(), handler.read.getLast().getClass());
+                    if (!last) {
+                        channel.writeInbound(new PingWebSocketFrame());
+                        assertTrue(handler.read.getLast() instanceof PingWebSocketFrame);
+                    }
+                }
+                assertEquals(expected, handler.decoded.toString(), "fragment size " + size);
+            } finally {
+                channel.finishAndReleaseAll();
+            }
+        }
+    }
+
+    /** The connection goes on without the handlers, if they can't be set: the session is none of the library, or its pipeline is another. */
+    @Test
+    void testAConnectionWhichCannotBeGuardedGoesOn() {
+        assertDoesNotThrow(() -> new PongGuard().protect(null));
+
+        final FrameHandler handler = new FrameHandler();
+        final EmbeddedChannel channel = channel(handler);
+        try {
+            PongGuard.install(channel, "a handler which is not there");
+            assertEquals(List.of("frames"), channel.pipeline().names().stream().filter(name -> name.startsWith("eds-") || name.equals("frames")).toList());
+            channel.writeInbound(new TextWebSocketFrame("still read"));
+            assertEquals("still read", handler.decoded.toString());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void testTextWithAnEmptyContinuationAndThenBinary() {
+        final FrameHandler handler = new FrameHandler();
+        final EmbeddedChannel channel = channel(handler);
+        PongGuard.install(channel, FrameHandler.class.getName());
+        try {
+            channel.writeInbound(new TextWebSocketFrame(false, 0, Unpooled.buffer().writeByte(0xC2)));
+            assertTrue(handler.read.getFirst() instanceof TextWebSocketFrame);
+            channel.writeInbound(new ContinuationWebSocketFrame(false, 0, Unpooled.buffer()));
+            assertEquals("", handler.decoded.toString());
+            channel.writeInbound(new ContinuationWebSocketFrame(true, 0, Unpooled.buffer().writeByte(0xA3)));
+            assertEquals("£", handler.decoded.toString());
+
+            channel.writeInbound(new BinaryWebSocketFrame(false, 0, Unpooled.buffer().writeByte(1)));
+            channel.writeInbound(new ContinuationWebSocketFrame(false, 0, Unpooled.buffer().writeByte(0xC2)));
+            channel.writeInbound(new ContinuationWebSocketFrame(true, 0, Unpooled.buffer().writeByte(0xA3)));
+            // The test handler decodes continuations independently, even the binary ones.
+            assertEquals("£\uFFFD\uFFFD", handler.decoded.toString());
+            handler.read.forEach(frame -> assertEquals(0, ReferenceCountUtil.refCnt(frame)));
+        } finally {
+            channel.finishAndReleaseAll();
+        }
     }
 
     @Test

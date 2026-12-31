@@ -21,7 +21,8 @@ import jakarta.websocket.Session;
 /**
  * <p>What the runtime does about the transport of a connection which the Jakarta WebSocket API does not reach: the
  * library answers a ping by itself and queues the pong without a bound, so a client which pings and does not read
- * makes the stone hold the pongs. The runtime provides an implementation (found with the {@link java.util.ServiceLoader},
+ * makes the stone hold the pongs; and it decodes each frame of a text by itself, so a character which is cut between
+ * two of them is lost. The runtime provides an implementation (found with the {@link java.util.ServiceLoader},
  * as eds-core has no dependency on the library); if there is none, nothing is done.</p>
  *
  * @author Kim Jensen

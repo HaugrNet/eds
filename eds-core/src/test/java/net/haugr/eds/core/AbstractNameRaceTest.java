@@ -477,23 +477,40 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     /**
-     * An update with data makes a new row for the content. An upload which has looked for the row waits for none of its own, so
-     * another update can take the row it found away: just before the upload writes to it, or just before it reads the ETag of it.
-     * The Data Object is still there, so the upload is answered busy, and not that there is no such data, with the internal ID of a row.
+     * An update with data makes a new row for the content. If it takes the row away which an upload has found, just before the
+     * upload locks it, the upload is not refused.
+     */
+    @Test
+    void testAnUploadWhoseContentRowIsReplacedBeforeTheLockIsNotRefused() {
+        final String circle = createCircle("upload after a replacement");
+        final String file = addCommitted(circle, "Replaced before the lock");
+        final byte[] token = token(MEMBER_1);
+
+        final ProcessDataResponse answer = overtaken(
+                em -> prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(generateData(500)), 500, null),
+                new Moment(sql -> sql.contains("from eds_data ") && sql.contains("for update"), () -> commit(update(file, "Replaced after all", generateData(20)))));
+
+        assertTrue(answer.isOk(), answer.getReturnMessage());
+    }
+
+    /**
+     * An upload to a Data Object without content has no row to hold. If another request writes the first content before the
+     * upload looks for it, and one more replaces it just before the upload writes to it, or just before it reads the ETag of it,
+     * the Data Object is still there, so the upload is answered busy, and not that there is no such data, with the internal ID of a row.
      */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
-    void testAnUploadWhoseContentRowIsReplacedTwiceMeanwhileIsAnsweredAsBusy(final boolean conditional) {
+    void testAnUploadWhoseFirstContentIsWrittenAndReplacedMeanwhileIsAnsweredAsBusy(final boolean conditional) {
         final String circle = createCircle("upload race");
-        final String file = addCommitted(circle, "Replaced");
+        final String file = addCommitted(circle, "Written", Constants.DATA_TYPENAME, 0);
         final byte[] token = token(MEMBER_1);
-        final Predicate<String> held = sql -> sql.contains("from eds_data ") && sql.contains("for update");
+        final Predicate<String> lookedFor = sql -> sql.contains("from eds_data ") && !sql.contains("union all");
         final Predicate<String> used = conditional ? PARTS : sql -> sql.startsWith("update eds_data ");
 
         final ProcessDataResponse answer = overtaken(
                 em -> prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(generateData(500)), 500, conditional ? "\"any\"" : null),
-                new Moment(held, () -> commit(update(file, "Replaced once", generateData(20)))),
-                new Moment(used, () -> commit(update(file, "Replaced twice", generateData(30)))));
+                new Moment(lookedFor, () -> commit(update(file, "Written first", generateData(20)))),
+                new Moment(used, () -> commit(update(file, "Replaced then", generateData(30)))));
 
         assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode(), answer.getReturnMessage());
         assertEquals(EncryptedDataStore.REPLACED_MEANWHILE, answer.getReturnMessage());

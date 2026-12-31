@@ -28,7 +28,7 @@ import java.io.Serial;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-public final class CryptoException extends EDSException {
+public sealed class CryptoException extends EDSException permits UnsupportedFormatException {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial

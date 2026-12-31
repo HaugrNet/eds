@@ -24,6 +24,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.exceptions.DamagedContentException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
@@ -100,11 +101,12 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
      * @param id           Internal ID of the content
      * @param keyId        The key row of the Circle Secret it is encrypted with
      * @param storedLength Length of what is stored, header included
+     * @param size         Length of the plaintext
      * @param header       Header of the stored format
      * @param etag         Quoted ETag
      * @param described    The ID, media type and name of the Data Object
      */
-    record Located(long id, long keyId, long storedLength, DataFormat.Header header, String etag, ContentDownload.Described described) {
+    record Located(long id, long keyId, long storedLength, long size, DataFormat.Header header, String etag, ContentDownload.Described described) {
     }
 
     /**
@@ -131,33 +133,14 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object has no content.");
         }
         if (stored.storedLength() < DataFormat.HEADER_BYTES) {
-            throw new EDSException(ReturnCode.INTEGRITY_ERROR, "The stored content is damaged.");
+            throw new DamagedContentException(found.dataId(), metadata.getExternalId(), found.checksum(),
+                    new EDSException(ReturnCode.INTEGRITY_ERROR, "The stored content is damaged."));
         }
-        final DataFormat.Header header = DataFormat.Header.read(stored.head());
+        final ContentSizes.Checked checked = ContentSizes.check(stored, found.dataId(), metadata.getExternalId(), found.checksum());
+        final DataFormat.Header header = checked.header();
         final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), found.mediaType(), found.name());
 
-        return new Located(found.dataId(), found.keyId(), stored.storedLength(), header, DataFormat.etag(header), described);
-    }
-
-    /**
-     * The access of the Member and the stored content of a Data Object, with
-     * the length of the plaintext.
-     *
-     * @param trustee The Trustee of the Member in the Circle
-     * @param located The stored content, with its header
-     * @param size    Length of the plaintext
-     */
-    private record Access(TrusteeEntity trustee, Located located, long size) {
-    }
-
-    private Access access(final MetadataEntity metadata) {
-        // Finding the Trustee checks the access, so it comes before anything
-        // about the content is looked at or told.
-        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-        final Located located = locate(dao, member, metadata);
-        // It fails for truncated content before the token is checked, and moving it would change which error wins.
-        final long size = DataFormat.plaintextLength(located.storedLength(), located.header().chunkSize());
-        return new Access(trustee, located, size);
+        return new Located(found.dataId(), found.keyId(), stored.storedLength(), checked.size(), header, DataFormat.etag(header), described);
     }
 
     private ContentDownload prepareContent(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
@@ -169,8 +152,9 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
         }
-        final Access access = access(metadata);
-        final Located located = access.located();
+        // Check the access before the content, and the content before a stale token.
+        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        final Located located = locate(dao, member, metadata);
         final String etag = located.etag();
         // A token holds the key of the content it was made for, so it isn't
         // used for other content, and it ends when the content is replaced or
@@ -180,7 +164,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         }
         final long storedLength = located.storedLength();
         final DataFormat.Header header = located.header();
-        final long size = access.size();
+        final long size = located.size();
 
         // If-Range: only serve the range if the content hasn't changed.
         final boolean useRange = (ifRange == null) || Objects.equals(ifRange.trim(), etag);
@@ -198,7 +182,6 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (grant != null) {
             return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey()).byMember(member.getId());
         }
-        final TrusteeEntity trustee = access.trustee();
         final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId)).byMember(member.getId());
         // Content on the retiring secret may be re-encrypted before it is
         // streamed (RUNTIME.md, "Rotating a Circle Secret"), so the new secret

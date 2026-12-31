@@ -33,6 +33,7 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.UnsupportedFormatException;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
@@ -335,7 +336,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         final EncryptedDataStore.StoredHead stored = (whole != null) ? whole.stored() : null;
         final boolean missing = !metadataOnly && (stored != null) && whole.current() && (whole.content() == null);
 
-        return (missing && (sizeOverTheLimit(stored) == NOT_OVER)) ? stored.storedLength() : 0;
+        return (missing && (sizeOverTheLimit(whole, look.read()) == NOT_OVER)) ? stored.storedLength() : 0;
     }
 
     private FetchDataResponse answer(final Look look) {
@@ -344,7 +345,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
 
     private FetchDataResponse answer(final MetadataEntity metadata, final DataDao.WholeObject whole) {
         final EncryptedDataStore.StoredHead stored = whole.stored();
-        final long over = (metadataOnly || (stored == null)) ? NOT_OVER : sizeOverTheLimit(stored);
+        final long over = (metadataOnly || (stored == null)) ? NOT_OVER : sizeOverTheLimit(whole, metadata);
         final FetchDataResponse response;
         if (metadataOnly) {
             response = new FetchDataResponse();
@@ -418,13 +419,15 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     /**
      * The size of content which is too large for the JSON response, from its stored length and its header.
      *
-     * @param stored The stored length of the content, and its header
+     * @param whole    The stored length and header with the ID and checksum of their row
+     * @param metadata The Data Object
      * @return The plaintext size if it is over the inline limit, else {@link #NOT_OVER}
      */
-    private long sizeOverTheLimit(final EncryptedDataStore.StoredHead stored) {
+    private long sizeOverTheLimit(final DataDao.WholeObject whole, final MetadataEntity metadata) {
+        final EncryptedDataStore.StoredHead stored = whole.stored();
         long over = NOT_OVER;
         if (stored.storedLength() > settings.getDataMaxInlineSize()) {
-            final long size = DataFormat.plaintextLength(stored.storedLength(), DataFormat.Header.read(stored.head()).chunkSize());
+            final long size = ContentSizes.check(stored, whole.dataId(), metadata.getExternalId(), whole.checksum()).size();
             if (size > settings.getDataMaxInlineSize()) {
                 over = size;
             }
@@ -523,6 +526,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             response.setRecords(1L);
             // The Object may have the Status Failed, but was corrected.
             status = SanityStatus.OK;
+        } catch (UnsupportedFormatException e) {
+            // The checksum fits, and a newer stone may know this format.
+            throw e;
         } catch (CryptoException e) {
             LOGGER.error("The content of the Data Object {} failed its check while it was fetched: {}", entity.getMetadata().getExternalId(), e.getMessage());
             LOGGER.debug("The failed check of the content of the Data Object {}.", entity.getMetadata().getExternalId(), e);

@@ -73,6 +73,9 @@ final class SanityCountCommitTest extends DatabaseSetup {
         final String dataId = uploadWithAWrongChecksum("found by the decryption");
         final byte[] stored = generateData(SIZE);
         final long id = entityManager.createQuery("select d.id from DataEntity d where d.metadata.externalId = :id", Long.class).setParameter("id", dataId).getSingleResult();
+        // The header stays, as one of another version is not called damage.
+        final byte[] header = new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
+        System.arraycopy(header, 0, stored, 0, header.length);
         new DataDao(entityManager).withConnection(connection ->
                 EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
         final ShareBean bean = new ShareBean(entityManager, settings, registry);

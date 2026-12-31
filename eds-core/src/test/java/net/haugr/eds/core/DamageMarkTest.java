@@ -68,6 +68,31 @@ final class DamageMarkTest extends DatabaseSetup {
     private static final int LARGE = 200_000;
 
     @Test
+    void testARefusedLargeFetchMarksTheBrokenHeaderAfterRollback() {
+        final String dataId = upload("broken header", LARGE);
+        final byte[] stored = new byte[(int) DataFormat.ciphertextLength(LARGE, DataFormat.DEFAULT_CHUNK_SIZE)];
+        stored[0] = DataFormat.VERSION; // The chunk size is zero.
+        write(dataId, stored);
+        entityManager.getTransaction().commit();
+        try {
+            final Transactions transactions = new Transactions(entityManager);
+            final ShareBean bean = bean(entityManager, transactions, this::open);
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setDataId(dataId);
+            final long before = SanityReport.current().failedTotal();
+
+            final FetchDataResponse refused = bean.fetchData(request);
+            assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(List.of("rollback", "commit"), transactions.ended);
+            entityManager.getTransaction().begin();
+            assertEquals(SanityStatus.FAILED, statusOf(dataId));
+            assertEquals(before + 1, SanityReport.current().failedTotal());
+        } finally {
+            remove(dataId);
+        }
+    }
+
+    @Test
     void testAnInlineFetchMarksWhatOnlyTheDecryptionFinds() {
         final String dataId = upload("fetched", INLINE);
         damage(dataId);
@@ -123,6 +148,32 @@ final class DamageMarkTest extends DatabaseSetup {
             // Marked already: found again, and not counted again.
             assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), bean.processData(request(action, dataId)).getReturnCode());
             assertEquals(before + 1, SanityReport.current().failedTotal());
+        } finally {
+            remove(dataId);
+        }
+    }
+
+    /** A version of the format which this stone does not know: a newer one may, so the source is refused and not marked. */
+    @ParameterizedTest
+    @CsvSource({ "COPY, 1000", "COPY, 200000", "MOVE, 1000", "MOVE, 200000" })
+    void testASourceOfAnUnknownVersionIsRefusedAndNotMarked(final Action action, final int size) {
+        final String dataId = upload("newer", size);
+        final byte[] stored = new byte[(int) DataFormat.ciphertextLength(size, DataFormat.DEFAULT_CHUNK_SIZE)];
+        stored[0] = DataFormat.VERSION + 1;
+        write(dataId, stored);
+        entityManager.getTransaction().commit();
+        try {
+            final Transactions transactions = new Transactions(entityManager);
+            final long before = SanityReport.current().failedTotal();
+
+            final ProcessDataResponse refused = bean(entityManager, transactions, this::open).processData(request(action, dataId));
+            assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertTrue(refused.getReturnMessage().contains("Unsupported data format version"), refused.getReturnMessage());
+            assertEquals(List.of("rollback"), transactions.ended, "Nothing is marked.");
+            entityManager.getTransaction().begin();
+            assertNotEquals(SanityStatus.FAILED, statusOf(dataId));
+            entityManager.getTransaction().rollback();
+            assertEquals(before, SanityReport.current().failedTotal());
         } finally {
             remove(dataId);
         }

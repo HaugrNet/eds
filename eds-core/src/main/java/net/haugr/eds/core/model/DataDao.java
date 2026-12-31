@@ -55,7 +55,7 @@ public class DataDao extends CommonDao {
     // database, with the access of the Member. The content is joined twice: its length and first part always, all of it only up to the bound.
     private static final String WHOLE_OBJECT = """
             select m.parentId, m.name, m.nameKey, m.mediaType, f, n, c.id,
-                   (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes, d
+                   (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes, d, c.checksum
             from MetadataEntity m
             join TrusteeEntity t on t.circle.id = m.circle.id and t.member = :member and t.trustLevel in :trustLevels
             join MetadataEntity f on f.id = m.parentId
@@ -401,8 +401,11 @@ public class DataDao extends CommonDao {
      * @param thumbnailId External ID of its thumbnail, or null
      * @param stored      The length of its content as stored, and the first bytes of it, which hold the header; null if it has none
      * @param content     Its content with its parts; null if it has none, is longer than the caller allows, or if the row is not current
+     * @param dataId      Internal ID of the content, also when only its head was read, or null without content
+     * @param checksum    The checksum from the same statement, or null without content
      */
-    public record WholeObject(boolean current, String folderId, String thumbnailId, EncryptedDataStore.StoredHead stored, DataEntity content) {
+    public record WholeObject(boolean current, String folderId, String thumbnailId, EncryptedDataStore.StoredHead stored, DataEntity content,
+                              Long dataId, String checksum) {
     }
 
     /**
@@ -455,7 +458,7 @@ public class DataDao extends CommonDao {
             content = null;
         }
 
-        return new WholeObject(current, folderId, thumbnailId, stored, content);
+        return new WholeObject(current, folderId, thumbnailId, stored, content, (Long) row[6], (String) row[10]);
     }
 
     public MetadataEntity findMetadataByMemberAndExternalId(final Long memberId, final String externalId) {

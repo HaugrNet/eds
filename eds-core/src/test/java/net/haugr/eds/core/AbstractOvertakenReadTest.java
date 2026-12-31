@@ -216,21 +216,21 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
         assertTrue(download.isOk());
 
         final ByteArrayOutputStream received = new ByteArrayOutputStream();
-        final OutputStream output = new OutputStream() {
-            @Override
-            public void write(final int single) {
-                write(new byte[] { (byte) single }, 0, 1);
-            }
+        try (Connection connection = database().dataSource().getConnection();
+             OutputStream output = new OutputStream() {
+                 @Override
+                 public void write(final int single) {
+                     write(new byte[] { (byte) single }, 0, 1);
+                 }
 
-            @Override
-            public void write(final byte[] bytes, final int offset, final int length) {
-                if (received.size() == 0) {
-                    rotate(circleId, turn);
-                }
-                received.write(bytes, offset, length);
-            }
-        };
-        try (Connection connection = database().dataSource().getConnection()) {
+                 @Override
+                 public void write(final byte[] bytes, final int offset, final int length) {
+                     if (received.size() == 0) {
+                         rotate(circleId, turn);
+                     }
+                     received.write(bytes, offset, length);
+                 }
+             }) {
             connection.setAutoCommit(false);
             if (database().dialect() == LockSql.Dialect.POSTGRESQL) {
                 ContentStreamer.stream(connection, download, output, 1024);

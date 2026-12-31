@@ -49,6 +49,9 @@ import org.slf4j.LoggerFactory;
  * water mark of the channel (64 KiB) waits to be written: RFC 6455 lets an endpoint answer only the latest
  * ping. A client which reads is answered as before.</p>
  *
+ * <p>Another handler puts the bytes of a character which is cut between two frames of a text together, as the
+ * library decodes each frame by itself.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */

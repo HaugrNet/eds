@@ -310,10 +310,8 @@ public class DataService {
     private static Response contentError(final ContentDownload download, final String dataId, final boolean withBody) {
         final ReturnCode returnCode = ReturnCode.findReturnCode(download.error().getReturnCode());
         if (CommonService.isError(returnCode)) {
-            // A stone which is locked, or not ready, refuses the request before the ID is checked: it can be any text of the path, with line breaks.
-            final String known = Constants.ID_PATTERN.matcher(dataId).matches() ? dataId : "(no valid ID)";
             LOGGER.warn("{} {} of the Data Object {} answered with {}: {}", withBody ? "GET" : "HEAD",
-                    Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, known, returnCode, download.error().getReturnMessage());
+                    Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, dataId, returnCode, download.error().getReturnMessage());
         }
         final Response.ResponseBuilder builder = Response.status((returnCode != null) ? returnCode.getHttpCode() : 500)
                 .type(CommonService.PRODUCES)

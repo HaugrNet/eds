@@ -1,3 +1,39 @@
+# Stone backend security review · 31 December 2026 · e1379cc20
+
+**Result.** No new exploitable vulnerability was confirmed in this review. One reproducible Low integrity-monitoring defect affects the explicitly temporary H2 test stone. The existing active backlog still contains security-relevant questions, particularly R20-MK-8 and R20-MK-10. This result is evidence about the paths reviewed, not a release security clearance.
+
+## Low · A healthy object can be marked FAILED during a Circle Secret rotation on H2
+
+**Reproduced.** A diagnostic test in a clean export uploaded a 5 MiB object, began its download, and committed a Circle Secret rotation after the first output write. The original download stopped after 4,194,304 bytes. A new download returned the original bytes, while the object's `sanity_status` became `FAILED`. The diagnostic `OvertakenReadH2Test#reviewRotationDuringRead` failed on the unchanged revision with `expected: <OK> but was: <FAILED>`.
+
+`ContentStreamer.stream` at lines 194–219 starts with one content version. Its `failedCheck` at lines 236–260 decides whether the content changed using length and header alone. Rotation preserves both. It then reads the *new* checksum. `ShareBean.streamContent` at lines 325–345 passes that checksum to `updateSanityStatusIfFree`, which can mark the newly rotated, healthy content as damaged. The false mark makes the sanity report untrustworthy until another check clears it. It does not show that ciphertext or plaintext was altered or disclosed.
+
+**Scope and correction.** This is reproducible on H2, which the project documents as an in-memory test stone. PostgreSQL streams use a repeatable-read snapshot, so this test does not establish the same failure for supported persistent deployments. Capture the content checksum and key row together when the stream selects its reading. On a failure, compare that original identity with the row to be marked and treat a different row version as replacement, leaving its health unchanged. Add a deterministic H2 regression and a PostgreSQL control. This is separate from the open R20-DATA-5 finding for damaged headers that remain unmarked.
+
+## Security paths and static analysis
+
+I reviewed the current design and implementation for startup and MasterKey installation, settings publication, Session and download-token checks, content authorization, proxy source handling, transport setup, stream integrity reporting and logging. The code review included the merged R25 and R26 changes and compared the reported behavior with `SECURITY.md`, `RUNTIME.md` and the active `FINDINGS.md` rows. The security findings above arose from an H2 diagnostic prepared during this review. I did not perform cryptanalysis, a live deployment test, dependency vulnerability lookup or a release penetration test.
+
+A fresh CodeQL 2.27.7 Java database traced the Maven production compile of `eds-api`, `eds-core` and `eds-quarkus`, 335 source files. The Java security-extended suite completed with 11 alerts. I inspected the cited code and did not confirm an exploitable path from those alerts.
+
+| CodeQL alerts | Disposition from source review |
+|---|---|
+| Two unsafe certificate trust alerts in `JdkGroups.helloOf` | The method creates a local client `SSLEngine` to inspect its own ClientHello. It does not accept a peer certificate or serve traffic. |
+| One weak cryptographic algorithm alert for `ML-KEM-1024` | The named algorithm is intentional in the design. This alert supplies no evidence that the implementation is weak. No cryptanalysis was done. |
+| One user-controlled permissions check in `MasterKeyManager.performWith` | The branch selects the locked and unlocked MasterKey request flows. Both flows perform their own credential and authorization checks. No bypass was shown. |
+| Five arithmetic alerts in `DataFormat`, `ValueSeal` and `MediaManager` | The flagged calculations involve stored lengths, array lengths or token assembly. The reports did not establish a reachable wraparound that weakens authorization or integrity. The download Range parser has a separate behavior discrepancy for decimal bounds larger than `Long.MAX_VALUE`, described below. |
+| Two log-injection alerts in `DataService` | The logged object ID comes from a request path. These alerts warrant an HTTP-level check with control characters, especially for unexpected error paths. I did not reproduce log forging or sensitive-value logging. |
+
+**Other correctness observation outside the security finding.** `ByteRange.parse` ignores an all-digit range bound larger than `Long.MAX_VALUE` because `Long.parseLong` throws. A 100-byte object requested with `bytes=10-18446744073709551615` returned 200 instead of a clipped 206 in a focused H2 diagnostic. This does not bypass content authorization. Preserve its separate priority as a response-contract correction.
+
+## Verification limits
+
+The unmodified clean export passed 629 API tests with one skip and 4,662 core tests with eleven skips on H2 and a private PostgreSQL 18 instance. The later timezone-specific PostgreSQL test failed to create its schema when temporary storage reached its quota. JaCoCo then reported an EOF while reading coverage data, and the Quarkus module did not run in that build. The private database was stopped and removed. These infrastructure failures do not count as production test failures, and the complete suite remains unverified for this revision. The H2 rotation diagnostic was an additional test in a scratch copy and is not in the repository.
+
+The report is scoped to the Stone backend at `e1379cc20`. The earlier review history follows below unchanged.
+
+---
+
 # Stone backend · Verification of documented security controls
 
 **30 December 2026, 12:43 CET** · `feature/refactor` · `2e44c2742f69add7ef5cedf49650522ada1e3cf3`
